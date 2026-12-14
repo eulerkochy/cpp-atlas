@@ -637,7 +637,7 @@ export function StudyDeskClient({
             </p>
             <p className="mt-1 text-ink-soft">
               Revisit any topic below, drill missed standardese traps in the
-              quiz arena, or explore the 1:1 cppreference index.
+              quiz arena, or explore the cppreference index.
             </p>
           </div>
         )}

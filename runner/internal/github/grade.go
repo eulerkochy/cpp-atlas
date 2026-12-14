@@ -330,7 +330,7 @@ func (a *App) grade(ctx context.Context, j *pushJob, cr *checkRun) {
 			a.forgetGraded(j)
 			a.finish(ctx, j, cr, "neutral", checkOutput{
 				Title:   "cppatlas is busy",
-				Summary: "The grading queue is full, so this commit was not graded." + regradeHint,
+				Summary: "Lots of people are pushing right now and the grading queue is full, so this commit was not graded. Nothing is wrong with your code." + regradeHint,
 			})
 		case errors.As(err, &ve):
 			a.finish(ctx, j, cr, "failure", checkOutput{

@@ -34,5 +34,5 @@ export function siteTitle(stats: SiteStats = getSiteStats()): string {
 }
 
 export function siteDescription(stats: SiteStats = getSiteStats()): string {
-  return `${stats.topics} C++ study topics across ${stats.tracks} tracks, ${stats.simulators} interactive RAD-style debuggers, ${stats.traps.toLocaleString("en-US")} clause-cited quiz questions, and all ${stats.referencePages.toLocaleString("en-US")} C++ and C pages of cppreference.com, served offline and mapped 1:1.`;
+  return `${stats.topics} C++ study topics across ${stats.tracks} tracks, ${stats.simulators} interactive RAD-style debuggers, ${stats.traps.toLocaleString("en-US")} clause-cited quiz questions, and all ${stats.referencePages.toLocaleString("en-US")} C++ and C pages of cppreference.com from an offline snapshot.`;
 }

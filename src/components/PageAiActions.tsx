@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, Headphones } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Headphones,
+  Sparkles,
+} from "lucide-react";
 import {
   ChatGptIcon,
   ClaudeIcon,
@@ -11,6 +18,13 @@ import {
   NotebookLmIcon,
 } from "@/components/AiBrandIcons";
 import { useGeminiTutor } from "@/components/GeminiTutorDrawer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useGoogleNotebook } from "@/components/GoogleNotebookProvider";
 import { resolveBestPublicNotebookUrl } from "@/data/notebooks";
 import {
@@ -106,94 +120,71 @@ export function PageAiHeaderBar({ context }: { context: AiPageContext }) {
     useExternalAiLaunchers(context);
   const studioHref = buildStudioHref(context);
 
+  // One quiet menu instead of a row of brand buttons; the trigger label
+  // reports the outcome of the last action, since the menu closes on click.
+  const status = pendingTarget
+    ? "Opening…"
+    : copiedTarget
+      ? "Full .md copied"
+      : copyState === "done"
+        ? "Copied .md"
+        : copyState === "error"
+          ? "Copy failed"
+          : null;
+  const itemClass =
+    "cursor-pointer rounded-xl px-2.5 py-2 text-xs text-ink focus:bg-ink/5 focus:text-ink";
+
   return (
-    <div
-      role="group"
-      aria-label="Ask AI and NotebookLM actions"
-      className="flex flex-wrap items-center gap-2"
-    >
-      <span className="hidden text-xs text-ink-faint sm:inline mr-0.5">
-        Ask AI
-      </span>
-
-      <button
-        type="button"
-        onClick={() => openTutor(context)}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-ink/15 bg-sun-wash/85 px-3 text-xs font-medium text-ink transition-colors hover:bg-sun-wash cursor-pointer"
-      >
-        <GeminiIcon className="size-3.5" />
-        <span>Ask Gemini</span>
-      </button>
-
-      <button
-        type="button"
+    <DropdownMenu>
+      <DropdownMenuTrigger
         onMouseEnter={warm}
         onFocus={warm}
-        onClick={() => void launch("chatgpt")}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-3 text-xs font-medium text-ink transition-colors hover:border-ink/40 cursor-pointer"
+        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-3 text-xs font-medium text-ink-soft transition-colors outline-none hover:border-ink/40 hover:text-ink"
       >
-        <ChatGptIcon className="size-3.5" />
-        <span>
-          {pendingTarget === "chatgpt"
-            ? "Opening…"
-            : copiedTarget === "chatgpt"
-              ? "Full .md copied"
-              : "Ask ChatGPT"}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onMouseEnter={warm}
-        onFocus={warm}
-        onClick={() => void launch("claude")}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-3 text-xs font-medium text-ink transition-colors hover:border-ink/40 cursor-pointer"
+        <Sparkles className="size-3.5" aria-hidden />
+        <span>{status ?? "Ask AI"}</span>
+        <ChevronDown className="size-3" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        sideOffset={6}
+        className="w-56 rounded-2xl border border-line bg-paper-raised p-1.5 text-ink-body shadow-[var(--shadow-float)] ring-0"
       >
-        <ClaudeIcon className="size-3.5" />
-        <span>
-          {pendingTarget === "claude"
-            ? "Opening…"
-            : copiedTarget === "claude"
-              ? "Full .md copied"
-              : "Ask Claude"}
-        </span>
-      </button>
-
-      <Link
-        href={studioHref}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-3 text-xs font-medium text-ink transition-colors hover:border-ink/40"
-      >
-        <NotebookLmIcon className="size-3.5" />
-        <span>NotebookLM</span>
-        {connected ? (
-          <span
-            aria-label="Google NotebookLM connected"
-            className="size-1.5 rounded-full bg-[color:var(--right)]"
-          />
-        ) : null}
-      </Link>
-
-      <button
-        type="button"
-        onMouseEnter={warm}
-        onFocus={warm}
-        onClick={copyMarkdown}
-        className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-ink-faint transition-colors hover:bg-ink/5 hover:text-ink cursor-pointer"
-      >
-        {copyState === "done" ? (
-          <Check className="size-3 text-[color:var(--right)]" aria-hidden />
-        ) : (
-          <Copy className="size-3" aria-hidden />
-        )}
-        <span>
-          {copyState === "done"
-            ? "Copied .md"
-            : copyState === "error"
-              ? "Copy failed"
-              : "Copy .md"}
-        </span>
-      </button>
-    </div>
+        <DropdownMenuItem onClick={() => openTutor(context)} className={itemClass}>
+          <GeminiIcon className="size-3.5" />
+          <span>Ask Gemini on this page</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void launch("chatgpt")} className={itemClass}>
+          <ChatGptIcon className="size-3.5" />
+          <span>Open in ChatGPT</span>
+          <ExternalLink className="ml-auto size-3 text-ink-faint" aria-hidden />
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void launch("claude")} className={itemClass}>
+          <ClaudeIcon className="size-3.5" />
+          <span>Open in Claude</span>
+          <ExternalLink className="ml-auto size-3 text-ink-faint" aria-hidden />
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link href={studioHref} />} className={itemClass}>
+          <NotebookLmIcon className="size-3.5" />
+          <span>NotebookLM</span>
+          {connected ? (
+            <span
+              aria-label="Google NotebookLM connected"
+              className="ml-auto size-1.5 rounded-full bg-[color:var(--right)]"
+            />
+          ) : null}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator className="my-1 bg-line" />
+        <DropdownMenuItem onClick={() => void copyMarkdown()} className={itemClass}>
+          {copyState === "done" ? (
+            <Check className="size-3.5 text-[color:var(--right)]" aria-hidden />
+          ) : (
+            <Copy className="size-3.5" aria-hidden />
+          )}
+          <span>Copy page as .md</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

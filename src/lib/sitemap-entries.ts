@@ -48,6 +48,12 @@ function coreAndTopics(): MetadataRoute.Sitemap {
       priority: 0.9,
     },
     {
+      url: `${BASE_URL}/about`,
+      lastModified: CONTENT_MODIFIED,
+      changeFrequency: "monthly",
+      priority: 0.5,
+    },
+    {
       url: `${BASE_URL}/w`,
       lastModified: CONTENT_MODIFIED,
       changeFrequency: "weekly",

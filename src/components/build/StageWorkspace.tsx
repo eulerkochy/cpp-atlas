@@ -2,11 +2,12 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Copy, Terminal } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Copy, Flag, Terminal } from "lucide-react";
 import { CourseRailShell, type RailChallengeInfo } from "@/components/build/CourseRailShell";
 import { DifficultyBadge } from "@/components/build/DifficultyBadge";
 import { StageDoneButton, useBuildDone } from "@/components/build/StageDone";
 import type { BuildStageMeta } from "@/lib/build-challenges";
+import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
 const adjacentLink =
@@ -320,6 +321,19 @@ export function StageWorkspace({
               {copiedKey === "edit-path" ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
               <span>{copiedKey === "edit-path" ? "Copied" : "Copy path"}</span>
             </button>
+            <a
+              href={reportErrorHref(
+                `${challenge.title} stage ${stage.number} (${stage.title})`,
+                `/build/${challenge.slug}/${stage.slug}`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Report a mistake in this stage or a test that is too strict"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-faint transition-colors hover:bg-ink/5 hover:text-ink"
+            >
+              <Flag className="size-3" aria-hidden />
+              <span>Report an error</span>
+            </a>
           </div>
         </div>
       </header>

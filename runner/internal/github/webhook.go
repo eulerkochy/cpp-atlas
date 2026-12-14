@@ -290,8 +290,8 @@ func (a *App) enqueue(j *pushJob) {
 		log.Warn("grading backlog full; reporting neutral check")
 		a.graded.forget(strconv.FormatInt(j.repoID, 10) + "@" + j.sha)
 		a.notify(j, "neutral", "cppatlas is busy",
-			"Too many pushes are waiting to be graded right now, so this commit was not graded. "+
-				"Push again in a few minutes (an empty commit works: `git commit --allow-empty -m regrade && git push`).")
+			"Lots of people are pushing right now and the grading queue is full, so this commit was not graded. "+
+				"Nothing is wrong with your code. Push again in a few minutes (an empty commit works: `git commit --allow-empty -m regrade && git push`).")
 	}
 	if d := res.displaced; d != nil {
 		a.graded.forget(strconv.FormatInt(d.repoID, 10) + "@" + d.sha)

@@ -43,7 +43,7 @@
       ],
       "answer": 1,
       "explanation": "Unlike integer or floating literals (which are prvalues), string literals have static storage duration and are lvalues of array type const char[N] including the null terminator, which is why &\"lucid\" compiles.",
-      "refs": ["[lex.string]"]
+      "refs": ["[expr.prim.literal]", "[lex.string]"]
     },
     {
       "id": "value-categories-q4",

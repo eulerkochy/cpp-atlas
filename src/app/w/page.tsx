@@ -11,7 +11,7 @@ export function generateMetadata(): Metadata {
   const cpp = getIndexStats("cpp");
   const cStats = getIndexStats("c");
   const title = "C++ & C Reference (/w)";
-  const description = `Offline 1:1 portal to ${cpp.pages.toLocaleString("en-US")} C++ (/w/cpp) and ${cStats.pages.toLocaleString("en-US")} C (/w/c) specification pages from cppreference.com.`;
+  const description = `Offline snapshot of ${cpp.pages.toLocaleString("en-US")} C++ (/w/cpp) and ${cStats.pages.toLocaleString("en-US")} C (/w/c) pages from cppreference.com (9 February 2025).`;
   const ogImage = buildOgImageUrl({
     title: "Offline C++ & C Reference",
     kicker: `${all.pages.toLocaleString("en-US")} Pages`,
@@ -47,7 +47,7 @@ export default function WPortalPage() {
       <PageHeader title="The C++ and C reference">
         All {all.pages.toLocaleString("en-US")} pages across{" "}
         {all.domainCount} domains, served from an offline snapshot of
-        cppreference.com and mapped 1:1 to{" "}
+        cppreference.com taken on 9 February 2025, at{" "}
         <span className="font-mono text-[0.9em] text-ink">/w/cpp/...</span> and{" "}
         <span className="font-mono text-[0.9em] text-ink">/w/c/...</span> so
         every cross-link resolves seamlessly.

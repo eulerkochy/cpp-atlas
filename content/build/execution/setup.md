@@ -11,7 +11,7 @@ You are set up when:
 1. **Use the template.** Open [eulerkochy/cpp-execution-challenge](https://github.com/eulerkochy/cpp-execution-challenge) and click **Use this template**.
 2. **Clone it** (or open it in a Codespace).
 3. **Run `./cppatlas submit`.** It prints the tester log and, when the stage passes, advances `.cppatlas.json` to the next stage. Commit that file.
-4. **Install the GitHub App.** [Install c-atlas-grader](https://github.com/apps/c-atlas-grader/installations/new) on your account. The app ignores any repository that has no `.cppatlas.json`.
+4. **Install the GitHub App.** [Install c-atlas-grader](https://github.com/apps/c-atlas-grader/installations/new) on your account and choose **Only select repositories**, then pick your challenge repository. The app asks for three repository permissions: Contents (read-only, to fetch the files it grades at the pushed commit), Checks (read and write, to post the result) and Metadata (read-only, required by GitHub). It has no account permissions and listens only to push events. Submitted files and results are kept in memory only, for 15 minutes after a run finishes; there is no database.
 5. **Push.** From then on, `git push` also grades your commit and posts a check named `cppatlas / execution` on it.
 
 ```

@@ -55,7 +55,7 @@
     {
       "id": "lambdas-q4",
       "kind": "tricky",
-      "prompt": "What does the `static_assert` evaluate to when comparing two identical empty lambda expressions?",
+      "prompt": "What is the value of `same` when comparing the types of two identical empty lambda expressions?",
       "code": "constexpr bool same = std::is_same_v<decltype([]{}), decltype([]{})>;",
       "options": [
         "`true`, because captureless lambdas have a canonical empty closure type.",

@@ -11,7 +11,7 @@ You are set up when:
 1. **Use the template.** Open [eulerkochy/cpp-allocators-challenge](https://github.com/eulerkochy/cpp-allocators-challenge) and click **Use this template**, or [create your copy directly](https://github.com/new?template_name=cpp-allocators-challenge&template_owner=eulerkochy).
 2. **Clone it** (or open it in a Codespace).
 3. **Run `./cppatlas submit`.** For stage 1, first uncomment the three marked lines in `include/my/allocator.hpp`; the [stage 1 page](/build/allocators/minimal-allocator) shows which. The command prints the tester log and, when the stage passes, advances `.cppatlas.json` to the next stage. Commit that file.
-4. **Install the GitHub App.** [Install c-atlas-grader](https://github.com/apps/c-atlas-grader/installations/new) on your account. Choosing "All repositories" is safe: the app ignores any repository that has no `.cppatlas.json`. You can also pick just your challenge repository.
+4. **Install the GitHub App.** [Install c-atlas-grader](https://github.com/apps/c-atlas-grader/installations/new) on your account and choose **Only select repositories**, then pick your challenge repository. The app asks for three repository permissions: Contents (read-only, to fetch the files it grades at the pushed commit), Checks (read and write, to post the result) and Metadata (read-only, required by GitHub). It has no account permissions and listens only to push events. Submitted files and results are kept in memory only, for 15 minutes after a run finishes; there is no database.
 5. **Push.** From then on, `git push` also grades your commit and posts a check named `cppatlas / allocators` on it.
 
 ```
@@ -59,9 +59,11 @@ Tests use doctest, with one executable per stage. Besides `./cppatlas`, you can 
 
 ```
 cmake --preset debug
-cmake --build --preset debug
+cmake --build --preset debug --target stage_05
 ctest --preset debug -L stage-05
 ```
+
+Build one stage at a time: later stages' tests check at compile time for members you have not written yet, so a full `cmake --build` fails until every stage compiles.
 
 The `asan-ubsan` preset builds with AddressSanitizer and UndefinedBehaviorSanitizer. Use it from stage 4 onward: a node freed twice, a write past the end of a pool block or a misaligned bump pointer becomes an immediate, precisely located report.
 

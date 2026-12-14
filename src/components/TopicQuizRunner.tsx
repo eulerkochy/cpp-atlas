@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ExternalLink,
+  Flag,
   RotateCcw,
   Share2,
   X,
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Window } from "@/components/Window";
 import { highlightCppCode } from "@/lib/cpp-highlight";
 import { openInGodbolt } from "@/lib/godbolt";
+import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import {
   standardRefToUrl,
@@ -589,6 +591,15 @@ export function TopicQuizRunner({
                   <ExternalLink className="size-2.5" aria-hidden />
                 </a>
               ))}
+              <a
+                href={reportErrorHref(`${title} quiz question ${current.id}`, `/topics/${slug}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-auto inline-flex items-center gap-1 text-xs text-ink-faint underline-offset-3 hover:text-ink hover:underline"
+              >
+                <Flag className="size-3" aria-hidden />
+                <span>Report an error</span>
+              </a>
             </div>
 
             <h3 className="font-display text-[1.45rem] leading-[1.3] font-[450] tracking-[-0.015em] text-ink text-balance">

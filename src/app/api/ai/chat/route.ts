@@ -67,7 +67,7 @@ function buildSystemInstruction(
       : "Act as a crisp, high-signal C++ tutor on the active page. Be scannable: lead with the mental model, then exact rules/traps, and minimal illustrative C++20/23/26 snippets.";
 
   return [
-    "You are the C++ Atlas study assistant, grounded in an offline 1:1 cppreference mirror and curated C++ study notes.",
+    "You are the C++ Atlas study assistant, grounded in an offline cppreference snapshot and curated C++ study notes.",
     modeGuidance,
     "Grounding rules:",
     "- Ground your answers strictly in the loaded C++ Atlas sources below.",

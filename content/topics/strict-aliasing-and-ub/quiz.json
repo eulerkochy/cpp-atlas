@@ -47,7 +47,7 @@
     {
       "id": "strict-aliasing-and-ub-q4",
       "kind": "tricky",
-      "prompt": "Assuming `int buf[4]{};`, which pointer formation alone triggers undefined behavior even if you never dereference the resulting pointer?",
+      "prompt": "Given `int buf[4]{1, 2, 3, 4};`, which pointer formation alone triggers undefined behavior even if you never dereference the resulting pointer?",
       "code": "int buf[4]{1, 2, 3, 4};",
       "options": [
         "int* end = buf + 4;",

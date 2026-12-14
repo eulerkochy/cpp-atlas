@@ -493,13 +493,14 @@ assert(payload == 42);                            // Guaranteed! (1) happens-bef
           "C++20 softened one long-standing C interop pain point with Implicit-Lifetime Types ([intro.object]): malloc or std::start_lifetime_as (C++23) can implicitly begin the lifetime of trivial aggregates/arrays so C network buffers no longer rely on theoretical UB.",
         ],
         codeExample: {
-          caption: "Why std::launder exists for const members",
-          code: `struct Node { const int id; };
-Node* p = new Node{1};
-// Reuse p's storage with placement new:
-new (p) Node{2};
-// Compiler may legally assume p->id is STILL 1 because 'id' is const!
-int safe_id = std::launder(p)->id; // Guaranteed 2 ([ptr.launder])`,
+          caption: "When std::launder is still needed",
+          code: `struct Node { int id; };
+const Node* p = new const Node{1};
+// Reuse the storage of a const complete object:
+new (const_cast<Node*>(p)) Node{2};
+// p is not transparently replaceable: the old object was const ([basic.life]/8).
+int safe_id = std::launder(p)->id; // Guaranteed 2 ([ptr.launder])
+// Since C++20 (P1971R0), a const *member* alone no longer requires launder.`,
         },
         keyTakeaway:
           "Compilers track pointer provenance and const member immutability; std::launder tells the optimizer a fresh object replaced the old one at that address.",
@@ -579,20 +580,20 @@ for (int x : make_holder().vec) { /* ... */ }`,
         trapLevel: "standard-lawyer",
         standardClause: "[basic.life] & [ptr.launder]",
         prompt:
-          "After destroying and placement-new constructing a struct containing a const int member in the same storage, how must you access the new object through the old pointer p?",
+          "Since C++20, after destroying and placement-new constructing a struct containing a const int member in the same storage, how can you access the new object through the old pointer p?",
         code: `struct X { const int n; };
 X* p = new X{1};
 p->~X();
 new (p) X{2};`,
         options: [
-          "p->n directly is always valid once placement new completes",
-          "std::launder(p)->n is required because X contains a const non-static data member",
+          "p->n directly: since C++20 a const member no longer blocks transparent replacement",
+          "std::launder(p)->n is always required because X contains a const non-static data member",
           "reinterpret_cast<X*>(p)->n avoids the requirement",
           "Reusing storage containing a const member is impossible even with std::launder",
         ],
-        correctIndex: 1,
+        correctIndex: 0,
         explanation:
-          "[basic.life]/8 states an old pointer automatically refers to the new object ONLY if the type has no const or reference non-static data members (among other rules). Otherwise, you must obtain the new pointer via placement new's return value or std::launder(p).",
+          "C++20 (P1971R0) removed the 'no const or reference non-static data members' condition from [basic.life]/8, so the new X transparently replaces the old one and p->n reads 2. std::launder is still required when the replaced object was a const complete object or a potentially-overlapping subobject (such as a base class subobject). Before C++20, std::launder(p) was required here.",
       },
       {
         id: "ol-q3",

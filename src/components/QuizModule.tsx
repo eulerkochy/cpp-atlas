@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Bookmark,
   Check,
   ExternalLink,
+  Flag,
   RotateCcw,
   Share2,
   X,
@@ -16,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Window } from "@/components/Window";
 import { highlightCppCode } from "@/lib/cpp-highlight";
 import { openInGodbolt } from "@/lib/godbolt";
+import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import { standardRefToUrl } from "@/types/topics";
 import type { QuizQuestion, TrapLevel } from "@/types/cpp";
@@ -83,6 +86,7 @@ export function QuizModule({
   showTopicLink?: boolean;
   headingLevel?: 2 | 3;
 }) {
+  const pathname = usePathname();
   const {
     hydrated,
     answeredQuizzes,
@@ -223,6 +227,15 @@ export function QuizModule({
                 {q.difficultyLabel ?? TRAP_LABEL[q.trapLevel]}
               </span>
               <StandardClauseLink clause={q.standardClause} asChip />
+              <a
+                href={reportErrorHref(`quiz question ${q.id}`, `${pathname}#trap-${q.id}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-auto inline-flex items-center gap-1 text-xs text-ink-faint underline-offset-3 hover:text-ink hover:underline"
+              >
+                <Flag className="size-3" aria-hidden />
+                <span>Report an error</span>
+              </a>
             </div>
 
             <Heading className="font-display text-[1.4rem] leading-[1.3] font-[450] tracking-[-0.015em] text-ink text-balance">
