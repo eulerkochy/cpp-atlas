@@ -21,7 +21,7 @@ export function Footer() {
             >
               C reference
             </Link>{" "}
-            map every page of{" "}
+            are an offline snapshot (9 February 2025) of{" "}
             <a
               className="text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
               href="https://en.cppreference.com/w/cpp"
@@ -30,7 +30,7 @@ export function Footer() {
             >
               cppreference.com
             </a>{" "}
-            1:1 under{" "}
+            under{" "}
             <a
               className="text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
               href="https://creativecommons.org/licenses/by-sa/3.0/"
@@ -95,6 +95,11 @@ export function Footer() {
           <li>
             <Link className="hover:text-ink" href="/w/c">
               C reference
+            </Link>
+          </li>
+          <li>
+            <Link className="hover:text-ink" href="/about">
+              About &amp; licensing
             </Link>
           </li>
           <li>

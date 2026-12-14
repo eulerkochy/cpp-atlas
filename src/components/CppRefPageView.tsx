@@ -241,11 +241,11 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
 
             <div className="border-t border-line pt-8 max-w-[var(--measure)]">
               <h2 className="font-display text-2xl font-[450] tracking-[-0.02em] text-ink">
-                Full 1:1 cppreference specification
+                Full cppreference page
               </h2>
               <p className="mt-1.5 text-sm text-ink-soft">
-                Original specification mirrored from cppreference.com with
-                restyled declaration panels and code windows.
+                From cppreference.com (offline snapshot of 9 February 2025),
+                with restyled declaration panels and code windows.
               </p>
             </div>
           </section>

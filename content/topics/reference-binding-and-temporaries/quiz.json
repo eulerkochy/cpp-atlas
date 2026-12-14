@@ -85,7 +85,7 @@
         "Aggregate initialization of a reference member from a string literal is ill-formed"
       ],
       "answer": 1,
-      "explanation": "Under [class.temporary]/6.1, a temporary bound to a reference element of an aggregate via aggregate initialization has its lifetime extended to match the lifetime of the aggregate object a itself—unlike a user-declared constructor's mem-initializer, which does not extend lifetime.",
+      "explanation": "A temporary bound to a reference member of an aggregate through brace aggregate initialization has its lifetime extended to that of the aggregate a ([class.temporary]). Binding a temporary to a reference member in a constructor's mem-initializer is ill-formed ([class.base.init]), and C++20 parenthesized aggregate initialization Agg a(\"hello\") does not extend the temporary's lifetime.",
       "refs": ["[class.temporary]"]
     }
   ]

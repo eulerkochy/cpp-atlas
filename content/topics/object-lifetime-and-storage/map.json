@@ -55,7 +55,7 @@
         "children": [
           {
             "label": "Transparent Replaceability",
-            "note": "Old pointers stay valid only for exact same types lacking const or reference members."
+            "note": "Old pointers refer to the new object when it has the same type and the old one was not a const complete object or a potentially-overlapping subobject (C++20 dropped the const/reference member rule)."
           },
           {
             "label": "std::launder Barrier",

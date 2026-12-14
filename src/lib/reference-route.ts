@@ -66,7 +66,9 @@ export function referenceMetadata(
     title,
     description,
     alternates: {
-      canonical: url,
+      // The text is cppreference's: point search engines at the original so
+      // this restyled copy never competes with it.
+      canonical: page.originalUrl || url,
       types: { "text/markdown": markdown },
     },
     openGraph: {

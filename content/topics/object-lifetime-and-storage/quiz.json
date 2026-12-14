@@ -32,7 +32,7 @@
       "id": "object-lifetime-and-storage-q3",
       "kind": "tricky",
       "prompt": "In C++17 and C++20 (before C++23 P2718R0), what happens in this range-based for loop?",
-      "code": "struct Holder { std::vector<int> items{1, 2, 3}; };\nHolder make_holder();\nfor (int x : make_holder().items) {\n    use(x);\n}",
+      "code": "struct Holder {\n    std::vector<int> items{1, 2, 3};\n    const std::vector<int>& get_items() const { return items; }\n};\nHolder make_holder();\nfor (int x : make_holder().get_items()) {\n    use(x);\n}",
       "options": [
         "Well-defined because range-for always extends the entire initializer expression",
         "Ill-formed because make_holder() returns a prvalue",
@@ -40,7 +40,7 @@
         "Undefined behavior because the Holder temporary is destroyed before the loop body begins"
       ],
       "answer": 3,
-      "explanation": "Before C++23, range-for desugared to auto&& __range = make_holder().items;. Because __range bound to the member reference returned/accessed rather than extending Holder across the whole expression, Holder died at the semicolon before iteration started. C++23 P2718R0 fixed this specifically for range-for.",
+      "explanation": "Before C++23, range-for desugared to auto&& __range = make_holder().get_items();. __range binds to the reference that get_items() returns, not to the Holder temporary itself, so nothing extends Holder: it dies at the end of that declaration, before iteration starts. (Writing make_holder().items instead would be fine even before C++23, because binding a reference to a member subobject of a temporary extends the whole temporary.) C++23 P2718R0 extends every temporary in the range initializer.",
       "refs": ["[stmt.ranged]", "[class.temporary]"]
     },
     {
@@ -61,16 +61,16 @@
     {
       "id": "object-lifetime-and-storage-q5",
       "kind": "standardese",
-      "prompt": "After destroying a Node with a const int member and constructing a new Node in the same storage via ::new (p) Node{2}, why is reading p->id directly undefined behavior?",
+      "prompt": "Since C++20, after destroying a Node with a const int member and constructing a new Node in the same storage via ::new (p) Node{2}, can you read the new value through the old pointer as p->id?",
       "code": "struct Node { const int id; };\nNode* p = new Node{1};\np->~Node();\n::new (p) Node{2};",
       "options": [
-        "Because Node has a const non-static data member, old pointer p is not transparently replaceable under [basic.life]/8",
-        "Because placement new changes the virtual address of p",
-        "Because const int members cannot be destroyed explicitly",
-        "Because Node lacks a user-declared move constructor"
+        "Yes: since C++20 a const non-static data member no longer prevents transparent replacement, so p refers to the new Node",
+        "No: a const non-static data member always requires std::launder(p)->id",
+        "No: placement new changes the address that p points to",
+        "Only if Node has a user-declared move constructor"
       ],
       "answer": 0,
-      "explanation": "Under [basic.life]/8, an old pointer automatically refers to a newly created object at the same storage ONLY if the class has no const or reference non-static data members (among other rules). You must use the pointer returned by placement new or std::launder(p).",
+      "explanation": "C++20 (P1971R0, resolving NB comment US 041) removed the 'no const or reference non-static data members' condition from transparent replaceability in [basic.life]/8. The new Node transparently replaces the old one, so p->id reads 2. std::launder is still needed when the replaced object was a const complete object or a potentially-overlapping subobject such as a base class subobject. Before C++20 this read was undefined behavior.",
       "refs": ["[basic.life]", "[ptr.launder]"]
     },
     {

@@ -19,11 +19,11 @@ import type { ReferenceLang } from "@/types/cpp";
 export function generateMetadata(): Metadata {
   const all = getIndexStats("all");
   const title = "C++ & C Reference Directory";
-  const description = `Browse all ${all.pages.toLocaleString("en-US")} offline C++ and C reference pages across ${all.domainCount} domains, mapped 1:1 to en.cppreference.com.`;
+  const description = `Browse all ${all.pages.toLocaleString("en-US")} offline C++ and C reference pages across ${all.domainCount} domains, from an offline snapshot of en.cppreference.com (9 February 2025).`;
   const ogImage = buildOgImageUrl({
     title: `${all.pages.toLocaleString("en-US")} C++ & C Reference Pages`,
     kicker: `${all.domainCount} Domains`,
-    meta: "Offline 1:1 /w/cpp & /w/c directory",
+    meta: "Offline /w/cpp & /w/c directory",
     sub: "Complete reference index",
   });
   return {
@@ -147,7 +147,7 @@ export default function ExplorePage({
         <span className="font-mono text-[0.9em] text-ink">
           en.cppreference.com
         </span>
-        , mapped 1:1 to{" "}
+        {" "}(offline snapshot of 9 February 2025), served at{" "}
         <span className="font-mono text-[0.9em] text-ink">/w/cpp/...</span> and{" "}
         <span className="font-mono text-[0.9em] text-ink">/w/c/...</span>.
       </PageHeader>

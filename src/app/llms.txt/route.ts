@@ -16,7 +16,7 @@ export function GET() {
   const lines: string[] = [
     "# C++ Atlas",
     "",
-    `> ${topics.length} structured C++ study topics paired with an offline 1:1 copy of en.cppreference.com covering ${stats.pages} pages (${cpp.pages} C++, ${cStats.pages} C) across ${stats.domainCount} domains (CC-BY-SA 3.0 / GFDL).`,
+    `> ${topics.length} structured C++ study topics paired with an offline snapshot of en.cppreference.com covering ${stats.pages} pages (${cpp.pages} C++, ${cStats.pages} C) across ${stats.domainCount} domains (CC-BY-SA 3.0 / GFDL).`,
     "",
     "## Plain Markdown & NotebookLM Ingestion",
     "",

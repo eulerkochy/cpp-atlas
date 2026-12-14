@@ -2,7 +2,7 @@
 
 Live at **[cppatlas.com](https://cppatlas.com)**.
 
-A calm, high-signal study layer over an **offline 1:1 copy of `en.cppreference.com`**, built with Next.js 16 (App Router, Cache Components), TypeScript, Tailwind CSS v4, and `shadcn/ui`. Every reference page is imported from the cppreference offline archive and prerendered at build time: nothing is fetched from cppreference.com at request or build time.
+A calm, high-signal study layer over an **offline snapshot of `en.cppreference.com`**, built with Next.js 16 (App Router, Cache Components), TypeScript, Tailwind CSS v4, and `shadcn/ui`. Every reference page is imported from the cppreference offline archive and prerendered at build time: nothing is fetched from cppreference.com at request or build time.
 
 ## What C++ Atlas includes
 

@@ -62,6 +62,8 @@ export function SetupWorkspace({ challenge, children }: { challenge: RailChallen
         <p className="text-xs leading-relaxed text-ink-soft">
           The App is optional. It grades every push and posts a{" "}
           <code className="font-mono text-[0.92em] text-ink">cppatlas / {challenge.slug}</code> check.
+          When installing, choose <span className="text-ink">Only select repositories</span>{" "}
+          and pick your challenge repository.
         </p>
       </div>
 
