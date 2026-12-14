@@ -108,7 +108,7 @@ export default function HomePage() {
           <p className="settle-line mt-4 text-sm text-ink-soft">
             New:{" "}
             <Link href="/build" className={QUIET_LINK}>
-              build std::vector or a chess engine, stage by stage
+              build std::vector, a chess engine, allocators, coroutines or senders, stage by stage
             </Link>
           </p>
         </div>

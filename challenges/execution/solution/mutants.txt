@@ -1,0 +1,27 @@
+# solution/mutants.txt - broken variants of the reference solution (maintainer CI).
+#
+# Each line: name <TAB> stage <TAB> file (under solution/include/my) <TAB> perl substitution
+# ci.sh copies solution/include, applies the substitution with `perl -0pi -e`
+# to that file (it must change the file), builds the tests against the copy,
+# and requires: every stage BEFORE `stage` passes, and `stage` FAILS (to
+# compile or at run time). That proves the stage's tests catch the bug.
+#
+# Mutants named race_* are data races that only a race detector sees
+# reliably: the mutants leg skips them, the tsan leg runs them (and requires
+# that ThreadSanitizer reports the named stage).
+#
+# Lines starting with # and empty lines are ignored.
+
+just_copies_rvalue	1	execution/just.hpp	s{return operation<R>\(std::move\(values\), std::move\(r\)\);}{if constexpr ((std::copy_constructible<Vs> && ...)) return operation<R>(std::tuple<Vs...>(values), std::move(r));\n        else return operation<R>(std::move(values), std::move(r));}
+then_swallows_exceptions	2	execution/then.hpp	s{execution::set_error\(std::move\(r\), std::current_exception\(\)\);}{}
+receiver_of_ignores_errors	3	execution/core.hpp	s{inline constexpr bool accepts<R, set_error_t\(E\)> = requires\(R&& r, E&& e\) \{ set_error\(static_cast<R&&>\(r\), static_cast<E&&>\(e\)\); \};}{inline constexpr bool accepts<R, set_error_t(E)> = true;}
+run_loop_lifo	4	execution/run_loop.hpp	s{n->next = nullptr;\n        if \(tail_ == nullptr\)\n            head_ = n;\n        else\n            tail_->next = n;\n        tail_ = n;}{n->next = head_;\n        head_ = n;\n        if (tail_ == nullptr) tail_ = n;}
+let_value_values_on_stack	5	execution/let_value.hpp	s{values\.emplace\(static_cast<Vs&&>\(vs\)\.\.\.\);\n            second\.emplace\(emplace_from\{\[this\] \{\n                return execution::connect\(std::apply\(std::ref\(fn\), \*values\), second_receiver\{this\}\);}{values_t local(static_cast<Vs&&>(vs)...);\n            second.emplace(emplace_from\{[this, &local] \{\n                return execution::connect(std::apply(std::ref(fn), local), second_receiver{this});}
+then_drops_stop_token	6	execution/then.hpp	s{decltype\(auto\) get_env\(\) const noexcept \{ return execution::get_env\(rcvr\); \}}{empty_env get_env() const noexcept { return {}; }}
+when_all_completes_early	7	execution/when_all.hpp	s{if \(remaining\.fetch_sub\(1, std::memory_order_acq_rel\) == 1\) complete\(\);}{if (remaining.fetch_sub(1, std::memory_order_acq_rel) == 2) complete();}
+pool_destructor_detaches	8	execution/thread_pool.hpp	s{for \(std::thread& t : workers_\) t\.join\(\);}{for (std::thread& t : workers_) t.detach();}
+awaiter_resumes_reentrantly	9	execution/awaitable.hpp	s{return !arrived_\.exchange\(true, std::memory_order_acq_rel\);}{return true;}; s{if \(arrived_\.exchange\(true, std::memory_order_acq_rel\)\) handle_\.resume\(\);}{handle_.resume();}
+
+race_run_loop_unlocked_push	4	execution/run_loop.hpp	s{void push\(node\* n\) \{\n        std::lock_guard lock\(m_\);}{void push(node* n) \{}
+race_when_all_relaxed_count	7	execution/when_all.hpp	s{remaining\.fetch_sub\(1, std::memory_order_acq_rel\)}{remaining.fetch_sub(1, std::memory_order_relaxed)}
+race_awaiter_relaxed_flag	9	execution/awaitable.hpp	s{arrived_\.exchange\(true, std::memory_order_acq_rel\)}{arrived_.exchange(true, std::memory_order_relaxed)}g

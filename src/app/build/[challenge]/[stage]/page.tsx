@@ -7,7 +7,6 @@ import { TopicMarkdown } from "@/components/TopicMarkdown";
 import {
   getBuildChallenge,
   getBuildStage,
-  getChallengeStarter,
   getLiveChallengeSlugs,
 } from "@/lib/build-challenges";
 import { absoluteUrl, buildOgImageUrl, SITE } from "@/lib/site";
@@ -56,15 +55,11 @@ export default async function StagePage({ params }: { params: Params }) {
 
   const { stage, prev, next } = data;
   const base = `/build/${challenge}`;
-  // Read at build time (the page is prerendered via generateStaticParams).
-  const starter = getChallengeStarter(challenge);
-
   const railChallenge: RailChallengeInfo = {
     slug: fullChallenge.slug,
     title: fullChallenge.title,
     standard: fullChallenge.standard,
     repoUrl: fullChallenge.repoUrl,
-    hasBrowserGrader: starter !== null,
     stages: fullChallenge.stages.map((s) => ({
       number: s.number,
       slug: s.slug,
@@ -90,7 +85,6 @@ export default async function StagePage({ params }: { params: Params }) {
         stage={stage}
         prev={prev}
         next={next}
-        starter={starter}
       >
         <TopicMarkdown content={data.body} />
       </StageWorkspace>

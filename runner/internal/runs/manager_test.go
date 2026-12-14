@@ -680,3 +680,37 @@ func TestChessChallengeSpec(t *testing.T) {
 		t.Fatalf("total cap exceeded: want TooLarge ValidationError(files), got %v", err)
 	}
 }
+
+func TestNewChallengeSpecs(t *testing.T) {
+	m := newTestManager(t, Config{}, &fakeBackend{})
+	for _, tc := range []struct {
+		name   string
+		stages int
+		files  int
+	}{
+		{"allocators", 8, 4},
+		{"coroutines", 8, 4},
+		{"execution", 9, 9},
+	} {
+		spec, ok := m.Challenge(tc.name)
+		if !ok {
+			t.Fatalf("default registry missing %s", tc.name)
+		}
+		if spec.Stages != tc.stages || len(spec.AllowedFiles) != tc.files || len(spec.RequiredFiles) != tc.files {
+			t.Fatalf("unexpected %s spec: %+v", tc.name, spec)
+		}
+		files := map[string]string{}
+		for _, f := range spec.RequiredFiles {
+			files[f] = "#pragma once\n"
+		}
+		sub := protocol.Submission{Challenge: tc.name, Source: protocol.SourceWeb, Files: files, Stages: []int{1, tc.stages}}
+		if _, _, _, err := m.validate(sub); err != nil {
+			t.Fatalf("%s: valid submission rejected: %v", tc.name, err)
+		}
+		sub.Stages = []int{tc.stages + 1}
+		var ve *protocol.ValidationError
+		if _, _, _, err := m.validate(sub); !errors.As(err, &ve) || ve.Field != "stage" {
+			t.Fatalf("%s stage %d: want ValidationError(stage), got %v", tc.name, tc.stages+1, err)
+		}
+	}
+}

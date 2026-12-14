@@ -42,7 +42,7 @@ export default function ConnectedPage() {
             Browse challenges
             <ArrowRight className="size-4" aria-hidden />
           </Link>
-          <Link href="/build/vector" className={buttonVariants({ size: "lg", variant: "outline" })}>
+          <Link href="/build/vector/setup" className={buttonVariants({ size: "lg", variant: "outline" })}>
             Vector challenge
           </Link>
         </div>

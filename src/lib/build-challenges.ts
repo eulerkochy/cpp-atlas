@@ -45,7 +45,12 @@ export interface BuildChallenge {
   prerequisites: BuildTopicRef[];
   stages: BuildStageMeta[];
   overview: string;
+  /** Markdown for the setup page, the first page of every challenge (content/build/<slug>/setup.md). */
+  setup: string;
 }
+
+/** Route segment of the setup page that precedes stage 1; no stage may use it as its slug. */
+export const SETUP_SLUG = "setup";
 
 export interface BuildStage {
   challenge: { slug: string; title: string };
@@ -216,6 +221,7 @@ export function getBuildChallenge(slug: string): BuildChallenge | null {
     const stageSlug = str(file, o, "slug", where);
     if (!isSafeSlug(stageSlug)) return fail(file, `${where}slug "${stageSlug}" is not a safe slug`);
     if (seen.has(stageSlug)) return fail(file, `duplicate stage slug "${stageSlug}"`);
+    if (stageSlug === SETUP_SLUG) return fail(file, `${where}slug "${SETUP_SLUG}" is reserved for the setup page`);
     seen.add(stageSlug);
     if (o.number !== i + 1) return fail(file, `${where}"number" must be ${i + 1} (stages must be ordered)`);
     const difficulty = str(file, o, "difficulty", where);
@@ -249,6 +255,7 @@ export function getBuildChallenge(slug: string): BuildChallenge | null {
     prerequisites: resolveTopics(file, strList(file, data, "prerequisites"), "prerequisites"),
     stages,
     overview: readText(path.join(dir, "overview.md")),
+    setup: readText(path.join(dir, "setup.md")),
   };
 }
 
@@ -272,21 +279,4 @@ export function getBuildStage(challengeSlug: string, stageSlug: string): BuildSt
     prev: challenge.stages[idx - 1] ?? null,
     next: challenge.stages[idx + 1] ?? null,
   };
-}
-
-/** The one file a learner edits per challenge (also the path the grader expects). */
-const STARTER_FILES: Record<string, string> = { vector: "include/my/vector.hpp" };
-
-/**
- * The learner-editable starter file, read at build time from the challenge
- * template (challenges/<slug>/...). Null when the challenge has none.
- */
-export function getChallengeStarter(slug: string): { path: string; content: string } | null {
-  const rel = STARTER_FILES[slug];
-  if (!rel || !isSafeSlug(slug)) return null;
-  try {
-    return { path: rel, content: fs.readFileSync(path.join(process.cwd(), "challenges", slug, rel), "utf8") };
-  } catch {
-    return null;
-  }
 }

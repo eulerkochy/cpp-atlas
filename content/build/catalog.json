@@ -20,25 +20,28 @@
     },
     {
       "slug": "allocators",
-      "title": "Build your own allocator",
-      "tagline": "Write a minimal allocator, then an arena and a pool, and plug them into containers.",
-      "status": "coming-soon",
+      "title": "Build your own allocator and memory resources",
+      "tagline": "Eight stages from a minimal allocator through allocator_traits, propagation and polymorphic_allocator to std::pmr monotonic and pool resources, plugged into a list you write.",
+      "status": "live",
+      "stageCount": 8,
       "dependsOn": ["vector"],
-      "note": "Allocator-aware containers, std::pmr and arena or pool resources are easiest to understand once you have written the raw-storage and relocation code of a vector yourself."
+      "note": "Allocator-aware containers, std::pmr and arena or pool resources are easiest to understand once you have written the raw-storage and relocation code of a vector yourself. You write a small list for this challenge rather than reusing your vector."
     },
     {
       "slug": "coroutines",
       "title": "Build your own task and generator",
-      "tagline": "Implement promise types, awaiters and symmetric transfer by writing a lazy task and a generator from scratch.",
-      "status": "coming-soon",
+      "tagline": "Eight stages from promise types and a generator to a lazy task with symmetric transfer, sync_wait and when_all.",
+      "status": "live",
+      "stageCount": 8,
       "dependsOn": [],
       "note": "Starts from the coroutine frame and promise_type machinery, with no prerequisite challenge."
     },
     {
       "slug": "execution",
-      "title": "Build your own std::execution",
-      "tagline": "Build senders, receivers and operation states, then compose them into algorithms such as then and when_all.",
-      "status": "coming-soon",
+      "title": "Build your own senders and receivers",
+      "tagline": "Nine stages from just and a receiver to then, let_value, cancellation, when_all, a thread pool and co_await on any sender, in the C++26 std::execution model.",
+      "status": "live",
+      "stageCount": 9,
       "dependsOn": ["coroutines"],
       "note": "Senders and receivers are awaitable and coroutine tasks are senders, so writing your own task and awaiters first makes the connect/start model and operation-state lifetimes much clearer."
     }

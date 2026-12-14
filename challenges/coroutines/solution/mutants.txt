@@ -1,0 +1,25 @@
+# solution/mutants.txt - broken variants of the reference solution (maintainer CI).
+#
+# Each line: name <TAB> stage <TAB> file (under solution/include/my) <TAB> perl substitution
+# ci.sh copies solution/include, applies the substitution with `perl -0pi -e`
+# to that file (it must change the file), builds the tests against the copy,
+# and requires: every stage BEFORE `stage` passes, and `stage` FAILS (to
+# compile or at run time). That proves the stage's tests catch the bug.
+#
+# Lines starting with # and empty lines are ignored.
+
+eager_generator	1	generator.hpp	s{std::suspend_always initial_suspend\(\) const noexcept}{std::suspend_never initial_suspend() const noexcept}
+generator_leaks_frame	1	generator.hpp	s{~generator\(\) \{\n        if \(h_\) h_\.destroy\(\);\n    \}}{~generator() {}}
+moved_from_still_owns	1	generator.hpp	s{generator\(generator&& other\) noexcept : h_\(std::exchange\(other\.h_, \{\}\)\) \{\}}{generator(generator&& other) noexcept : h_(other.h_) {}}
+begin_skips_first_value	2	generator.hpp	s{iterator begin\(\) \{\n        h_\.resume\(\);}{iterator begin() \{\n        h_.resume();\n        if (!h_.done()) h_.resume();}
+yields_lvalue_itself	2	generator.hpp	s{return copy_awaiter\{value_type\(value\), this\};}{current_ = const_cast<T*>(std::addressof(value));\n            struct no_copy { bool await_ready() const noexcept { return false; } void await_suspend(std::coroutine_handle<>) const noexcept {} void await_resume() const noexcept {} };\n            return no_copy{};}
+generator_swallows_exception	3	generator.hpp	s{void unhandled_exception\(\) noexcept \{ exception_ = std::current_exception\(\); \}}{void unhandled_exception() noexcept {}}
+move_assign_leaks	3	generator.hpp	s{if \(h_\) h_\.destroy\(\);\n            h_ = std::exchange}{h_ = std::exchange}
+task_result_copied	4	task.hpp	s{return std::move\(\*value_\);}{if constexpr (std::is_copy_constructible_v<T>) return T(*value_); else return std::move(*value_);}
+task_frame_leaks	4	task.hpp	s{~task\(\) \{\n        if \(h_\) h_\.destroy\(\);\n    \}}{~task() {}}
+task_exception_escapes	5	task.hpp	s{void unhandled_exception\(\) noexcept \{ exception_ = std::current_exception\(\); \}}{void unhandled_exception() { throw; }}
+nested_resume	6	task.hpp	s{return h\.promise\(\)\.continuation_;}{h.promise().continuation_.resume();\n            return std::noop_coroutine();}
+sync_wait_lost_wakeup	7	sync_wait.hpp	s{state\.cv\.wait\(lock, \[&\] \{ return state\.done; \}\);}{state.cv.wait(lock);}
+sync_wait_returns_copy	7	sync_wait.hpp	s{    \} else if constexpr \(std::is_reference_v<T>\) \{\n        return \*state\.value;}{    \} else if constexpr (std::is_reference_v<T>) \{\n        static std::remove_cvref_t<T> copy;\n        copy = *state.value;\n        return copy;}
+when_all_resumes_early	8	when_all.hpp	s{if \(s->arrive\(\)\) return s->parent;\n                return std::noop_coroutine\(\);}{(void)s->arrive();\n                return s->parent;}
+when_all_swallows_error	8	when_all.hpp	s{    if \(state\.first_error\) std::rethrow_exception\(state\.first_error\);\n}{}g

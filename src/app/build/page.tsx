@@ -6,14 +6,13 @@ import { PageHeader } from "@/components/PageHeader";
 import {
   getBuildCatalog,
   getBuildChallenge,
-  getChallengeStarter,
 } from "@/lib/build-challenges";
 import { buildOgImageUrl, SITE } from "@/lib/site";
 
 export function generateMetadata(): Metadata {
   const title = "Build it yourself";
   const description =
-    "Hands-on C++ challenges: implement std::vector, a UCI chess engine, and more from scratch, stage by stage, against a real test suite graded remotely.";
+    "Hands-on C++ challenges: implement std::vector, a UCI chess engine, allocators and memory resources, coroutine tasks and generators, and senders and receivers from scratch, stage by stage, against a real test suite graded remotely.";
   const ogImage = buildOgImageUrl({
     title: "Build it yourself",
     kicker: "C++ Atlas Challenges",
@@ -60,11 +59,10 @@ export default function BuildIndexPage() {
               const full = getBuildChallenge(c.slug);
               const stages = full?.stages ?? [];
               const stageSlugs = stages.map((s) => s.slug);
-              const hasBrowser = getChallengeStarter(c.slug) !== null;
               return (
                 <li key={c.slug}>
                   <Link
-                    href={`/build/${c.slug}`}
+                    href={`/build/${c.slug}/setup`}
                     className="group flex h-full flex-col rounded-[var(--radius-panel)] border border-line bg-paper-raised p-6 transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
                     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -74,7 +72,7 @@ export default function BuildIndexPage() {
                         </span>
                       ) : null}
                       <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper px-2 py-0.5">
-                        {hasBrowser ? "Repo + browser" : "Template repo"}
+                        Template repo
                       </span>
                     </div>
 

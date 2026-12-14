@@ -29,6 +29,9 @@ export function ChallengeOverviewRail({
     ? challenge.stages.filter((s) => done.has(`${challenge.slug}/${s.slug}`)).length
     : 0;
 
+  const setupDone = hydrated && done.has(`${challenge.slug}/setup`);
+  const startWithSetup = !setupDone && completedCount === 0;
+
   const submitCmd = "./cppatlas submit";
 
   function copySubmit() {
@@ -44,7 +47,15 @@ export function ChallengeOverviewRail({
   const rightRail = (
     <div className="space-y-6">
       <div className="space-y-2.5">
-        {nextStage ? (
+        {startWithSetup ? (
+          <Link
+            href={`/build/${challenge.slug}/setup`}
+            className="flex h-11 w-full items-center justify-between rounded-xl bg-ink px-4 text-sm font-medium text-paper transition-opacity hover:opacity-90"
+          >
+            <span>Start with setup</span>
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        ) : nextStage ? (
           <Link
             href={`/build/${challenge.slug}/${nextStage.slug}`}
             className="flex h-11 w-full items-center justify-between rounded-xl bg-ink px-4 text-sm font-medium text-paper transition-opacity hover:opacity-90"
@@ -84,7 +95,7 @@ export function ChallengeOverviewRail({
         <div className="flex items-center justify-between gap-2">
           <dt className="text-ink-soft">Workflow</dt>
           <dd className="font-medium text-ink">
-            {challenge.hasBrowserGrader ? "Template repo + browser" : "Template repo CLI"}
+            Template repo CLI
           </dd>
         </div>
       </dl>
