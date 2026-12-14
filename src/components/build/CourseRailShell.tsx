@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { BookOpen, Layers, Menu, Search } from "lucide-react";
+import { BookOpen, Layers, Menu, Search, Wrench } from "lucide-react";
 import { openGlobalSearch } from "@/components/CommandPalette";
 import { LogoMark } from "@/components/LogoMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -27,7 +27,6 @@ export interface RailChallengeInfo {
   title: string;
   standard: string;
   repoUrl: string;
-  hasBrowserGrader: boolean;
   stages: RailStageItem[];
 }
 
@@ -57,11 +56,11 @@ function CourseRailBody({
       <div className="space-y-2.5 border-b border-line px-4 pt-5 pb-4">
         <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
           <span>
-            {challenge.standard} · {challenge.hasBrowserGrader ? "Repo + browser" : "Template repo"}
+            {challenge.standard} · Template repo
           </span>
         </div>
         <Link
-          href={`/build/${challenge.slug}`}
+          href={`/build/${challenge.slug}/setup`}
           onClick={onNavigate}
           className="block font-display text-[1.15rem] leading-snug font-[500] tracking-[-0.02em] text-ink decoration-sun decoration-2 underline-offset-4 hover:underline"
         >
@@ -92,6 +91,33 @@ function CourseRailBody({
 
       <nav aria-label="Course stages" className="flex-1 overflow-y-auto px-2.5 py-3 rad-pane-scroll">
         <ol className="space-y-1">
+          <li>
+            <Link
+              href={`/build/${challenge.slug}/setup`}
+              onClick={onNavigate}
+              aria-current={activeStageSlug === "setup" ? "page" : undefined}
+              className={cn(
+                "group flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[0.84rem] leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+                activeStageSlug === "setup"
+                  ? "border border-line bg-paper-raised font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
+                  : "border border-transparent text-ink-soft hover:bg-ink/[0.04] hover:text-ink"
+              )}
+            >
+              <span
+                className={cn(
+                  "mt-0.5 inline-flex size-5.5 shrink-0 items-center justify-center rounded-full transition-colors",
+                  hydrated && done.has(`${challenge.slug}/setup`)
+                    ? "bg-[color:var(--right)] text-paper dark:text-[#07150f]"
+                    : activeStageSlug === "setup"
+                      ? "border-2 border-ink bg-paper-raised text-ink"
+                      : "border border-line-strong text-ink-soft group-hover:border-ink/45 group-hover:text-ink"
+                )}
+              >
+                <Wrench className="size-3" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 pt-0.5">Setup</span>
+            </Link>
+          </li>
           {challenge.stages.map((s) => {
             const isActive = activeStageSlug === s.slug;
             const isDone = hydrated && done.has(`${challenge.slug}/${s.slug}`);

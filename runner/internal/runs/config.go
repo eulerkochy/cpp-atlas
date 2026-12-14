@@ -170,7 +170,8 @@ func MergeLimits(l protocol.Limits) protocol.Limits {
 	return l
 }
 
-// DefaultChallenges is the built-in registry: the 8-stage std::vector and 9-stage chess challenges.
+// DefaultChallenges is the built-in registry: std::vector (8 stages), chess (9),
+// allocators (8), coroutines (8) and execution (9).
 func DefaultChallenges() []protocol.ChallengeSpec {
 	chessFiles := []string{
 		"include/chess/types.hpp",
@@ -184,6 +185,29 @@ func DefaultChallenges() []protocol.ChallengeSpec {
 		"include/chess/uci.hpp",
 		"include/chess/chess.hpp",
 		"src/main.cpp",
+	}
+	allocatorFiles := []string{
+		"include/my/allocator.hpp",
+		"include/my/allocator_traits.hpp",
+		"include/my/forward_list.hpp",
+		"include/my/memory_resource.hpp",
+	}
+	coroutineFiles := []string{
+		"include/my/generator.hpp",
+		"include/my/task.hpp",
+		"include/my/sync_wait.hpp",
+		"include/my/when_all.hpp",
+	}
+	executionFiles := []string{
+		"include/my/execution.hpp",
+		"include/my/execution/core.hpp",
+		"include/my/execution/just.hpp",
+		"include/my/execution/then.hpp",
+		"include/my/execution/run_loop.hpp",
+		"include/my/execution/let_value.hpp",
+		"include/my/execution/when_all.hpp",
+		"include/my/execution/thread_pool.hpp",
+		"include/my/execution/awaitable.hpp",
 	}
 	return []protocol.ChallengeSpec{
 		{
@@ -199,6 +223,30 @@ func DefaultChallenges() []protocol.ChallengeSpec {
 			Stages:        9,
 			AllowedFiles:  chessFiles,
 			RequiredFiles: append([]string(nil), chessFiles...),
+			MaxFileBytes:  256 << 10,
+			MaxTotalBytes: 512 << 10,
+		},
+		{
+			Name:          "allocators",
+			Stages:        8,
+			AllowedFiles:  allocatorFiles,
+			RequiredFiles: append([]string(nil), allocatorFiles...),
+			MaxFileBytes:  256 << 10,
+			MaxTotalBytes: 512 << 10,
+		},
+		{
+			Name:          "coroutines",
+			Stages:        8,
+			AllowedFiles:  coroutineFiles,
+			RequiredFiles: append([]string(nil), coroutineFiles...),
+			MaxFileBytes:  256 << 10,
+			MaxTotalBytes: 512 << 10,
+		},
+		{
+			Name:          "execution",
+			Stages:        9,
+			AllowedFiles:  executionFiles,
+			RequiredFiles: append([]string(nil), executionFiles...),
 			MaxFileBytes:  256 << 10,
 			MaxTotalBytes: 512 << 10,
 		},

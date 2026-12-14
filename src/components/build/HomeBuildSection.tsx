@@ -63,7 +63,7 @@ function ChallengeStageCard({ challenge }: { challenge: BuildChallenge }) {
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-display text-lg font-[450] tracking-[-0.015em] text-ink">
               <Link
-                href={`/build/${challenge.slug}`}
+                href={`/build/${challenge.slug}/setup`}
                 className="decoration-sun decoration-2 underline-offset-4 hover:underline"
               >
                 {challenge.title}
@@ -100,7 +100,7 @@ function ChallengeStageCard({ challenge }: { challenge: BuildChallenge }) {
 
       <div className="mt-auto border-t border-line bg-paper-sunk/40 px-5 py-3">
         <Link
-          href={`/build/${challenge.slug}`}
+          href={`/build/${challenge.slug}/setup`}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-ink decoration-sun decoration-2 underline-offset-4 hover:underline"
         >
           Start {challenge.slug}
@@ -168,7 +168,7 @@ export function HomeBuildSection() {
           Explore all challenges
         </Link>
         {liveChallenges.map((c) => (
-          <Link key={c.slug} href={`/build/${c.slug}`} className={QUIET_LINK}>
+          <Link key={c.slug} href={`/build/${c.slug}/setup`} className={QUIET_LINK}>
             Start {c.slug}
           </Link>
         ))}

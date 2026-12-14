@@ -1,52 +1,20 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowRight, ExternalLink, Wrench } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { ChallengeOverviewRail } from "@/components/build/ChallengeOverviewRail";
-import { ChessWorkbench } from "@/components/build/ChessWorkbench";
 import type { RailChallengeInfo } from "@/components/build/CourseRailShell";
+import { ChessWorkbench } from "@/components/build/ChessWorkbench";
 import { DifficultyBadge } from "@/components/build/DifficultyBadge";
 import { StageDoneCount, StageDoneDot } from "@/components/build/StageDone";
 import { JsonLd } from "@/components/JsonLd";
 import { TopicMarkdown } from "@/components/TopicMarkdown";
 import {
   getBuildChallenge,
-  getChallengeStarter,
   getLiveChallengeSlugs,
 } from "@/lib/build-challenges";
 import { absoluteUrl, buildOgImageUrl, SITE } from "@/lib/site";
-
-function buildSetupSteps(slug: string): { title: string; body: ReactNode; href?: string; cta?: string }[] {
-  return [
-    { title: "Use the template", body: "Make your own copy of the challenge repository." },
-    { title: "Clone it", body: "Or open it in a Codespace." },
-    {
-      title: "Submit",
-      body: (
-        <>
-          Run <code className="font-mono text-[0.9em] text-ink">./cppatlas submit</code>. A pass advances{" "}
-          <code className="font-mono text-[0.9em] text-ink">.cppatlas.json</code>.
-        </>
-      ),
-    },
-    {
-      title: "Install the app",
-      body: "Optional. Grades every push, on any or all of your repositories.",
-      href: "https://github.com/apps/c-atlas-grader/installations/new",
-      cta: "Install c-atlas-grader",
-    },
-    {
-      title: "Push",
-      body: (
-        <>
-          Look for the <code className="font-mono text-[0.9em] text-ink">cppatlas / {slug}</code> check on the commit.
-        </>
-      ),
-    },
-  ];
-}
 
 type Params = Promise<{ challenge: string }>;
 
@@ -85,16 +53,13 @@ export default async function ChallengePage({ params }: { params: Params }) {
   const challenge = getBuildChallenge(slug);
   if (!challenge) notFound();
 
-  const setupSteps = buildSetupSteps(challenge.slug);
   const stageIds = challenge.stages.map((s) => `${challenge.slug}/${s.slug}`);
-  const hasBrowserGrader = getChallengeStarter(challenge.slug) !== null;
 
   const railChallenge: RailChallengeInfo = {
     slug: challenge.slug,
     title: challenge.title,
     standard: challenge.standard,
     repoUrl: challenge.repoUrl,
-    hasBrowserGrader,
     stages: challenge.stages.map((s) => ({
       number: s.number,
       slug: s.slug,
@@ -124,7 +89,7 @@ export default async function ChallengePage({ params }: { params: Params }) {
               </span>
               <span className="tabular-nums">{challenge.stages.length} stages</span>
               <span>·</span>
-              <span>{hasBrowserGrader ? "Template repo + browser grader" : "Template repo"}</span>
+              <span>Template repo</span>
               <StageDoneCount ids={stageIds} />
             </div>
 
@@ -147,58 +112,33 @@ export default async function ChallengePage({ params }: { params: Params }) {
                 <ExternalLink className="size-4" aria-hidden />
               </a>
               <Link
-                href={`/build/${challenge.slug}/${challenge.stages[0].slug}`}
+                href={`/build/${challenge.slug}/setup`}
                 className={buttonVariants({ size: "lg", variant: "outline" })}
               >
-                Read stage 1
+                Start with setup
                 <ArrowRight className="size-4" aria-hidden />
               </Link>
             </div>
 
-            <section
-              aria-labelledby="setup-heading"
-              className="rounded-[var(--radius-panel)] border border-line bg-paper-raised"
+            <Link
+              href={`/build/${challenge.slug}/setup`}
+              className="group flex items-start gap-4 rounded-[var(--radius-panel)] border border-line bg-paper-raised p-5 transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
-              <h2
-                id="setup-heading"
-                className="border-b border-line px-5 py-3 text-sm font-medium text-ink"
-              >
-                Set up in five steps
-              </h2>
-              <ol className="divide-y divide-line">
-                {setupSteps.map((step, i) => (
-                  <li
-                    key={step.title}
-                    className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex min-w-0 items-start gap-3.5">
-                      <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper-sunk font-mono text-xs font-medium text-ink-soft tabular-nums">
-                        {i + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-ink">{step.title}</p>
-                        <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">{step.body}</p>
-                      </div>
-                    </div>
-                    {step.href ? (
-                      <a
-                        href={step.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={buttonVariants({
-                          variant: "outline",
-                          size: "sm",
-                          className: "h-9 shrink-0 self-start border-ink/25 sm:self-center",
-                        })}
-                      >
-                        {step.cta}
-                        <ExternalLink className="size-3.5" aria-hidden />
-                      </a>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            </section>
+              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-sun text-[color:var(--on-sun)]">
+                <Wrench className="size-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium text-ink-soft">Start here</span>
+                <span className="mt-0.5 block font-display text-lg font-[450] tracking-[-0.01em] text-ink decoration-sun decoration-2 underline-offset-4 group-hover:underline">
+                  Nail the setup
+                </span>
+                <span className="mt-1 block text-sm leading-relaxed text-ink-soft">
+                  Use the template, clone it, run <code className="font-mono text-[0.9em] text-ink">./cppatlas submit</code>{" "}
+                  once and install the grader App, so every stage after this is just C++.
+                </span>
+              </span>
+              <ArrowRight className="mt-1 size-4 shrink-0 text-ink-soft transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </Link>
           </header>
 
           {challenge.slug === "chess" ? <ChessWorkbench /> : null}
@@ -212,6 +152,26 @@ export default async function ChallengePage({ params }: { params: Params }) {
               Stages
             </h2>
             <ol className="divide-y divide-line rounded-[var(--radius-panel)] border border-line bg-paper-raised">
+              <li>
+                <Link
+                  href={`/build/${challenge.slug}/setup`}
+                  className="group grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 p-4 transition-colors hover:bg-paper-sunk/65 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink sm:p-5"
+                >
+                  <span className="font-display text-xl leading-tight font-[450] text-ink-faint tabular-nums">0</span>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                      <StageDoneDot id={`${challenge.slug}/setup`} />
+                      <span className="font-display text-lg font-[450] tracking-[-0.01em] text-ink decoration-sun decoration-2 underline-offset-4 group-hover:underline">
+                        Setup
+                      </span>
+                      <span className="text-xs text-ink-soft">10 min</span>
+                    </span>
+                    <span className="mt-1.5 block text-sm leading-relaxed text-ink-soft">
+                      Get the template repository, the ./cppatlas submit loop and graded pushes working before stage 1.
+                    </span>
+                  </span>
+                </Link>
+              </li>
               {challenge.stages.map((s) => (
                 <li key={s.slug}>
                   <Link

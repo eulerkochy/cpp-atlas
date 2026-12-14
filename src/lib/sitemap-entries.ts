@@ -107,6 +107,12 @@ function coreAndTopics(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 0.8,
     });
+    buildRoutes.push({
+      url: `${BASE_URL}/build/${c.slug}/setup`,
+      lastModified: CONTENT_MODIFIED,
+      changeFrequency: "weekly",
+      priority: 0.75,
+    });
     for (const s of getBuildChallenge(c.slug)?.stages ?? []) {
       buildRoutes.push({
         url: `${BASE_URL}/build/${c.slug}/${s.slug}`,

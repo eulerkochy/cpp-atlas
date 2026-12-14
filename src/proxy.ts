@@ -5,6 +5,9 @@ import tracks from "../content/tracks.json";
 import buildCatalog from "../content/build/catalog.json";
 import vectorChallenge from "../content/build/vector/challenge.json";
 import chessChallenge from "../content/build/chess/challenge.json";
+import allocatorsChallenge from "../content/build/allocators/challenge.json";
+import coroutinesChallenge from "../content/build/coroutines/challenge.json";
+import executionChallenge from "../content/build/execution/challenge.json";
 
 /**
  * Unknown reference and topic paths get a real (and fast) 404 status.
@@ -16,7 +19,7 @@ import chessChallenge from "../content/build/chess/challenge.json";
  * Redirect sources never reach this (next.config redirects run first) and
  * known paths pass straight through.
  *
- * Build challenge pages (/build/<challenge>[/<stage>]) are checked the same
+ * Build challenge pages (/build/<challenge>[/setup|/<stage>]) are checked the same
  * way against the bundled catalog and challenge JSON. To add a live
  * challenge, import its challenge.json and add it to CHALLENGE_FILES.
  * /build/connected is the static landing page GitHub redirects to after the
@@ -27,7 +30,13 @@ const KNOWN = {
   cpp: new Set<string>(cppPaths),
   c: new Set<string>(cPaths),
 };
-const CHALLENGE_FILES = [vectorChallenge, chessChallenge];
+const CHALLENGE_FILES = [
+  vectorChallenge,
+  chessChallenge,
+  allocatorsChallenge,
+  coroutinesChallenge,
+  executionChallenge,
+];
 const BUILD_STAGES = new Map<string, Set<string>>(
   buildCatalog.challenges
     .filter((c) => c.status === "live")
@@ -70,7 +79,7 @@ export function proxy(request: NextRequest) {
     const ok =
       stages !== undefined &&
       parts.length <= 2 &&
-      (parts.length === 1 || stages.has(parts[1]));
+      (parts.length === 1 || parts[1] === "setup" || stages.has(parts[1]));
     return ok ? NextResponse.next() : notFound(request);
   }
   const m = pathname.match(/^\/w\/(cpp|c)\/(.+?)\/?$/);

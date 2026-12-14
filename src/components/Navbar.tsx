@@ -100,7 +100,7 @@ const PRACTICE_ITEMS: NavMenuItemConfig[] = [
   {
     href: "/build",
     label: "Build",
-    description: "Build std::vector & chess engine stage by stage",
+    description: "Build vector, chess, allocators, coroutines & senders",
     icon: Hammer,
     badge: "New",
     badgeTone: "sun",
