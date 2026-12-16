@@ -7,6 +7,8 @@ import React, {
   useSyncExternalStore,
 } from "react";
 
+import { scheduleAfterAnswer, type ReviewEntry } from "@/lib/review-schedule";
+
 const STORAGE_KEY = "cpp-atlas-progress-v1";
 const LEGACY_STORAGE_KEY = "lucid-cpp-progress-v1";
 const CHANGE_EVENT = "cpp-atlas-progress-change";
@@ -23,6 +25,8 @@ export interface ProgressState {
   reviewedPages: string[];
   completedTopics: string[];
   bookmarkedTopics: string[];
+  /** Missed questions scheduled for spaced review, by question id. */
+  reviewQueue: Record<string, ReviewEntry>;
 }
 
 const DEFAULT_STATE: ProgressState = {
@@ -32,6 +36,7 @@ const DEFAULT_STATE: ProgressState = {
   reviewedPages: [],
   completedTopics: [],
   bookmarkedTopics: [],
+  reviewQueue: {},
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -70,6 +75,26 @@ function sanitizeAnsweredQuizzes(value: unknown): Record<string, QuizRecord> {
   return result;
 }
 
+function sanitizeReviewQueue(value: unknown): Record<string, ReviewEntry> {
+  if (!isPlainObject(value)) return {};
+  const result: Record<string, ReviewEntry> = {};
+  for (const [quizId, entry] of Object.entries(value)) {
+    if (!quizId || !isPlainObject(entry)) continue;
+    const { box, due } = entry;
+    if (
+      typeof box === "number" &&
+      Number.isInteger(box) &&
+      box >= 1 &&
+      box <= 3 &&
+      typeof due === "number" &&
+      Number.isFinite(due)
+    ) {
+      result[quizId] = { box, due };
+    }
+  }
+  return result;
+}
+
 function sanitizeProgressState(rawObj: Record<string, unknown>): ProgressState {
   return {
     answeredQuizzes: sanitizeAnsweredQuizzes(rawObj.answeredQuizzes),
@@ -78,6 +103,7 @@ function sanitizeProgressState(rawObj: Record<string, unknown>): ProgressState {
     reviewedPages: sanitizeStringArray(rawObj.reviewedPages),
     completedTopics: sanitizeStringArray(rawObj.completedTopics),
     bookmarkedTopics: sanitizeStringArray(rawObj.bookmarkedTopics),
+    reviewQueue: sanitizeReviewQueue(rawObj.reviewQueue),
   };
 }
 
@@ -183,12 +209,21 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
   const recordQuizAnswer = useCallback(
     (quizId: string, selectedIndex: number, correct: boolean) => {
       const current = getClientSnapshot();
+      const reviewQueue = { ...current.reviewQueue };
+      const scheduled = scheduleAfterAnswer(
+        reviewQueue[quizId],
+        correct,
+        Date.now()
+      );
+      if (scheduled) reviewQueue[quizId] = scheduled;
+      else delete reviewQueue[quizId];
       writeStorage({
         ...current,
         answeredQuizzes: {
           ...current.answeredQuizzes,
           [quizId]: { selectedIndex, correct },
         },
+        reviewQueue,
       });
     },
     []

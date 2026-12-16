@@ -27,6 +27,7 @@ import {
   referenceLiveUrl,
 } from "@/lib/reference";
 import { absoluteUrl, SITE } from "@/lib/site";
+import { getQuizCompilerFacts } from "@/lib/snippet-facts";
 
 export {
   createHeadingSlugger,
@@ -602,11 +603,14 @@ function readTopicQuiz(
           ? q.code
           : undefined;
 
+      const id =
+        typeof q.id === "string" && q.id.trim()
+          ? q.id.trim()
+          : `${slug}-q${idx + 1}`;
+      const compilers = getQuizCompilerFacts(id, code);
+
       return {
-        id:
-          typeof q.id === "string" && q.id.trim()
-            ? q.id.trim()
-            : `${slug}-q${idx + 1}`,
+        id,
         kind: normalizeQuizKind(q.kind ?? q.difficulty ?? q.level),
         prompt: String(q.prompt ?? q.question ?? ""),
         code,
@@ -617,6 +621,7 @@ function readTopicQuiz(
         topicSlug: slug,
         topicTitle,
         trackId,
+        ...(compilers ? { compilers } : {}),
       };
     });
   } catch {

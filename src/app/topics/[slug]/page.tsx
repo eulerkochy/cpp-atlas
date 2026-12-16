@@ -38,6 +38,7 @@ import {
   standardRefToUrl,
 } from "@/lib/topics";
 import { extractInlineQuizIds } from "@/types/topics";
+import { getArticleOutputs, getCompilerNames } from "@/lib/snippet-facts";
 
 const roundTenth = (n: number) => Math.round(n * 10) / 10;
 
@@ -351,6 +352,9 @@ async function TopicLoader({
     clauses: topic.standard,
   };
 
+  const snippetOutputs = getArticleOutputs(topic.body);
+  const compilerNames = getCompilerNames();
+
   const questionIds = new Set(topic.questions.map((q) => q.id));
   const inlineIds = extractInlineQuizIds(topic.body).filter((id) =>
     questionIds.has(id)
@@ -386,6 +390,12 @@ async function TopicLoader({
           questions={topic.questions}
           topicSlug={topic.slug}
           topicTitle={topic.title}
+          snippetOutputs={snippetOutputs}
+          outputCompilers={
+            compilerNames
+              ? `${compilerNames.gcc} and ${compilerNames.clang}`
+              : undefined
+          }
         />
 
         <TopicViewSwitcher

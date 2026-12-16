@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import {
+  CalendarClock,
   BookOpen,
   Clock,
   Hammer,
@@ -110,6 +111,12 @@ const PRACTICE_ITEMS: NavMenuItemConfig[] = [
     label: "Quiz Arena",
     description: "Standard-citing traps & UB drills",
     icon: HelpCircle,
+  },
+  {
+    href: "/review",
+    label: "Review",
+    description: "Missed questions, back after 1, 3 and 7 days",
+    icon: CalendarClock,
   },
   {
     href: "/scroll",

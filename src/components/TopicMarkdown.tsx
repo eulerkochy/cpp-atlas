@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { CppCodeBlock } from "@/components/CppCodeBlock";
 import { InlineQuiz } from "@/components/InlineQuiz";
+import { hashSnippet } from "@/lib/snippet-hash";
 import {
   createHeadingSlugger,
   QUIZ_DIRECTIVE_RE,
@@ -739,12 +740,17 @@ export function TopicMarkdown({
   questions,
   topicSlug = "",
   topicTitle = "",
+  snippetOutputs,
+  outputCompilers,
 }: {
   content: string;
   /** The topic's questions; `::quiz <id>` lines render the matching one inline. */
   questions?: TopicQuizQuestion[];
   topicSlug?: string;
   topicTitle?: string;
+  /** Recorded program output by hashSnippet(code); those code blocks get "Predict the output". */
+  snippetOutputs?: Record<string, string>;
+  outputCompilers?: string;
 }) {
   const blocks = parseBlocks(content);
   const questionById = new Map((questions ?? []).map((q) => [q.id, q]));
@@ -783,6 +789,8 @@ export function TopicMarkdown({
                   caption={block.caption ?? fallbackCaption}
                   lang={block.lang === "c" ? "c" : "cpp"}
                   className="my-6"
+                  output={snippetOutputs?.[hashSnippet(block.code)]}
+                  outputCompilers={outputCompilers}
                 />
               );
             }

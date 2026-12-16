@@ -477,6 +477,15 @@ body {
   font-style: italic;
 }
 
+/* "Predict the output": the snippet's own comments often state the output, so they
+   are blurred while the reader makes a prediction (see PredictOutput). */
+[data-predicting] .tok-comment {
+  filter: blur(5px);
+  user-select: none;
+  transition: filter 200ms ease;
+}
+
+
 /* Slim internal scrollbars for tiled RAD debugger panes */
 .rad-pane-scroll {
   scrollbar-width: thin;

@@ -1,9 +1,12 @@
 "use client";
 
+import { InlineCodeText } from "@/components/InlineCodeText";
+import { ReviewQueueNote } from "@/components/ReviewQueueNote";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bookmark,
+  Bug,
   Check,
   ChevronDown,
   ExternalLink,
@@ -20,7 +23,9 @@ import { highlightCppCode } from "@/lib/cpp-highlight";
 import { openInGodbolt } from "@/lib/godbolt";
 import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
+import { CompilerVerdicts } from "@/components/CompilerVerdicts";
 import {
+  spotTheBugLine,
   standardRefToUrl,
   type TopicQuizKind,
   type TopicQuizQuestion,
@@ -42,10 +47,33 @@ interface SessionCheck {
 export function QuizCodeBox({
   code,
   compact = false,
+  bugLine,
 }: {
   code: string;
   compact?: boolean;
+  /** Enables "spot the bug": the line both compilers reject (see spotTheBugLine). */
+  bugLine?: number;
 }) {
+  const [guess, setGuess] = useState<number | null>(null);
+  const lineCount = code.replace(/\n+$/, "").split("\n").length;
+  const hunting = bugLine !== undefined && bugLine <= lineCount;
+  // Must match the pre's leading and vertical padding so the gutter lines up.
+  const lineHeight = compact ? 1.65 : 1.7;
+  const padY = compact ? "0.75rem" : "1rem";
+  const band = (line: number, tone: "right" | "wrong") => (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute inset-x-0",
+        tone === "right" ? "bg-right-wash" : "bg-wrong-wash"
+      )}
+      style={{
+        top: `calc(${padY} + ${(line - 1) * lineHeight}em)`,
+        height: `${lineHeight}em`,
+      }}
+    />
+  );
+
   return (
     <div
       className={cn(
@@ -78,20 +106,95 @@ export function QuizCodeBox({
           </span>
         </div>
       </div>
-      <pre
-        className={cn(
-          "m-0 overflow-x-auto font-mono text-[var(--code-ink)]",
-          compact
-            ? "px-4 py-3 text-[0.82rem] leading-[1.65]"
-            : "px-5 py-4 text-[0.84rem] leading-[1.7]"
-        )}
-      >
-        <code
-          dangerouslySetInnerHTML={{
-            __html: highlightCppCode(code),
-          }}
-        />
-      </pre>
+      {hunting ? (
+        <div
+          aria-live="polite"
+          className={cn(
+            "flex items-start gap-2 border-b border-line px-3.5 py-2 font-sans text-[0.8rem] leading-snug",
+            guess === null && "bg-sun-wash/45 text-ink",
+            guess !== null && guess === bugLine && "bg-right-wash/70 text-ink",
+            guess !== null && guess !== bugLine && "bg-wrong-wash/60 text-ink"
+          )}
+        >
+          <Bug className="mt-px size-3.5 shrink-0" aria-hidden />
+          {guess === null ? (
+            <span>
+              <strong className="font-semibold">Spot the bug:</strong> click the
+              line number where both compilers report the first error.
+            </span>
+          ) : guess === bugLine ? (
+            <span>
+              <strong className="font-semibold">Right, line {bugLine}.</strong>{" "}
+              GCC and Clang both stop there. Now work out why.
+            </span>
+          ) : (
+            <span>
+              <strong className="font-semibold">Not line {guess}.</strong> GCC
+              and Clang both stop at line {bugLine}.
+            </span>
+          )}
+        </div>
+      ) : null}
+      <div className={cn(hunting && "flex")}>
+        {hunting ? (
+          <div
+            className={cn(
+              "shrink-0 border-r border-line bg-paper/60 font-mono select-none",
+              compact ? "py-3 text-[0.82rem]" : "py-4 text-[0.84rem]"
+            )}
+            role="group"
+            aria-label="Line numbers: pick the line with the error"
+          >
+            {Array.from({ length: lineCount }, (_, i) => {
+              const n = i + 1;
+              const picked = guess === n;
+              const isBug = guess !== null && n === bugLine;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  data-quiz-control="spot-line"
+                  disabled={guess !== null}
+                  onClick={() => setGuess(n)}
+                  aria-label={`Line ${n}`}
+                  style={{ height: `${lineHeight}em`, lineHeight }}
+                  className={cn(
+                    "block w-full px-2.5 text-right tabular-nums text-ink-faint transition-colors",
+                    guess === null &&
+                      "cursor-pointer hover:bg-sun-wash hover:text-ink",
+                    isBug &&
+                      "bg-[var(--right)] font-semibold text-paper-raised",
+                    picked &&
+                      !isBug &&
+                      "bg-wrong font-semibold text-paper-raised"
+                  )}
+                >
+                  {n}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        <pre
+          className={cn(
+            "relative m-0 min-w-0 flex-1 overflow-x-auto font-mono text-[var(--code-ink)]",
+            compact
+              ? "px-4 py-3 text-[0.82rem] leading-[1.65]"
+              : "px-5 py-4 text-[0.84rem] leading-[1.7]"
+          )}
+        >
+          {hunting && guess !== null && guess !== bugLine
+            ? band(guess, "wrong")
+            : null}
+          {hunting && guess !== null ? band(bugLine, "right") : null}
+          <code
+            className="relative"
+            dangerouslySetInnerHTML={{
+              __html: highlightCppCode(code),
+            }}
+          />
+        </pre>
+      </div>
     </div>
   );
 }
@@ -219,8 +322,7 @@ export function TopicQuizRunner({
   const retryMissed = () => {
     const missedIds = deck
       .filter(
-        (q) =>
-          effectiveCheckedMap[q.id] && !effectiveCheckedMap[q.id].correct
+        (q) => effectiveCheckedMap[q.id] && !effectiveCheckedMap[q.id].correct
       )
       .map((q) => q.id);
     if (missedIds.length === 0) {
@@ -447,7 +549,8 @@ export function TopicQuizRunner({
                   chk && !chk.correct && "bg-wrong",
                   !chk && isCurrent && "bg-sun",
                   !chk && !isCurrent && "bg-paper-sunk hover:bg-line-strong",
-                  isCurrent && "ring-2 ring-ink ring-offset-2 ring-offset-paper-raised"
+                  isCurrent &&
+                    "ring-2 ring-ink ring-offset-2 ring-offset-paper-raised"
                 )}
               />
             );
@@ -457,9 +560,7 @@ export function TopicQuizRunner({
         {showResults ? (
           <div className="space-y-6 py-2" aria-live="polite">
             <div className="space-y-2">
-              <p className="font-mono text-xs text-ink-faint">
-                Quiz complete
-              </p>
+              <p className="font-mono text-xs text-ink-faint">Quiz complete</p>
               <h3 className="font-display text-3xl font-[450] tracking-[-0.025em] text-ink">
                 {correctCount} of {deck.length} cleared
               </h3>
@@ -503,7 +604,7 @@ export function TopicQuizRunner({
                           <span className="mr-2 font-mono text-xs text-ink-faint">
                             Q{qi + 1}
                           </span>
-                          {q.prompt}
+                          <InlineCodeText text={q.prompt} />
                         </span>
                       </div>
                       <span className="shrink-0 font-mono text-xs text-ink-soft">
@@ -592,7 +693,10 @@ export function TopicQuizRunner({
                 </a>
               ))}
               <a
-                href={reportErrorHref(`${title} quiz question ${current.id}`, `/topics/${slug}`)}
+                href={reportErrorHref(
+                  `${title} quiz question ${current.id}`,
+                  `/topics/${slug}`
+                )}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="ml-auto inline-flex items-center gap-1 text-xs text-ink-faint underline-offset-3 hover:text-ink hover:underline"
@@ -603,10 +707,16 @@ export function TopicQuizRunner({
             </div>
 
             <h3 className="font-display text-[1.45rem] leading-[1.3] font-[450] tracking-[-0.015em] text-ink text-balance">
-              {current.prompt}
+              <InlineCodeText text={current.prompt} />
             </h3>
 
-            {current.code ? <QuizCodeBox code={current.code} /> : null}
+            {current.code ? (
+              <QuizCodeBox
+                key={current.id}
+                code={current.code}
+                bugLine={spotTheBugLine(current)}
+              />
+            ) : null}
 
             <ul className="space-y-2.5" role="list" aria-label="Options">
               {current.options.map((opt, optionIndex) => {
@@ -648,7 +758,8 @@ export function TopicQuizRunner({
                         aria-hidden
                         className={cn(
                           "mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-md border font-mono text-xs",
-                          state === "idle" && "border-line-strong text-ink-soft",
+                          state === "idle" &&
+                            "border-line-strong text-ink-soft",
                           state === "picked" &&
                             "border-ink bg-sun text-ink font-semibold",
                           state === "right" &&
@@ -666,7 +777,9 @@ export function TopicQuizRunner({
                         )}
                       </span>
                       <span className="sr-only">{LETTERS[optionIndex]}. </span>
-                      <span className="min-w-0 flex-1 pt-0.5">{opt}</span>
+                      <span className="min-w-0 flex-1 pt-0.5">
+                        <InlineCodeText text={opt} />
+                      </span>
                       {isChecked && isAnswer ? (
                         <span className="sr-only"> (correct answer)</span>
                       ) : null}
@@ -748,7 +861,13 @@ export function TopicQuizRunner({
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-ink-body">{current.explanation}</p>
+                  <p className="text-ink-body">
+                    <InlineCodeText text={current.explanation} />
+                  </p>
+                  {current.compilers ? (
+                    <CompilerVerdicts facts={current.compilers} />
+                  ) : null}
+                  {!currentCheck.correct ? <ReviewQueueNote /> : null}
                 </div>
               ) : null}
             </div>
@@ -778,7 +897,10 @@ export function AllQuestions({
 
       <ol className="mt-5 space-y-6 border-t border-line pt-5">
         {questions.map((q, qi) => (
-          <li key={q.id} className="space-y-3 border-b border-line pb-6 last:border-b-0 last:pb-0">
+          <li
+            key={q.id}
+            className="space-y-3 border-b border-line pb-6 last:border-b-0 last:pb-0"
+          >
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-ink-faint">
                 Q{qi + 1}
@@ -800,7 +922,7 @@ export function AllQuestions({
             </div>
 
             <p className="font-display text-lg font-[450] text-ink">
-              {q.prompt}
+              <InlineCodeText text={q.prompt} />
             </p>
 
             {q.code ? <QuizCodeBox code={q.code} compact /> : null}
@@ -817,14 +939,14 @@ export function AllQuestions({
                   <span className="mr-2 font-mono text-xs text-ink-faint">
                     {LETTERS[oi]}.
                   </span>
-                  {opt}
+                  <InlineCodeText text={opt} />
                 </li>
               ))}
             </ul>
 
             <p className="text-sm leading-relaxed text-ink-soft">
               <strong className="font-semibold text-ink">Explanation: </strong>
-              {q.explanation}
+              <InlineCodeText text={q.explanation} />
             </p>
           </li>
         ))}

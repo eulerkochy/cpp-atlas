@@ -45,6 +45,30 @@ export interface TopicMap {
   root: TopicMapNode;
 }
 
+/** What one compiler said about a quiz snippet (from content/snippet-facts.json). */
+export interface CompilerVerdict {
+  ok: boolean;
+  /** 1-based line in the snippet the first error points at. */
+  line?: number;
+  message?: string;
+  /** The error was reported inside a library header; `line` is where the snippet led there. */
+  inHeader?: boolean;
+  /** Rejected only because this compiler or its library lacks the feature. */
+  missing?: boolean;
+  /** A header the snippet needs does not exist in this toolchain. */
+  unavailable?: boolean;
+}
+
+export interface QuizCompilerFacts {
+  /** e.g. "c++23" or "c++26" */
+  std: string;
+  gcc: CompilerVerdict;
+  clang: CompilerVerdict;
+  /** Display names, e.g. "GCC 16.2.0". */
+  gccName: string;
+  clangName: string;
+}
+
 export interface TopicQuizQuestion {
   id: string;
   kind: TopicQuizKind;
@@ -57,6 +81,8 @@ export interface TopicQuizQuestion {
   topicSlug: string;
   topicTitle: string;
   trackId: string;
+  /** Present when the snippet was compiled by scripts/build-snippet-facts.mjs and is unchanged since. */
+  compilers?: QuizCompilerFacts;
 }
 
 export interface TrackDefinition {
@@ -300,4 +326,34 @@ export function stripQuizDirectives(body: string): string {
     .filter((line) => !QUIZ_DIRECTIVE_RE.test(line.trim()))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n");
+}
+
+// The prompt already tells the reader the build fails, so asking where is no spoiler.
+const PROMPT_SAYS_BUILD_FAILS_RE =
+  /\b(fails?|failed|failing|rejects?|rejected|refuses|errors?|breaks?|broke|broken|won't (?:compile|build)|doesn't (?:compile|build)|does not (?:compile|build)|no longer (?:compiles|builds)|stops? (?:compiling|building)|diagnostic)\b/i;
+
+/**
+ * The snippet line a "spot the bug" exercise asks for: both compilers reject the code
+ * on the same line, and the prompt already says the build fails.
+ */
+// Questions that ask the reader to locate the failure ("which of these…", options naming
+// lines or declarations) would be answered by the exercise, so they are left out.
+const PROMPT_ASKS_WHERE_RE = /\bwhich\b|\bwhere\b|what line/i;
+const OPTION_NAMES_A_LOCATION_RE =
+  /\bline\b|#\d|\(\d\)|\([a-e]\)|^\s*(?:only|both|all|none|neither)\b|^[A-E]\b|^\d+$/i;
+
+export function spotTheBugLine(question: {
+  prompt: string;
+  options: string[];
+  compilers?: QuizCompilerFacts;
+}): number | undefined {
+  const f = question.compilers;
+  if (!f) return undefined;
+  const real = (v: CompilerVerdict) => !v.ok && !v.missing && !v.unavailable;
+  if (!real(f.gcc) || !real(f.clang)) return undefined;
+  if (!f.gcc.line || f.gcc.line !== f.clang.line) return undefined;
+  if (!PROMPT_SAYS_BUILD_FAILS_RE.test(question.prompt)) return undefined;
+  if (PROMPT_ASKS_WHERE_RE.test(question.prompt)) return undefined;
+  if (question.options.some((o) => OPTION_NAMES_A_LOCATION_RE.test(o))) return undefined;
+  return f.gcc.line;
 }
