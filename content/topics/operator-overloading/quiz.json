@@ -3,16 +3,16 @@
     {
       "id": "operator-overloading-must-be-member",
       "kind": "warmup",
-      "prompt": "Which of these operators can only be overloaded as a member function?",
+      "prompt": "A PR for a filesystem helper adds four free operator functions next to `Path`, citing the team style \"operators are non-members\". The build fails. Which declaration does the compiler reject?",
+      "code": "#include <ostream>\n#include <string>\n\nstruct Path {\n    std::string text;\n};\n\nPath operator/(const Path& a, const Path& b) { return {a.text + \"/\" + b.text}; }    // (1)\nbool operator==(const Path& a, const Path& b) { return a.text == b.text; }          // (2)\nstd::ostream& operator<<(std::ostream& os, const Path& p) { return os << p.text; }  // (3)\nPath& operator=(Path& p, const std::string& s) { p.text = s; return p; }            // (4)",
       "options": [
-        "`operator+`",
-        "`operator<<`",
-        "`operator=`",
-        "`operator==`",
-        "`operator!`"
+        "(2): `operator==` must be a member so that C++20 can try the reversed comparison",
+        "None of them: each has a class-type parameter, which is all a non-member operator needs",
+        "(3): `operator<<` must be a member of the class whose objects it prints",
+        "(4): assignment must be a non-static member function"
       ],
-      "answer": 2,
-      "explanation": "Assignment, function call, subscript and `->` must be member functions; every class already has an implicitly declared copy assignment operator, and a free `operator=` is rejected outright. The others may be members or non-members. `operator<<` is tempting because it is usually a non-member, but that is a convention forced by the stream being the left operand, not a rule in either direction.",
+      "answer": 3,
+      "explanation": "`=`, `()`, `[]` and `->` must be non-static member functions, so a free `operator=` is ill-formed even though it has a class-type parameter. Having a class or enumeration parameter is the rule for every other non-member operator, which is why the second option tempts. Reversed `==` candidates work with free functions too, and `operator<<` is a non-member precisely because the stream is the left operand.",
       "refs": [
         "[over.oper]",
         "[over.ass]"
@@ -21,16 +21,16 @@
     {
       "id": "operator-overloading-member-asymmetry",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "struct V {\n  int x;\n  V operator+(int n) const { return {x + n}; }\n};\n\nint main() {\n  V v{1};\n  V w = 2 + v;\n  (void)w;\n}",
+      "prompt": "In a game loop, `schedule_respawn` fails with \"no match for `operator+` (operand types are `int` and `Tick`)\". A teammate says the compiler should just commute the addition. Which change makes `2 + now` compile?",
+      "code": "struct Tick {\n    long n;\n    Tick operator+(long frames) const { return {n + frames}; }\n};\n\nTick schedule_respawn(Tick now) {\n    return 2 + now;  // error: no match for 'operator+'\n}",
       "options": [
-        "Well-formed: addition is commutative, so the compiler swaps the operands",
-        "Ill-formed: no `operator+` accepts an `int` on the left and a `V` on the right",
-        "Well-formed: `2` is converted to `V` and the member is called on it",
-        "Well-formed only since C++20, which adds reversed candidates for `+`"
+        "Add a converting constructor `Tick(long)`, so `2` becomes a `Tick` and the member is called on it",
+        "Add `friend Tick operator+(long frames, Tick t) { return t + frames; }` inside `Tick`",
+        "Nothing in C++20 or later: rewritten candidates also try `now + 2`",
+        "Make the member `operator+` a `static` member function so it no longer needs an object on the left"
       ],
       "answer": 1,
-      "explanation": "A member `operator+` makes the left operand the implicit object argument, so it only matches `V + int`. The compiler never swaps the operands of `+`; C++20 reversed candidates exist only for `==` and the relational operators via `<=>`. Converting `2` to `V` is not possible here, and user-defined conversions are never applied to the implicit object argument anyway.",
+      "explanation": "A member `operator+` takes the left operand as its implicit object argument, so it only matches `Tick + long`; a non-member (here a hidden friend) taking `long` first is needed. A converting constructor does not help, because user-defined conversions are never applied to the implicit object argument. C++20 reverses operands only for `==` and the relational operators, never for `+`, and `operator+` cannot be static.",
       "refs": [
         "[over.match.oper]",
         "[over.match.funcs]"
@@ -39,16 +39,16 @@
     {
       "id": "operator-overloading-postfix-dummy",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct C {\n  int n = 0;\n  C& operator++() { ++n; return *this; }\n  C operator++(int k) {\n    std::printf(\"k=%d\\n\", k);\n    C old = *this;\n    ++n;\n    return old;\n  }\n};\n\nint main() {\n  C c;\n  c++;\n  c.operator++(5);\n  std::printf(\"%d\\n\", c.n);\n}",
+      "prompt": "A colleague reads the `int` parameter of a ring-buffer iterator's postfix `operator++` as a step count and adds a debug print. What does this program print?",
+      "code": "#include <cstdio>\n\nstruct RingIter {\n    int pos = 0;\n    RingIter& operator++() { pos = (pos + 1) % 8; return *this; }\n    RingIter operator++(int step) {\n        std::printf(\"step=%d\\n\", step);\n        RingIter old = *this;\n        ++*this;\n        return old;\n    }\n};\n\nint main() {\n    RingIter it;\n    it++;\n    it.operator++(5);\n    std::printf(\"pos=%d\\n\", it.pos);\n}",
       "options": [
-        "`k=1`, `k=5`, `2`",
-        "`k=0`, `2` only; an explicit call to the postfix form is ill-formed",
-        "`k=5`, `1`; `c++` calls the prefix overload",
-        "`k=0`, `k=5`, `2`"
+        "`step=1`, `step=5`, `pos=2`",
+        "An unspecified value for the first `step`, then `step=5`, `pos=2`: nothing initializes the dummy argument",
+        "`step=0`, `step=5`, `pos=2`",
+        "`step=0`, `pos=1`: calling the postfix form by name with an argument is ill-formed"
       ],
-      "answer": 3,
-      "explanation": "The `int` parameter only distinguishes postfix from prefix. When the postfix form is invoked through `c++`, the standard says it is called with the argument zero. Calling `operator++` by name is an ordinary member function call, so you may pass any `int`, here 5. Each call increments `n` once, so the final value is 2.",
+      "answer": 2,
+      "explanation": "The `int` parameter only tells postfix from prefix; when `it++` invokes it, the standard says it is called with the argument zero. Spelling `it.operator++(5)` is an ordinary member function call, so any `int` may be passed, and the function still advances the iterator once. Two increments leave `pos` at 2.",
       "refs": [
         "[over.inc]"
       ]
@@ -56,16 +56,16 @@
     {
       "id": "operator-overloading-and-no-short-circuit",
       "kind": "tricky",
-      "prompt": "In C++23, what does this program print?",
-      "code": "#include <cstdio>\n\nstruct B { bool v; };\nB f() { std::puts(\"f\"); return {false}; }\nB g() { std::puts(\"g\"); return {true}; }\nbool operator&&(B a, B b) { std::puts(\"&&\"); return a.v && b.v; }\n\nint main() {\n  bool r = f() && g();\n  std::printf(\"%d\\n\", r);\n}",
+      "prompt": "Bug report from billing: customers without quota are being charged, even though their requests are rejected. The rule engine wraps results in `Check` and overloads `&&`. Built as C++23, what does this print?",
+      "code": "#include <cstdio>\n\nstruct Check { bool ok; };\n\nCheck has_quota()   { std::puts(\"has_quota\");   return {false}; }\nCheck charge_card() { std::puts(\"charge_card\"); return {true}; }\nbool operator&&(Check a, Check b) { return a.ok && b.ok; }\n\nint main() {\n    if (has_quota() && charge_card())\n        std::puts(\"accepted\");\n    else\n        std::puts(\"rejected\");\n}",
       "options": [
-        "`f`, `g`, `&&`, `0`",
-        "`f`, `0`: `g()` is skipped because the left operand is false",
-        "`f`, `g`, `&&`, `0`, but `f` and `g` may appear in either order",
-        "`g`, `f`, `&&`, `0`: function arguments are evaluated right to left"
+        "`has_quota`, `charge_card`, `rejected`",
+        "`has_quota`, `rejected`: a false left operand skips the right one",
+        "`has_quota`, `charge_card`, `rejected`, but the first two lines may appear in either order",
+        "`charge_card`, `has_quota`, `rejected`: function arguments are evaluated right to left"
       ],
       "answer": 0,
-      "explanation": "An overloaded `&&` is a function call, and both arguments are evaluated before the body runs, so there is no short-circuit. Since C++17, [over.match.oper] sequences the operands of an overloaded operator in the order prescribed for the built-in one, so `f()` is evaluated before `g()`. The third option describes the pre-C++17 rule, when the order was unspecified.",
+      "explanation": "An overloaded `&&` is a function call, so both operands are evaluated before its body runs and `charge_card()` always executes: that is the bug. Since C++17, [over.match.oper] sequences the operands in the order of the built-in operator, so `has_quota()` comes first. The third option was the pre-C++17 rule, when the order was unspecified.",
       "refs": [
         "[over.match.oper]",
         "[expr.log.and]",
@@ -75,34 +75,34 @@
     {
       "id": "operator-overloading-arrow-drilldown",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct Raw { int x = 42; };\nstruct Inner {\n  Raw r;\n  Raw* operator->() { std::puts(\"Inner->\"); return &r; }\n};\nstruct Outer {\n  Inner i;\n  Inner& operator->() { std::puts(\"Outer->\"); return i; }\n};\n\nint main() {\n  Outer o;\n  std::printf(\"%d\\n\", o->x);\n}",
+      "prompt": "A `SyncAccount` wrapper returns a locking proxy from `operator->`, so every member call runs under a lock. A reviewer doubts it compiles and, if it does, whether `deposit` really runs while locked. What does this program print?",
+      "code": "#include <cstdio>\n\nstruct Account {\n    long balance = 0;\n    void deposit(long cents) { std::puts(\"deposit\"); balance += cents; }\n};\n\nclass LockedPtr {\n    Account* acct_;\npublic:\n    explicit LockedPtr(Account* a) : acct_(a) { std::puts(\"lock\"); }\n    ~LockedPtr() { std::puts(\"unlock\"); }\n    Account* operator->() const { return acct_; }\n};\n\nclass SyncAccount {\n    Account acct_;\npublic:\n    LockedPtr operator->() { return LockedPtr{&acct_}; }\n};\n\nint main() {\n    SyncAccount account;\n    account->deposit(500);\n    std::puts(\"done\");\n}",
       "options": [
-        "Nothing: ill-formed, because `operator->` must return a pointer",
-        "`Outer->`, then `42`",
-        "`Outer->`, `Inner->`, then `42`",
-        "Nothing: ill-formed, because `Inner` has no member `x`"
+        "Nothing: ill-formed, because `operator->` must return a raw pointer",
+        "`lock`, `unlock`, `deposit`, `done`: the proxy is destroyed as soon as `operator->` returns",
+        "`deposit`, `done`: only the outer `operator->` is called, and its result is used as is",
+        "`lock`, `deposit`, `unlock`, `done`"
       ],
-      "answer": 2,
-      "explanation": "`o->x` is interpreted as `(o.operator->())->x`. The result is an `Inner` lvalue, which is a class type, so `->` is applied to it again, calling `Inner::operator->`, which yields a `Raw*`, and the built-in `->` finishes the job. `operator->` may return any class type that itself supports `->`; only the final step must produce a pointer.",
+      "answer": 3,
+      "explanation": "`account->deposit(500)` becomes `(account.operator->())->deposit(500)`; the result is a class object, so `->` is applied again, calling `LockedPtr::operator->`, which yields a raw pointer. The `LockedPtr` is a temporary, and temporaries live until the end of the full-expression, so it unlocks after `deposit` returns. Only the last step of the drill-down must produce a pointer.",
       "refs": [
         "[over.ref]",
-        "[over.match.oper]"
+        "[class.temporary]"
       ]
     },
     {
       "id": "operator-overloading-udl-integer",
       "kind": "tricky",
-      "prompt": "Is this program well-formed?",
-      "code": "long double operator\"\"_km(long double x) { return x * 1000; }\n\nint main() {\n  auto d = 12_km;\n  (void)d;\n}",
+      "prompt": "A route planner adds a `_km` suffix, and `first_leg` fails with \"no matching literal operator\". A teammate says the integer just needs converting to `long double`. Which fix is correct?",
+      "code": "struct Meters { long double value; };\n\nconstexpr Meters operator\"\"_km(long double km) { return {km * 1000}; }\n\nMeters first_leg() {\n    return 12_km;  // error: no matching literal operator\n}",
       "options": [
-        "Well-formed: `12` is converted to `long double` and `d` is 12000",
-        "Ill-formed: an integer literal never selects the `long double` literal operator",
-        "Well-formed, but `d` has type `unsigned long long`",
-        "Ill-formed: literal operators must be declared `constexpr`"
+        "Use the older spelling `operator\"\" _km`, with a space, which also accepts integer literals",
+        "Change the parameter to `double`, which an integer literal converts to",
+        "Add `operator\"\"_km(unsigned long long)` or write `12.0_km`: an integer literal never looks for the `long double` form",
+        "Give `Meters` a constructor from `int`, so the literal converts through the return type"
       ],
-      "answer": 1,
-      "explanation": "The literal operator is chosen from the kind of literal, with no conversions. For the integer literal `12_km`, lookup tries `operator\"\"_km(unsigned long long)`, then the raw form taking `const char*`, then a numeric literal operator template; none exists, so the program is ill-formed. Writing `12.0_km` or adding an `unsigned long long` overload fixes it. `constexpr` is optional.",
+      "answer": 2,
+      "explanation": "The literal operator is chosen by the kind of literal, with no conversions: `12_km` looks for an `unsigned long long` form, then the raw `const char*` form, then a numeric literal operator template. Only a floating literal such as `12.0_km` uses the `long double` form. A `double` parameter is not in the permitted list at all, and the deprecated spaced spelling changes nothing about matching.",
       "refs": [
         "[lex.ext]",
         "[over.literal]"
@@ -111,25 +111,26 @@
     {
       "id": "operator-overloading-not-overloadable",
       "kind": "standardese",
-      "prompt": "Which of these operators cannot be overloaded?",
+      "prompt": "A colleague's `Handle<T>` already forwards `->`. They add the `operator->*` shown and plan to add `operator.*` next \"for symmetry\". What does the standard say?",
+      "code": "template <class T>\nclass Handle {\n    T* p_;\npublic:\n    explicit Handle(T* p) : p_(p) {}\n    T* operator->() const { return p_; }\n    template <class M>\n    M& operator->*(M T::*field) const { return p_->*field; }\n};\n\nstruct Sensor { double celsius; double humidity; };\n\ndouble read(const Handle<Sensor>& h, double Sensor::*field) {\n    return h->*field;\n}",
       "options": [
-        "`->*`",
-        "`,` (comma)",
-        "`co_await`",
-        "`.*`",
-        "`&&`"
+        "Both are fine: every operator except `::`, `.` and `?:` can be overloaded",
+        "`operator->*` is valid as an ordinary binary operator, but `.*` cannot be overloaded",
+        "Neither is needed: `operator->` is reapplied for `h->*field` as well, so it already works",
+        "The `operator->*` shown is ill-formed: like `operator->`, it must return a pointer"
       ],
-      "answer": 3,
-      "explanation": "The pointer-to-member operator `.*` is on the short list of operators that cannot be overloaded, with `::`, `.` and `?:`. Its sibling `->*` can be overloaded, as an ordinary binary operator with no drill-down. The comma, `co_await` and `&&` are all overloadable, although overloading the comma or `&&` loses the built-in short-circuit behaviour.",
+      "answer": 1,
+      "explanation": "`.*` is on the short list of operators that cannot be overloaded, with `::`, `.`, `?:` and the keyword operators. `->*` can be, and it is an ordinary binary operator with any return type. The drill-down that reapplies `operator->` applies only to `->`, so without the overload `h->*field` is ill-formed.",
       "refs": [
-        "[over.oper]"
+        "[over.oper]",
+        "[over.binary]"
       ]
     },
     {
       "id": "operator-overloading-static-call",
       "kind": "standardese",
-      "prompt": "In C++23, what does `main` return?",
-      "code": "struct Grid {\n  static int operator()(int a, int b) { return a * b; }\n  int operator[](int i = 7) const { return i; }\n};\n\nint main() {\n  return Grid{}(3, 4) + Grid{}[];\n}",
+      "prompt": "While moving a terrain module to C++23, a reviewer says this `Heightmap` has at least one line that cannot compile. Compiled as C++23, what does `main` return?",
+      "code": "struct Heightmap {\n    static int operator()(int x, int y) { return x * y; }\n    int operator[](int row = 7) const { return row; }\n};\n\nint main() {\n    return Heightmap{}(3, 4) + Heightmap{}[];\n}",
       "options": [
         "19",
         "Ill-formed: `operator()` cannot be a static member function",
@@ -137,7 +138,7 @@
         "Ill-formed: a subscript expression needs at least one operand"
       ],
       "answer": 0,
-      "explanation": "C++23 (P1169 and P2589) allows `operator()` and `operator[]` to be static member functions, and P2128 lets `operator[]` take any number of parameters, including zero, with default arguments. So `Grid{}(3, 4)` is 12 and `Grid{}[]` uses the default 7, giving 19. Each of the other options was true in C++20.",
+      "explanation": "C++23 (P1169 and P2589) allows `operator()` and `operator[]` to be static member functions, and P2128 lets `operator[]` take any number of parameters, including zero, with default arguments. So `Heightmap{}(3, 4)` is 12 and `Heightmap{}[]` uses the default 7, giving 19. Each of the other options was true in C++20.",
       "refs": [
         "[over.call]",
         "[over.sub]",

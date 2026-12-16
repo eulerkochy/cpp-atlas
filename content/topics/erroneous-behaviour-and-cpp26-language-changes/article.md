@@ -77,6 +77,8 @@ void f() {
 
 Constant evaluation is stricter. `constexpr int f() { int x; return x; }` cannot be used in a constant expression, because reading `x` is erroneous behaviour, and anything that exhibits erroneous behaviour is not a core constant expression.
 
+::quiz erroneous-behaviour-and-cpp26-language-changes-which-is-ub
+
 ## What GCC 16 does
 
 The standard leaves the erroneous value unspecified. GCC 16 chooses zero. In C++26 mode, when you pass no `-ftrivial-auto-var-init=` option, GCC zero-initializes automatic variables, excluding padding bits, unless they are marked `[[indeterminate]]` or `[[gnu::uninitialized]]`. So a program that read garbage when built with `-std=c++23` reads 0 when built with `-std=c++26`. `-ftrivial-auto-var-init=pattern` chooses a recognizable non-zero pattern instead, which is usually better for finding bugs in tests.
@@ -98,6 +100,8 @@ int main() {
 ```
 
 > **Pitfall.** Zero is a valid value, not a diagnosis. GCC 16 does not warn at run time when an erroneous value is read, so a missing initializer can silently become "works by accident". Keep `-Wuninitialized` enabled, and run sanitizers in tests. Do not write code that relies on the zero, because another implementation, or a pattern flag, will pick something else.
+
+::quiz erroneous-behaviour-and-cpp26-language-changes-uninit-local
 
 ## Old traps that are now compile errors
 
@@ -131,6 +135,10 @@ GCC 16 diagnoses the two enumeration cases only with a `-Wdeprecated-enum-enum-c
 
 **Trivial infinite loops (P2809).** This one goes the other way. A loop such as `while (true) ;`, whose body is empty and whose condition is a constant `true`, is no longer undefined behaviour under the forward-progress rules. [stmt.iter.general] treats it as repeated calls to `std::this_thread::yield`, so embedded code that spins forever on purpose is now correct.
 
+::quiz erroneous-behaviour-and-cpp26-language-changes-return-temporary
+
+::quiz erroneous-behaviour-and-cpp26-language-changes-ellipsis-comma
+
 ## Smaller conveniences
 
 **The placeholder `_` (P2169).** A variable, structured binding, init-capture, or non-static data member named `_` is *name-independent*. You can declare more than one in the same scope without a redefinition error. Using `_` after the second declaration is ill-formed, because the name is then ambiguous. Static variables and namespace-scope declarations do not get this treatment.
@@ -159,6 +167,8 @@ void g() {
 **`#embed` (P1967).** `#embed "file.bin"` expands to a comma-separated list of the file's bytes as integer literals, so `const unsigned char data[] = { #embed "data.bin" };` puts a binary file in your program without any generator script. `limit(n)`, `prefix(...)`, `suffix(...)`, and `if_empty(...)` parameters adjust the expansion, and `__has_embed` tests whether a resource exists.
 
 **Pack indexing (P2662).** `Ts...[0]` names the first element of a pack. The pack-indexing topic covers it in full.
+
+::quiz erroneous-behaviour-and-cpp26-language-changes-placeholder-use
 
 ## Trivial relocation: adopted, then removed
 

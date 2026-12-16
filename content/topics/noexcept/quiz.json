@@ -3,8 +3,8 @@
     {
       "id": "noexcept-operator-unevaluated",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nint main() {\n  int n = 0;\n  bool b = noexcept(n++);\n  std::printf(\"%d %d\\n\", n, b);\n}",
+      "prompt": "A request handler logs whether bumping its metrics counter can throw. A reviewer worries that the check itself counts as a served request. What does this program print?",
+      "code": "#include <cstdio>\n\nint requests_served = 0;\n\nint main() {\n  bool nothrow = noexcept(++requests_served);\n  std::printf(\"%d %d\\n\", requests_served, nothrow);\n}",
       "options": [
         "`1 1`",
         "`0 0`",
@@ -12,7 +12,7 @@
         "`0 1`"
       ],
       "answer": 3,
-      "explanation": "The operand of the `noexcept` operator is unevaluated, exactly like the operand of `sizeof`, so `n++` never runs and `n` stays 0. A built-in increment calls no function and cannot throw, so the result is `true`, printed as 1. The tempting `1 1` assumes the operand is executed to find out whether it throws.",
+      "explanation": "The operand of the `noexcept` operator is unevaluated, exactly like the operand of `sizeof`, so `++requests_served` never runs and the counter stays 0. A built-in increment calls no function and cannot throw, so the result is `true`, printed as 1. The reviewer's `1 1` assumes the operand is executed to find out whether it throws; nothing in it runs.",
       "refs": [
         "[expr.unary.noexcept]",
         "[except.spec]"
@@ -21,53 +21,54 @@
     {
       "id": "noexcept-pointer-conversion",
       "kind": "warmup",
-      "prompt": "In C++23, which initialization is ill-formed?",
-      "code": "void safe() noexcept;\nvoid risky();\n\nvoid (*a)() = safe;           // #1\nvoid (*b)() noexcept = safe;  // #2\nvoid (*c)() noexcept = risky; // #3\nauto d = +[]() noexcept {};   // #4",
+      "prompt": "A game engine stores per-frame callbacks as `TickHandler`, a pointer to a `noexcept` function, so the main loop never has to handle exceptions. Building as C++23, which line does the compiler reject?",
+      "code": "using TickHandler = void (*)() noexcept;\nusing AnyHandler  = void (*)();\n\nvoid update_physics() noexcept;\nvoid load_assets();\n\nAnyHandler  h1 = update_physics;     // #1\nTickHandler h2 = update_physics;     // #2\nTickHandler h3 = load_assets;        // #3\nTickHandler h4 = []() noexcept {};   // #4",
       "options": [
-        "#1, because the types differ in their exception specification",
+        "#1, because the exception specifications of the two types differ",
         "#3",
-        "#4, because a lambda's exception specification is not part of its conversion",
-        "None of them; the exception specification is not part of the type"
+        "#4, because a lambda's `noexcept` is lost when it converts to a function pointer",
+        "None; the exception specification is not part of the function type"
       ],
       "answer": 1,
-      "explanation": "Since C++17 `noexcept` is part of the function type, and the function pointer conversion only removes it: a pointer to a non-throwing function converts to a pointer to a potentially-throwing one, which makes #1 fine. #3 would add a promise that `risky` never made, so it is ill-formed. The last option describes C++14, where the specification was not part of the type.",
+      "explanation": "Since C++17 `noexcept` is part of the function type, and the function pointer conversion only removes it: a pointer to a non-throwing function converts to a pointer to a potentially-throwing one, so #1 is fine. #3 would invent a promise that `load_assets` never made, so it is ill-formed. A captureless `noexcept` lambda converts to a `noexcept` function pointer, so #4 compiles. The last option describes C++14, where the specification was not part of the type.",
       "refs": [
         "[conv.fctptr]",
         "[except.spec]",
-        "[dcl.fct]"
+        "[expr.prim.lambda.closure]"
       ]
     },
     {
       "id": "noexcept-vector-copies",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <vector>\n\nstruct Slow {\n  Slow() = default;\n  Slow(const Slow&) { std::puts(\"copy\"); }\n  Slow(Slow&&) { std::puts(\"move\"); }\n};\n\nint main() {\n  std::vector<Slow> v(1);\n  v.reserve(10);\n}",
+      "prompt": "In an order book, a debug build logs `copy` when the second order is added, and the profiler shows every reallocation duplicating each order's strings. `Order` must stay copyable because snapshots copy it. Which change makes the reallocation move the existing order instead?",
+      "code": "#include <cstdio>\n#include <string>\n#include <utility>\n#include <vector>\n\nstruct Order {\n  std::string symbol;\n  long qty = 0;\n  Order(std::string s, long q) : symbol(std::move(s)), qty(q) {}\n  Order(const Order& o) : symbol(o.symbol), qty(o.qty) { std::puts(\"copy\"); }\n  Order(Order&& o) : symbol(std::move(o.symbol)), qty(o.qty) { std::puts(\"move\"); }\n};\n\nint main() {\n  std::vector<Order> book;\n  book.reserve(1);\n  book.emplace_back(\"AAPL\", 100);\n  book.emplace_back(\"MSFT\", 50);  // reallocates: prints copy\n}",
       "options": [
-        "`copy`",
-        "`move`",
-        "Nothing; `reserve` does not touch existing elements",
-        "Either `copy` or `move`; it is unspecified"
+        "Declare the move constructor `noexcept`",
+        "Replace the second `emplace_back` with `book.push_back(std::move(Order{\"MSFT\", 50}))`",
+        "Nothing; at `-O2` the compiler elides the copy",
+        "Call `book.shrink_to_fit()` before adding the second order"
       ],
       "answer": 0,
-      "explanation": "`reserve` beyond the current capacity reallocates and must relocate the existing element while keeping the strong guarantee. Because `Slow`'s move constructor is potentially throwing and `Slow` is copyable, the library uses `std::move_if_noexcept`, which yields an lvalue and selects the copy constructor. Marking the move constructor `noexcept` would make it print `move`.",
+      "explanation": "When the vector grows it must relocate `AAPL` while keeping the strong guarantee, so it uses `std::move_if_noexcept`, which moves only if the move constructor is non-throwing or the type is not copyable. `Order`'s hand-written move constructor is potentially throwing and `Order` is copyable, so the existing element is copied. How the new element is passed only affects the new element, not the relocation of the old ones, and copy elision does not apply to relocating an existing object.",
       "refs": [
-        "[vector.capacity]",
+        "[vector.modifiers]",
+        "[forward]",
         "[except.spec]"
       ]
     },
     {
       "id": "noexcept-implicit-destructor",
       "kind": "tricky",
-      "prompt": "What happens when this program runs?",
-      "code": "#include <cstdio>\n\nstruct Closer {\n  ~Closer() { throw 1; }\n};\n\nint main() {\n  try {\n    Closer c;\n  } catch (int) {\n    std::puts(\"caught\");\n  }\n}",
+      "prompt": "A colleague makes a log file's destructor throw if it was never flushed, and writes this test expecting it to print `unflushed log`. What happens when it runs?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct LogFile {\n  bool flushed = false;\n  ~LogFile() {\n    if (!flushed) throw std::runtime_error(\"unflushed log\");\n  }\n};\n\nint main() {\n  try {\n    LogFile log;\n  } catch (const std::exception& e) {\n    std::puts(e.what());\n  }\n}",
       "options": [
-        "Prints `caught`, since no other exception is in flight",
-        "Ill-formed: a destructor cannot contain a `throw`",
+        "Prints `unflushed log`, since no other exception is in flight",
+        "Ill-formed: a destructor may not contain a `throw` expression",
         "`std::terminate` is called",
         "Undefined behavior"
       ],
       "answer": 2,
-      "explanation": "A destructor declared without a specifier gets the specification of the implicit destructor, which is non-throwing here because `Closer` has no members or bases with throwing destructors. The exception therefore hits a `noexcept` boundary and `std::terminate` is called. `caught` would only be printed if the destructor were declared `noexcept(false)`; the code is well-formed, and compilers merely warn.",
+      "explanation": "A destructor declared without a specifier gets the specification its implicit version would have, which is non-throwing here because `LogFile` has no member or base with a potentially-throwing destructor. The exception therefore reaches a `noexcept` boundary and `std::terminate` is called. The test would only print the message if the destructor were declared `noexcept(false)`. The code is well-formed; GCC merely warns with `-Wterminate`.",
       "refs": [
         "[class.dtor]",
         "[except.spec]",
@@ -77,16 +78,16 @@
     {
       "id": "noexcept-virtual-override",
       "kind": "tricky",
-      "prompt": "Which statement about this code is true?",
-      "code": "struct Base {\n  virtual void a() noexcept;\n  virtual void b();\n};\n\nstruct Derived : Base {\n  void a() override;           // #1\n  void b() noexcept override;  // #2\n};",
+      "prompt": "A plugin author implements the audio `Codec` interface and adjusts the exception specifications as shown. Which review comment is correct?",
+      "code": "#include <cstddef>\n\nstruct Codec {\n  virtual ~Codec() = default;\n  virtual std::size_t max_frame() const noexcept;\n  virtual void decode(const char* buf, std::size_t n);\n};\n\nstruct OpusCodec : Codec {\n  std::size_t max_frame() const override;                         // #1\n  void decode(const char* buf, std::size_t n) noexcept override;  // #2\n};",
       "options": [
-        "Both overrides are well-formed; exception specifications do not affect overriding",
-        "#1 is well-formed and #2 is ill-formed",
-        "Both are ill-formed; an overrider must have exactly the same specification",
-        "#1 is ill-formed and #2 is well-formed"
+        "Both are fine; exception specifications play no part in overriding",
+        "#1 is ill-formed and #2 is fine",
+        "#1 is fine and #2 is ill-formed",
+        "Both are ill-formed; an overrider must repeat the base specification exactly"
       ],
-      "answer": 3,
-      "explanation": "Code calling `a()` through a `Base&` has been promised it will not throw, so an overrider of a non-throwing virtual function must itself be non-throwing, and #1 is ill-formed. The reverse is fine: `Derived::b` makes a stronger promise than `Base::b`, which callers through the base can only benefit from. Requiring an exact match, as the third option claims, is stricter than the rule.",
+      "answer": 1,
+      "explanation": "Code calling `max_frame()` through a `Codec&` was promised it cannot throw, so an overrider of a non-throwing virtual function must itself be non-throwing, and #1 is rejected. #2 is fine: `OpusCodec::decode` makes a stronger promise than `Codec::decode`, which callers through the base can only benefit from. Requiring an exact match, as the last option claims, is stricter than the rule.",
       "refs": [
         "[except.spec]",
         "[class.virtual]"
@@ -95,16 +96,16 @@
     {
       "id": "noexcept-temporary-destructor",
       "kind": "tricky",
-      "prompt": "What is the value of `r`?",
-      "code": "struct Leaky {\n  ~Leaky() noexcept(false);\n};\n\nLeaky make() noexcept;\n\nconstexpr bool r = noexcept(make());",
+      "prompt": "A colleague's `static_assert` fails, and they file a compiler bug: \"`begin_txn` is declared `noexcept`, so `noexcept(begin_txn())` must be true.\" Who is right?",
+      "code": "struct Transaction {\n  ~Transaction() noexcept(false);  // rolls back on destruction, may throw\n};\n\nTransaction begin_txn() noexcept;\n\nstatic_assert(noexcept(begin_txn()));",
       "options": [
-        "`true`, because `make` is `noexcept`",
-        "`false`",
-        "Ill-formed: `make` is declared but not defined",
-        "Ill-formed: the operand of `noexcept` must not create a temporary"
+        "The colleague: the assertion should pass, because only the called function's specification counts",
+        "The compiler, because `begin_txn` is declared but never defined, so the operator cannot tell",
+        "The compiler: the expression also destroys a `Transaction` temporary, and that destructor is potentially throwing",
+        "The compiler, because `noexcept` cannot be applied to a call that returns a class type by value"
       ],
-      "answer": 1,
-      "explanation": "The operand `make()` is a prvalue that is a full-expression, so a temporary is materialized and destroyed at its end, and that destruction is part of the expression the operator inspects. `~Leaky` is potentially throwing, so the whole expression is potentially throwing and the result is `false`. Looking only at the called function, as the first option does, misses the implicit destructor call. Because the operand is unevaluated, no definition of `make` is needed.",
+      "answer": 2,
+      "explanation": "The operand `begin_txn()` is a prvalue full-expression, so a temporary is materialized and destroyed at its end, and that destructor call is part of the expression the operator inspects. `~Transaction` is `noexcept(false)`, so the expression is potentially throwing and the result is `false`. Looking only at the called function misses the implicit destructor call. The operand is unevaluated, so no definition of `begin_txn` is needed.",
       "refs": [
         "[expr.unary.noexcept]",
         "[except.spec]",
@@ -114,15 +115,16 @@
     {
       "id": "noexcept-violation-unwinding",
       "kind": "standardese",
-      "prompt": "An exception thrown in `g` propagates up to `f`, which is declared `noexcept`, with no handler in between. What does the C++23 standard say?",
+      "prompt": "In a crash post-mortem, the logs show the database connection inside `fetch_rows` was closed by its destructor, but the lock guard inside the `noexcept` function `refresh_cache` was never released before `std::terminate`. A colleague calls the compiler non-conforming. What does the C++23 standard say?",
+      "code": "#include <mutex>\n#include <stdexcept>\n\nstd::mutex cache_mutex;\n\nstruct Connection { ~Connection(); };\n\nvoid fetch_rows() {\n  Connection db;\n  throw std::runtime_error(\"timeout\");\n}\n\nvoid refresh_cache() noexcept {\n  std::lock_guard lock(cache_mutex);\n  fetch_rows();\n}",
       "options": [
-        "The exception propagates to `f`'s caller, because `noexcept` is only an optimization hint",
-        "`std::terminate` is called after all locals in `g` and `f` have been destroyed",
-        "`std::terminate` is called; whether the stack is unwound, partially unwound or not unwound first is implementation-defined",
-        "The behavior is undefined"
+        "Non-conforming: every local of `fetch_rows` and `refresh_cache` must be destroyed before `std::terminate` is called",
+        "Conforming: whether the stack is unwound fully, partially or not at all before `std::terminate` is implementation-defined",
+        "Conforming, because letting an exception reach a `noexcept` boundary is undefined behavior",
+        "Non-conforming: the exception must propagate to `refresh_cache`'s caller, since `noexcept` is only an optimization hint"
       ],
-      "answer": 2,
-      "explanation": "[except.terminate] says that when the search for a handler reaches the outermost block of a function with a non-throwing exception specification, `std::terminate` is called, and it is implementation-defined whether the stack is unwound, unwound partially, or not unwound at all. GCC and Clang destroy `g`'s locals but not `f`'s. The second option is tempting because full unwinding is what happens when a handler is found, but no handler is found here. The behavior is defined, just not fully specified.",
+      "answer": 1,
+      "explanation": "[except.terminate] says that when the search for a handler reaches the outermost block of a function with a non-throwing exception specification, `std::terminate` is called, and it is implementation-defined whether the stack is unwound, partially unwound, or not unwound at all. GCC and Clang destroy `fetch_rows`'s locals during the search but stop at the `noexcept` frame, which is exactly the observed log. Full unwinding is what happens when a handler is found, and none is found here. The behavior is defined, just not fully specified.",
       "refs": [
         "[except.terminate]",
         "[except.spec]"
@@ -131,16 +133,16 @@
     {
       "id": "noexcept-dynamic-spec-cpp17",
       "kind": "standardese",
-      "prompt": "Compiled as C++17, is this declaration well-formed?",
-      "code": "void parse() throw(int);",
+      "prompt": "A team moves a legacy parser from C++14 to C++17. One header still declares the function below. What happens when the header is compiled as C++17?",
+      "code": "struct ParseError {};\n\nvoid parse_header(const char* line) throw(ParseError);",
       "options": [
-        "Ill-formed: dynamic exception specifications with types were removed in C++17",
-        "Well-formed but deprecated, as in C++11 and C++14",
-        "Well-formed, and equivalent to `noexcept(false)`",
-        "Well-formed, and calls `std::unexpected` if anything other than an `int` escapes"
+        "It still compiles with a deprecation warning, as in C++11 and C++14",
+        "It compiles, and is treated as `noexcept(false)`",
+        "It compiles, and `std::unexpected` is called if anything other than a `ParseError` escapes",
+        "It is ill-formed: dynamic exception specifications that list types were removed in C++17"
       ],
-      "answer": 0,
-      "explanation": "C++11 deprecated dynamic exception specifications, and C++17 removed every form except the empty `throw()`, which it kept as a deprecated synonym for `noexcept(true)` until C++20 removed it too. `std::unexpected`, the handler the last option describes, was removed in C++17 along with them. The second option is the C++14 answer.",
+      "answer": 3,
+      "explanation": "C++11 deprecated dynamic exception specifications, and C++17 removed every form except the empty `throw()`, which it kept as a deprecated synonym for `noexcept(true)` until C++20 removed it too. `std::unexpected`, the handler the third option describes, was removed in C++17 along with them. The first option is the C++14 answer; GCC and Clang reject the declaration in C++17 mode.",
       "refs": [
         "[except.spec]",
         "[diff.cpp14.except]"

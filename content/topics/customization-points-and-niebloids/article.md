@@ -75,6 +75,8 @@ Every part of the idiom can go wrong, and every failure compiles.
 - **No constraints.** Nothing checks that the function ADL found actually swaps, or that a `begin` found the same way returns an iterator.
 - **Hijacking.** ADL searches every namespace associated with the argument types, including those of template arguments. An unconstrained function template with the right name in any of those namespaces can be a better match than the one you meant, or make the call ambiguous.
 
+::quiz customization-points-and-niebloids-qualified-swap
+
 ## Customization point objects
 
 A customization point object, as [customization.point.object] describes it, is a constant function object of a literal, semiregular type. Its call operator is constrained, so a failed customization is a substitution failure rather than a hard error. Each one tries a fixed sequence of strategies and takes the first that is valid.
@@ -112,6 +114,8 @@ C++20 originally specified deleted "poison pill" overloads for `begin`, `end`, `
 
 > **Standardese.** [customization.point.object] says all instances of a customization point object's type are equal, and the effect of calling one does not depend on whether the object expression is an lvalue or an rvalue, const or not. That is what makes it safe to copy a CPO into an algorithm, or to call it through a reference.
 
+::quiz customization-points-and-niebloids-member-before-adl
+
 ## Why objects, and what niebloids are
 
 Being an object matters for two reasons. The first is that an object can be passed around: `std::ranges::transform(vs, out, std::ranges::size)` works, while taking the address of most standard functions is unspecified since C++20. The second is about lookup. [basic.lookup.argdep] says that if ordinary unqualified lookup finds something that is not a function or function template, such as a variable, ADL is not performed at all. A CPO in scope therefore cannot be supplemented or hijacked by ADL, so `using std::ranges::swap; swap(a, b);` simply calls the object, which then does its own careful lookup internally.
@@ -138,6 +142,8 @@ void f(std::vector<lib::Rec>& v) {
 ```
 
 > **Pitfall.** A niebloid's constraints are stricter than the old algorithm's. `std::ranges::find` requires the element and the value to be comparable with `==` in the sense of `indirect_binary_predicate`, so code that compiled with `std::find` can fail with the `ranges` version until the types are fixed.
+
+::quiz customization-points-and-niebloids-using-cpo
 
 ## tag_invoke, and why it was left behind
 
@@ -205,6 +211,10 @@ Some customization still happens by specializing templates in `std`, and [namesp
 - The type traits in `<type_traits>` may not be specialized, apart from `common_type` and `basic_common_reference`. Specializing `std::is_integral` for your type is undefined behavior.
 - A **variable template** may be specialized only where the standard says so, as for `std::ranges::enable_borrowed_range`, `enable_view`, `disable_sized_range` and `std::disable_sized_sentinel_for`.
 - **Function templates** may no longer be specialized since C++20 (P0551). `template<> void std::swap(Widget&, Widget&)` was allowed before and is undefined behavior now. Adding overloads to `std` was never allowed.
+
+::quiz customization-points-and-niebloids-hidden-friend-conversion
+
+::quiz customization-points-and-niebloids-specialize-std-swap
 
 ## What to remember
 

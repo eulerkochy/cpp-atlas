@@ -3,16 +3,16 @@
     {
       "id": "conversion-functions-and-explicit-copy-init-skips-explicit",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct S {\n  explicit S(int) { std::puts(\"int\"); }\n  S(double)       { std::puts(\"double\"); }\n};\n\nint main() {\n  S a = 1;\n  S b(1);\n  (void)a; (void)b;\n}",
+      "prompt": "A bug report says a job scheduler waits minutes instead of a quarter of a second when the config sets `Timeout t = 250;`. The author marked the millisecond constructor `explicit` \"for safety\". What does this program print?",
+      "code": "#include <cstdio>\n\nstruct Timeout {\n  explicit Timeout(int ms) { std::printf(\"ms %d\\n\", ms); }\n  Timeout(double seconds)  { std::printf(\"seconds %g\\n\", seconds); }\n};\n\nint main() {\n  Timeout t = 250;\n  Timeout u(250);\n  (void)t; (void)u;\n}",
       "options": [
-        "`int` then `int`",
-        "Nothing: `S a = 1;` is ill-formed because the best constructor is explicit",
-        "`double` then `int`",
-        "`double` then `double`"
+        "`ms 250` then `ms 250`",
+        "Nothing: `Timeout t = 250;` is ill-formed because the best constructor is explicit",
+        "`seconds 250` then `ms 250`",
+        "`seconds 250` then `seconds 250`"
       ],
       "answer": 2,
-      "explanation": "In copy-initialization from a non-class type, only converting constructors are candidates, and an explicit constructor is not a converting constructor. So `S a = 1;` calls `S(double)` after converting `1`, and direct-initialization `S b(1);` considers every constructor and picks the exact match `S(int)`. The second option describes copy-list-initialization, `S a = {1};`, which does consider explicit constructors and is ill-formed if one wins.",
+      "explanation": "In copy-initialization from a non-class type, only converting constructors are candidates, and an explicit constructor is not one. So `Timeout t = 250;` silently converts `250` to `double` and calls the seconds constructor, while direct-initialization `Timeout u(250);` considers every constructor and picks the exact match. The second option describes copy-list-initialization, `Timeout t = {250};`, which does consider explicit constructors and is ill-formed if one wins.",
       "refs": [
         "[over.match.copy]",
         "[over.match.ctor]",
@@ -22,16 +22,16 @@
     {
       "id": "conversion-functions-and-explicit-two-hops",
       "kind": "warmup",
-      "prompt": "Is the call in `main` well-formed?",
-      "code": "#include <string>\n\nstruct Name { Name(std::string) {} };\nvoid greet(Name) {}\n\nint main() { greet(\"bob\"); }",
+      "prompt": "A colleague's call `publish(\"orders.filled\")` on the message bus does not compile, and they ask why, since a string literal converts to `std::string` and `std::string` converts to `Topic`. What is the right answer?",
+      "code": "#include <string>\n\nstruct Topic { Topic(std::string) {} };\nvoid publish(Topic) {}\n\nint main() {\n  publish(\"orders.filled\");\n}",
       "options": [
-        "Ill-formed: it needs two user-defined conversions",
-        "Well-formed: `const char*` converts to `std::string`, which converts to `Name`",
-        "Well-formed, because the first conversion is a standard library one",
-        "Ill-formed: string literals cannot initialize class parameters"
+        "An implicit conversion may contain only one user-defined conversion, and this needs two",
+        "It would compile if `Topic`'s constructor took `const std::string&` instead of `std::string`",
+        "Standard library conversions are free, so the real problem is that `Topic`'s constructor is not `explicit`",
+        "String literals can never initialize a class-type parameter without a cast"
       ],
       "answer": 0,
-      "explanation": "An implicit conversion sequence may contain at most one user-defined conversion. Turning `const char*` into `std::string` is one, through a constructor, and turning `std::string` into `Name` is a second, so no viable conversion exists. Library types get no special treatment, which rules out the third option. `greet(std::string(\"bob\"))` or `greet(Name(\"bob\"))` each need only one implicit hop and are fine.",
+      "explanation": "An implicit conversion sequence contains at most one user-defined conversion. `const char*` to `std::string` is one (a constructor call) and `std::string` to `Topic` is a second, so no viable conversion exists. Library types get no special treatment, which rules out the third option. `publish(std::string(\"orders.filled\"))` or `publish(Topic(\"orders.filled\"))` each need only one implicit hop and compile.",
       "refs": [
         "[class.conv.general]",
         "[over.best.ics]"
@@ -40,15 +40,16 @@
     {
       "id": "conversion-functions-and-explicit-return-explicit-bool",
       "kind": "warmup",
-      "prompt": "Given `struct F { explicit operator bool() const; };` and `F f;`, which of these is ill-formed?",
+      "prompt": "A database `Connection` handle gets `explicit operator bool` in a refactor, and one line in the health check stops compiling. Which one?",
+      "code": "struct Connection {\n  explicit operator bool() const { return open; }\n  bool open = false;\n};\n\nbool healthy(const Connection& conn) {\n  if (!conn) return false;   // #1\n  bool ok(conn);             // #2\n  bool alive = conn;         // #3\n  return ok && alive;        // #4\n}",
       "options": [
-        "`if (f) {}`",
-        "`bool a = !f;`",
-        "`bool b(f);`",
-        "`bool c = f;`"
+        "#1",
+        "#3",
+        "#2",
+        "#4"
       ],
-      "answer": 3,
-      "explanation": "An explicit conversion function is used only by direct-initialization and by contexts that contextually convert to `bool`. The `if` condition and the operand of `!` are contextual conversions, and `bool b(f);` is direct-initialization, so all three work. `bool c = f;` is copy-initialization, which does not consider explicit conversion functions; `return f;` from a function returning `bool` fails for the same reason.",
+      "answer": 1,
+      "explanation": "An explicit conversion function is used only by direct-initialization and by contexts that contextually convert to `bool`. The operand of `!` is such a context, and `bool ok(conn);` is direct-initialization, so #1 and #2 compile; #4 only combines two `bool`s. `bool alive = conn;` is copy-initialization, which never considers explicit conversion functions; a plain `return conn;` would fail for the same reason.",
       "refs": [
         "[class.conv.fct]",
         "[conv.general]",
@@ -58,16 +59,16 @@
     {
       "id": "conversion-functions-and-explicit-copy-list-init",
       "kind": "tricky",
-      "prompt": "Is this declaration well-formed?",
-      "code": "struct S {\n  explicit S(int) {}\n  S(double) {}\n};\n\nS s = {1};",
+      "prompt": "Following a \"use braces everywhere\" style guide, someone rewrites the scheduler's `Timeout t = 250;` as `Timeout t = {250};`. What happens?",
+      "code": "struct Timeout {\n  explicit Timeout(int ms) {}\n  Timeout(double seconds) {}\n};\n\nTimeout t = {250};",
       "options": [
-        "Well-formed: it calls `S(double)`, as `S s = 1;` would",
-        "Ill-formed: `S(int)` is selected and it is explicit",
-        "Ill-formed: narrowing from `int` to `double` in a braced list",
-        "Well-formed: it calls `S(int)`, because braces allow explicit constructors"
+        "It compiles and calls `Timeout(double)`, just as `Timeout t = 250;` did",
+        "It compiles and calls `Timeout(int)`, because braces allow explicit constructors",
+        "It is ill-formed: converting `250` to `double` in a braced list is narrowing",
+        "It is ill-formed: overload resolution picks `Timeout(int)`, which is explicit"
       ],
-      "answer": 1,
-      "explanation": "Copy-list-initialization considers all constructors, including explicit ones, and [over.match.list] says that if an explicit constructor is chosen, the initialization is ill-formed. `S(int)` is the exact match, so it wins and then fails. This differs from `S s = 1;`, where explicit constructors are not candidates and `S(double)` is called. There is no narrowing issue because `S(double)` is not selected, and `1` to `double` would not narrow anyway, since the constant fits exactly.",
+      "answer": 3,
+      "explanation": "Copy-list-initialization considers all constructors, explicit ones included, and [over.match.list] makes the program ill-formed if an explicit one is chosen. `Timeout(int)` is the exact match, so it wins and the declaration fails, rather than falling back to `Timeout(double)` as plain copy-initialization does. There is no narrowing issue: the double constructor is not selected, and a constant `250` fits a `double` exactly anyway.",
       "refs": [
         "[over.match.list]",
         "[dcl.init.list]"
@@ -76,16 +77,16 @@
     {
       "id": "conversion-functions-and-explicit-ctor-vs-conv-fn",
       "kind": "tricky",
-      "prompt": "Under the C++23 standard, is the declaration of `a` well-formed?",
-      "code": "struct B;\nstruct A { A() = default; A(const B&); };\nstruct B { operator A() const; };\n\nA a = B{};",
+      "prompt": "The accounting library gives `Money` a constructor from `Cents`; later the payments library adds `Cents::operator Money() const`. The GCC build still passes but the Clang CI job now fails on `Money total = Cents{};`. Under the C++23 standard, which compiler is right?",
+      "code": "struct Cents;\nstruct Money { Money() = default; Money(const Cents&); };\nstruct Cents { operator Money() const; };\n\nMoney total = Cents{};",
       "options": [
-        "Well-formed: constructors are always preferred over conversion functions",
-        "Well-formed: guaranteed elision makes the conversion function the better match",
-        "Implementation-defined",
-        "Ill-formed: the conversion is ambiguous"
+        "GCC: a constructor is always preferred over a conversion function",
+        "GCC: guaranteed elision makes the conversion function the better match, and either call is fine",
+        "Clang: the initialization is ambiguous, so it is ill-formed",
+        "Both: which conversion is used is implementation-defined"
       ],
-      "answer": 3,
-      "explanation": "Copy-initialization of `A` from a `B` makes both `A(const B&)` and `B::operator A() const` candidates. Each binds the `B` prvalue to a `const B&`, one as the constructor parameter and one as the implicit object parameter, so the conversion sequences are indistinguishable and no tie-breaker applies. Clang reports the ambiguity; GCC 16 accepts it by default as an extension and calls the constructor, which is where the first option comes from, but rejects it with `-pedantic-errors`.",
+      "answer": 2,
+      "explanation": "Copy-initializing `Money` from a `Cents` makes both `Money(const Cents&)` and `Cents::operator Money() const` candidates. Each binds the `Cents` prvalue to a `const Cents&`, one as the constructor parameter and one as the implicit object parameter, so the conversion sequences are indistinguishable and no tie-breaker applies. There is no rule preferring constructors; GCC 16 accepts the code only as an extension (it calls the constructor) and rejects it with `-pedantic-errors`. The fix is to give the conversion one owner.",
       "refs": [
         "[over.match.copy]",
         "[over.ics.rank]",
@@ -95,16 +96,16 @@
     {
       "id": "conversion-functions-and-explicit-to-base",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct B {};\nstruct D : B {\n  operator B() const { std::puts(\"conv\"); return {}; }\n};\n\nint main() {\n  D d;\n  B b = d;\n  (void)b;\n  std::puts(\"done\");\n}",
+      "prompt": "In a game engine, a developer adds `operator Entity()` to `Sprite` so that taking an `Entity` snapshot of a sprite logs a message. What does this program print?",
+      "code": "#include <cstdio>\n\nstruct Entity {};\nstruct Sprite : Entity {\n  operator Entity() const { std::puts(\"snapshot\"); return {}; }\n};\n\nint main() {\n  Sprite player;\n  Entity saved = player;\n  (void)saved;\n  std::puts(\"done\");\n}",
       "options": [
-        "`conv` then `done`",
         "`done`",
+        "`snapshot` then `done`",
         "Nothing: the program is ill-formed because the conversion is ambiguous",
         "Either output; it is unspecified which conversion is used"
       ],
-      "answer": 1,
-      "explanation": "A conversion function is never used to convert an object to its own type or to a base class; that job belongs to the derived-to-base conversion. So `B b = d;` binds `B`'s copy constructor to the `B` subobject of `d` and the conversion function is not a candidate. Calling `d.operator B()` explicitly would still work, which is why the declaration is legal, and compilers warn with `-Wclass-conversion`.",
+      "answer": 0,
+      "explanation": "A conversion function is never used to convert an object to its own type or to a base class; that job belongs to the derived-to-base conversion. So `Entity saved = player;` calls `Entity`'s copy constructor on the `Entity` subobject of `player`, and the conversion function is not even a candidate, so there is nothing to be ambiguous with. The declaration is still legal because `player.operator Entity()` can be called explicitly, and GCC and Clang warn about it with `-Wclass-conversion`.",
       "refs": [
         "[class.conv.fct]",
         "[dcl.init.general]"
@@ -113,16 +114,16 @@
     {
       "id": "conversion-functions-and-explicit-direct-init-qualification",
       "kind": "standardese",
-      "prompt": "Which declaration in `use` is ill-formed?",
-      "code": "struct E { explicit operator int() const { return 4; } };\n\nvoid use(E e) {\n  int a(e);                   // #1\n  int b = static_cast<int>(e); // #2\n  long c(e);                  // #3\n}",
+      "prompt": "A `UserId` exposes its value through `explicit operator int()`. While widening the cache key type, a colleague writes the three declarations below. Which of them is ill-formed?",
+      "code": "struct UserId { explicit operator int() const { return 4; } };\n\nvoid index_user(UserId id) {\n  int a(id);                    // #1\n  int b = static_cast<int>(id); // #2\n  long key(id);                 // #3\n  (void)a; (void)b; (void)key;\n}",
       "options": [
-        "#1 only: explicit conversion functions need a cast",
-        "#3 only",
+        "#1 only: an explicit conversion function needs a cast",
         "#1 and #3",
-        "None of them"
+        "None of them: all three are direct-initialization",
+        "#3 only"
       ],
-      "answer": 1,
-      "explanation": "For direct-initialization of a non-class type, [over.match.conv] adds explicit conversion functions to the candidates, but only those whose result reaches the target type by at most a qualification conversion. #1 and #2 (a static_cast is defined as a direct-initialization) target `int` exactly. #3 would need an integral conversion from `int` to `long` after the explicit function, which is not allowed, so there is no viable conversion. The same rule makes `int i(f);` ill-formed for an `explicit operator bool`.",
+      "answer": 3,
+      "explanation": "For direct-initialization of a non-class type, [over.match.conv] adds explicit conversion functions to the candidates, but only those whose result reaches the target through at most a qualification conversion. #1 targets `int` exactly, and #2 is the same because a `static_cast` is defined as a direct-initialization. #3 would need an integral conversion from `int` to `long` after the explicit function, which is not allowed, so it is ill-formed; `long key(static_cast<int>(id));` fixes it.",
       "refs": [
         "[over.match.conv]",
         "[expr.static.cast]",
@@ -132,16 +133,16 @@
     {
       "id": "conversion-functions-and-explicit-template-deduction",
       "kind": "standardese",
-      "prompt": "For the initialization of `r`, what is `T` deduced as?",
-      "code": "struct Any {\n  template<class T> operator T() const { return T{}; }\n};\n\nconst int& r = Any{};",
+      "prompt": "A mocking library's `AnyArg` placeholder converts to whatever a parameter needs. A test binds one to a `const int&`. Which specialization of the conversion function template is called?",
+      "code": "struct AnyArg {\n  template<class T> operator T() const { return T{}; }\n};\n\nconst int& limit = AnyArg{};",
       "options": [
-        "`const int&`",
-        "`const int`",
-        "`int`",
-        "Deduction fails, so the program is ill-formed"
+        "`operator const int&()`",
+        "`operator int()`",
+        "`operator const int()`",
+        "None: deduction fails, so the program is ill-formed"
       ],
-      "answer": 2,
-      "explanation": "A conversion function template deduces `T` from the type required as the result of the conversion. [temp.deduct.conv] uses the referred-to type when that type is a reference, and then ignores its top-level cv-qualifiers, so `const int&` becomes `const int` and then `int`. The conversion returns an `int` prvalue, which is materialized as a temporary and bound to `r`, with its lifetime extended.",
+      "answer": 1,
+      "explanation": "A conversion function template deduces `T` from the type the conversion must produce, not from any argument. [temp.deduct.conv] uses the referred-to type when that type is a reference and then ignores its top-level cv-qualifiers, so `const int&` becomes `const int` and then `int`. The result is an `int` prvalue, which is materialized as a temporary and bound to `limit`, with its lifetime extended.",
       "refs": [
         "[temp.deduct.conv]",
         "[over.match.ref]",

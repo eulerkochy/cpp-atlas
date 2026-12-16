@@ -3,16 +3,16 @@
     {
       "id": "ranges-and-views-which-is-view",
       "kind": "warmup",
-      "prompt": "In C++23, which of these `static_assert`s fails?",
-      "code": "#include <ranges>\n#include <span>\n#include <string_view>\n#include <vector>\n\nstatic_assert(std::ranges::view<std::string_view>);                        // A\nstatic_assert(std::ranges::view<std::span<int>>);                          // B\nstatic_assert(std::ranges::view<std::vector<int>>);                        // C\nstatic_assert(std::ranges::view<std::ranges::ref_view<std::vector<int>>>); // D",
+      "prompt": "A telemetry pipeline stores every source by value, so `add_source` is constrained on `std::ranges::view`. A new call site breaks the build (C++23). Which line is rejected?",
+      "code": "#include <ranges>\n#include <span>\n#include <string_view>\n#include <vector>\n\n// Sources are copied into the pipeline, so they must be cheap to copy.\ntemplate <std::ranges::view V>\nvoid add_source(V source) { (void)source; }\n\nvoid wire_up(std::vector<int>& samples, std::string_view label) {\n  add_source(label);                     // A\n  add_source(std::span<int>(samples));   // B\n  add_source(samples);                   // C\n  add_source(std::views::all(samples));  // D\n}",
       "options": [
-        "A",
-        "B",
-        "D",
-        "C"
+        "A: `std::string_view` is a borrowed range, not a view",
+        "D: `views::all` of an lvalue returns a reference, which is not a view",
+        "C: `std::vector<int>` is a range, but copying it is O(n), so it is not a view",
+        "B: `std::span` with a dynamic extent does not model `view`"
       ],
-      "answer": 3,
-      "explanation": "A `static_assert` on a false condition makes the program ill-formed, so line C fails to compile. A view must be cheap to copy if it is copyable, and copying a `std::vector` copies every element, so `enable_view<std::vector<int>>` is `false`. The standard specializes `enable_view` for `basic_string_view` and `span`, and `ref_view` derives from `view_interface`, which opts it in. `ref_view` is a view because it only stores a pointer to the vector.",
+      "answer": 2,
+      "explanation": "`V` deduces to `std::vector<int>`, and `enable_view<std::vector<int>>` is `false` because copying a vector copies every element, so the constraint fails on line C. The standard specializes `enable_view` for `basic_string_view` and `span` of any extent, and being borrowed does not stop a type from also being a view. `views::all(samples)` returns a `ref_view<std::vector<int>>`, which stores only a pointer and derives from `view_interface`, so line D is the usual fix.",
       "refs": [
         "[range.view]",
         "[range.ref.view]"
@@ -21,32 +21,34 @@
     {
       "id": "ranges-and-views-lazy-build",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint calls = 0;\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4};\n  auto r = v | std::views::transform([](int x) { ++calls; return x * x; });\n  std::printf(\"%d \", calls);\n  int y = r[2];\n  std::printf(\"%d %d\\n\", calls, y);\n}",
+      "prompt": "To check that a price conversion is not wasted, a developer counts calls to the lambda in a market-data handler. What does this print?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint conversions = 0;\n\nint main() {\n  std::vector<int> prices_cents{1999, 2050, 2100, 2175};\n  auto ticks = prices_cents | std::views::transform([](int c) {\n    ++conversions;\n    return c / 25;  // 25-cent tick grid\n  });\n  std::printf(\"%d \", conversions);\n  int third = ticks[2];\n  std::printf(\"%d %d\\n\", conversions, third);\n}",
       "options": [
-        "`0 1 9`",
-        "`4 4 9`",
-        "`4 5 9`",
-        "`0 4 9`"
+        "`0 1 84`",
+        "`4 4 84`",
+        "`0 3 84`",
+        "`4 5 84`"
       ],
       "answer": 0,
-      "explanation": "Building a view evaluates nothing: `r` stores a `ref_view` of `v` and the lambda, so `calls` is still 0. `r[2]` advances the iterator by 2, which does not call the function, and then dereferences once, so exactly one call computes `3 * 3`. The tempting `4` answers assume the adaptor transforms the whole vector up front, which is how an eager `std::transform` into a new container behaves.",
+      "explanation": "Building `ticks` evaluates nothing: it stores a `ref_view` of the vector and the lambda, so the count is still 0. `ticks[2]` advances a random-access iterator by 2 without calling the function, then dereferences once, so exactly one conversion computes `2100 / 25`. The `4` answers assume the adaptor converts the whole vector up front, the way `std::transform` into a new container would, and `3` assumes advancing dereferences each element on the way.",
       "refs": [
-        "[range.transform.view]"
+        "[range.transform.view]",
+        "[range.transform.iterator]"
       ]
     },
     {
       "id": "ranges-and-views-all-rvalue",
       "kind": "warmup",
-      "prompt": "In C++23, what is the type of `views::all(std::vector<int>{1, 2})`?",
+      "prompt": "A reviewer flags `active` in this admin tool: \"`load_users()` returns a temporary vector, so this view dangles after the semicolon.\" In C++23, what is the accurate reply?",
+      "code": "#include <ranges>\n#include <string>\n#include <vector>\n\nstruct User {\n  std::string name;\n  bool active;\n};\n\nstd::vector<User> load_users() { return {{\"ada\", true}, {\"bob\", false}}; }\n\nint count_active() {\n  auto active = load_users()\n              | std::views::filter([](const User& u) { return u.active; });\n  int n = 0;\n  for (const User& u : active) { (void)u; ++n; }\n  return n;\n}",
       "options": [
-        "`std::ranges::ref_view<std::vector<int>>`",
-        "`std::ranges::owning_view<std::vector<int>>`",
-        "`std::vector<int>`",
-        "It is ill-formed: an rvalue container cannot be turned into a view"
+        "The reviewer is right: the adaptor wraps the temporary in a `ref_view`, which dangles",
+        "The line is ill-formed: an rvalue container cannot be piped into a range adaptor",
+        "It is safe because binding the temporary into the pipeline extends its lifetime, as with a `const&`",
+        "It is safe: `views::all` moves the temporary vector into an `owning_view` stored inside `active`"
       ],
-      "answer": 1,
-      "explanation": "`views::all` copies an argument that is already a view, wraps an lvalue in `ref_view`, and moves any other rvalue range into an `owning_view`. A `ref_view` of a temporary would dangle immediately, which is why it is not chosen. The ill-formed answer describes C++20 as originally published; P2415R2 added `owning_view` and was applied to C++20 as a defect report.",
+      "answer": 3,
+      "explanation": "Every adaptor first applies `views::all`, which wraps lvalues in `ref_view` but moves a non-view rvalue into an `owning_view`, so `active` owns the users and the loop is fine. No lifetime extension is involved: the vector is moved, and `active` becomes move-only. The ill-formed answer describes C++20 as originally published; P2415R2 added `owning_view` and was applied to C++20 as a defect report.",
       "refs": [
         "[range.all.general]",
         "[range.owning.view]"
@@ -55,16 +57,16 @@
     {
       "id": "ranges-and-views-transform-filter-calls",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint calls = 0;\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4};\n  auto r = v | std::views::transform([](int x) { ++calls; return x; })\n             | std::views::filter([](int x) { return x % 2 == 0; });\n  for (int x : r) (void)x;\n  std::printf(\"%d \", calls);\n  calls = 0;\n  for (int x : r) (void)x;\n  std::printf(\"%d\\n\", calls);\n}",
+      "prompt": "A profiler shows the quote parser running more often than there are quotes. The feed handler counts calls to the parse step over two passes. What does this print?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint parses = 0;\n\nint main() {\n  std::vector<int> raw_quotes{1, 2, 3, 4};\n  auto bids = raw_quotes\n            | std::views::transform([](int q) { ++parses; return q; })  // parse\n            | std::views::filter([](int q) { return q % 2 == 0; });     // bids only\n  for (int q : bids) (void)q;\n  std::printf(\"%d \", parses);\n  parses = 0;\n  for (int q : bids) (void)q;\n  std::printf(\"%d\\n\", parses);\n}",
       "options": [
         "`4 4`",
-        "`6 6`",
         "`6 4`",
+        "`6 6`",
         "`4 2`"
       ],
-      "answer": 2,
-      "explanation": "The filter checks each element by dereferencing the transform iterator, which costs four calls, and the loop dereferences each of the two kept elements again, for six. On the second loop, `filter_view::begin()` returns the iterator it cached the first time, so the search that examined `1` and `2` is skipped; the remaining calls are `2` dereferenced in the loop, `3` and `4` checked, and `4` dereferenced, which is four. `6 6` is the answer if you forget the cache.",
+      "answer": 1,
+      "explanation": "The filter tests each element by dereferencing the transform iterator, four parses, and the loop dereferences the two kept elements again, six in all. On the second pass `filter_view::begin()` returns the iterator it cached the first time, so the search past `1` is skipped: `2` is parsed in the loop, `3` and `4` are tested, and `4` is parsed in the loop, four in all. `6 6` forgets the cache, and the `4` first answers forget that kept elements are parsed twice.",
       "refs": [
         "[range.filter.view]",
         "[range.filter.iterator]",
@@ -74,16 +76,16 @@
     {
       "id": "ranges-and-views-const-filter",
       "kind": "tricky",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <ranges>\n#include <vector>\n\nvoid show(const auto& r) {\n  for (int x : r) (void)x;\n}\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4};\n  show(v | std::views::filter([](int x) { return x % 2 == 0; }));\n}",
+      "prompt": "The shared `print_report` helper has always taken `const auto&`. Passing it a filtered view of log levels fails to compile. Which diagnosis and fix is right?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nvoid print_report(const auto& levels) {\n  for (int lvl : levels) std::printf(\"%d\\n\", lvl);\n}\n\nvoid report_errors(const std::vector<int>& levels) {\n  print_report(levels);  // compiles\n  print_report(levels | std::views::filter([](int l) { return l >= 3; }));  // error\n}",
       "options": [
-        "Yes: a `const&` parameter binds to the temporary view",
-        "Ill-formed: `filter_view` has no `const`-qualified `begin()`",
-        "Ill-formed: a view cannot bind to a reference parameter",
-        "Undefined behavior: the view is a temporary"
+        "A temporary view cannot bind to a `const auto&` parameter; store the view in a local first",
+        "Range-based `for` needs a `common_range`; append `| std::views::common` to the pipeline",
+        "`filter_view` caches its first match, so it has no `const` `begin()`; take the parameter by `auto&&` or by value",
+        "The lambda is not `const`-invocable; mark it `mutable` or capture nothing"
       ],
-      "answer": 1,
-      "explanation": "`filter_view::begin()` must cache the first matching iterator to meet the amortized constant-time requirement of `range`, so it is a non-`const` member and `const filter_view` does not model `range`. The range-based `for` on `const auto&` therefore finds no usable `begin`. The binding itself is fine, and the temporary lives until the end of the full-expression, so the other answers are wrong; take views by value or by `auto&&`.",
+      "answer": 2,
+      "explanation": "`range` requires amortized constant-time `begin()`, so `filter_view` finds the first match once and caches it, which makes `begin()` a non-`const` member; a `const filter_view` is not a range at all. Binding a temporary to `const auto&` is fine, and storing the view in a local changes nothing because the parameter is still `const`. `views::common` would not help either, since range-based `for` has accepted different iterator and sentinel types since C++17. Generic code that accepts views should take them by value or forwarding reference.",
       "refs": [
         "[range.filter.view]",
         "[range.range]",
@@ -93,16 +95,16 @@
     {
       "id": "ranges-and-views-filter-size",
       "kind": "tricky",
-      "prompt": "What happens with `std::ranges::size(f)`?",
-      "code": "#include <ranges>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4};\n  auto f = v | std::views::filter([](int x) { return x > 1; });\n  auto n = std::ranges::size(f);\n  (void)n;\n}",
+      "prompt": "In an order book, a developer reserves space for the open orders before copying them out. What happens at the `reserve` call?",
+      "code": "#include <ranges>\n#include <vector>\n\nstruct Order {\n  long id;\n  bool filled;\n};\n\nstd::vector<Order> open_orders(const std::vector<Order>& book) {\n  auto open = book | std::views::filter([](const Order& o) { return !o.filled; });\n  std::vector<Order> out;\n  out.reserve(std::ranges::size(open));\n  for (const Order& o : open) out.push_back(o);\n  return out;\n}",
       "options": [
-        "It returns 3, counting matches in linear time",
-        "It returns 4, the size of the underlying vector",
-        "Undefined behavior, because `size` was called before iterating",
-        "The program is ill-formed: `filter_view` is not a `sized_range`"
+        "Ill-formed: `filter_view` is not a `sized_range`; use `std::ranges::distance(open)` if a counting pass is worth it",
+        "It compiles and reserves `book.size()` elements, an upper bound",
+        "It compiles; `ranges::size` walks the view once and counts the open orders",
+        "Undefined behavior, because the view is sized before it has been iterated"
       ],
-      "answer": 3,
-      "explanation": "`ranges::size` only works when the size is available in amortized constant time: through a `size()` member or free function, or by subtracting a sized sentinel from the iterator. `filter_view` has neither, because its size depends on how many elements pass the predicate, so the call does not compile. Use `std::ranges::distance(f)`, which is allowed to walk the range and returns 3 here.",
+      "answer": 0,
+      "explanation": "`ranges::size` is only available when the size is known in amortized constant time: through a `size()` member or free function, or by subtracting a sized sentinel from the iterator. `filter_view` has none of these, because the count depends on how many elements pass the predicate, so the call does not compile. `std::ranges::distance` is allowed to walk the range and would return the number of open orders.",
       "refs": [
         "[range.prim.size]",
         "[range.sized]",
@@ -112,16 +114,16 @@
     {
       "id": "ranges-and-views-filter-modify",
       "kind": "standardese",
-      "prompt": "What does the standard say about this loop?",
-      "code": "#include <ranges>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4};\n  auto evens = v | std::views::filter([](int x) { return x % 2 == 0; });\n  for (int& x : evens) x += 1;\n}",
+      "prompt": "A pricing job halves premium prices in place through a filtered view. A colleague argues it is fine \"as long as nobody iterates `premium` again\". What does the standard say about the loop?",
+      "code": "#include <ranges>\n#include <vector>\n\nvoid halve_premium(std::vector<int>& prices_cents) {\n  auto premium = prices_cents\n               | std::views::filter([](int c) { return c >= 10000; });\n  for (int& c : premium) c /= 2;  // 10000 becomes 5000\n}",
       "options": [
-        "It is well-defined; `v` becomes `1 3 3 5`",
-        "It is ill-formed: `filter_view` iterators are read-only",
-        "It is undefined behavior, because the modified elements no longer satisfy the predicate",
-        "It is well-defined, but iterating `evens` again visits no elements"
+        "It is well-defined; every premium price is halved",
+        "It is ill-formed: `filter_view` iterators yield `const int&`",
+        "It is well-defined as long as `premium` is not iterated again, as the colleague says",
+        "It is undefined behavior whenever halving takes a price below 10000, because the element then fails the predicate"
       ],
-      "answer": 2,
-      "explanation": "[range.filter.iterator] permits modifying the element a `filter_view` iterator denotes, but says the behavior is undefined if the new value does not satisfy the predicate. Adding 1 to an even number makes it odd, so the loop breaks the view's invariant. The iterators do yield `int&`, so the code compiles, and observing `1 3 3 5` on a real implementation does not make it defined. Writing a value that stays even would be fine.",
+      "answer": 3,
+      "explanation": "[range.filter.iterator] permits modifying the element a `filter_view` iterator denotes, but makes it undefined behavior if the new value does not satisfy the predicate, and halving any price below 20000 does exactly that. The rule applies to the modification itself, so not iterating again does not rescue it. The iterators do yield `int&`, so the code compiles, and seeing the expected prices on one implementation proves nothing. Use `std::ranges::for_each` with a test inside the lambda, or loop over the vector directly.",
       "refs": [
         "[range.filter.iterator]"
       ]
@@ -129,15 +131,16 @@
     {
       "id": "ranges-and-views-view-requirements",
       "kind": "standardese",
-      "prompt": "Which of these is **not** a requirement of the `std::ranges::view` concept in C++23?",
+      "prompt": "Code review of a custom view over one CSV record's characters. The reviewer writes: \"A view must be default-constructible; add `CsvRecord() = default;`.\" Which statement about C++23 is right?",
+      "code": "#include <ranges>\n#include <string_view>\n\nclass CsvRecord : public std::ranges::view_interface<CsvRecord> {\npublic:\n  explicit CsvRecord(std::string_view line) : line_(line) {}\n  const char* begin() const { return line_.data(); }\n  const char* end() const { return line_.data() + line_.size(); }\nprivate:\n  std::string_view line_;\n};\n\nstatic_assert(std::ranges::view<CsvRecord>);",
       "options": [
-        "The type is `std::movable`",
-        "Move construction is constant time",
-        "The type is default-initializable",
-        "`std::ranges::enable_view<T>` is `true`"
+        "The reviewer is right: `view` requires `std::default_initializable`, so the `static_assert` fails",
+        "No default constructor is needed: `view` is `range`, `movable` and `enable_view`, plus semantic rules on the cost of moving, copying and destroying",
+        "Deriving from `view_interface` is not enough; the class must also specialize `enable_view` or the `static_assert` fails",
+        "A view may not be copyable, so the class must delete its copy constructor"
       ],
-      "answer": 2,
-      "explanation": "`view<T>` is `range<T> && movable<T> && enable_view<T>`, with semantic requirements that move construction is constant time and that copies and destruction are cheap. C++20 as published also required `default_initializable`, but P2325R3 removed it and was applied to C++20 as a defect report, so a view such as `ref_view` need not have a default constructor. The other three options are all still required.",
+      "answer": 1,
+      "explanation": "`view<T>` is `range<T> && movable<T> && enable_view<T>`, with semantic requirements that move construction is constant time and copies and destruction are cheap. C++20 as published also required `default_initializable`, but P2325R3 removed it and was applied to C++20 as a defect report, which is why `ref_view` has no default constructor. `enable_view` is already `true` for classes derived from `view_interface`, and copyable views such as `std::string_view` are fine.",
       "refs": [
         "[range.view]"
       ]

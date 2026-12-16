@@ -2,93 +2,148 @@
   "questions": [
     {
       "id": "strings-views-and-spans-q1",
-      "kind": "warmup",
-      "prompt": "Assuming 64-bit pointers (8 bytes) and std::size_t (8 bytes), what are the sizes of std::span<int, 4> and std::span<int>?",
-      "code": "#include <span>\nconstexpr auto a = sizeof(std::span<int, 4>);\nconstexpr auto b = sizeof(std::span<int>);",
+      "kind": "tricky",
+      "prompt": "A refactor tightens the packet sealer's checksum helper from `std::span<const std::uint8_t>` to the static extent `std::span<const std::uint8_t, 16>`. Which of the three call sites still compile (C++20 or later)?",
+      "code": "#include <array>\n#include <cstdint>\n#include <span>\n#include <vector>\n\nstd::uint32_t crc_block(std::span<const std::uint8_t, 16> block);\n\nvoid seal_frame() {\n    std::array<std::uint8_t, 16> session_key{};\n    std::vector<std::uint8_t> packet(64);\n    std::uint8_t header[8]{};\n\n    crc_block(session_key);  // (A)\n    crc_block(packet);       // (B)\n    crc_block(header);       // (C)\n}",
       "options": [
-        "a is 8 bytes (pointer only) and b is 16 bytes (pointer plus count)",
-        "Both are 16 bytes because every span stores pointer and count",
-        "a is 16 bytes (4 ints inline) and b is 16 bytes",
-        "a is 24 bytes and b is 16 bytes"
+        "All three: each argument is contiguous, and a span takes the first 16 elements",
+        "Only (A); (B) needs an explicit 16-element span such as `std::span(packet).first<16>()`",
+        "(A) and (B); only (C) fails, because 8 is known at compile time to be smaller than 16",
+        "(A) and (C); (B) fails because a vector's size is not known at compile time, while (C) is caught only at run time"
       ],
-      "answer": 0,
-      "explanation": "A static-extent std::span<int, 4> encodes the length 4 in its type, so it only needs to store a single T* pointer (8 bytes). A dynamic-extent std::span<int> stores both T* and std::size_t (16 bytes).",
-      "refs": ["[span.overview]", "[views.span]"]
+      "answer": 1,
+      "explanation": "(A) matches the array constructor, whose extent must equal 16. (C) is rejected at compile time because the built-in array's extent 8 differs from 16. (B) fails for a subtler reason: the constructor from a general contiguous range is `explicit` when the span has a static extent, so the implicit conversion needed for a function argument is not available; even `std::span<const std::uint8_t, 16>{packet}` would compile only with the run-time precondition `packet.size() == 16`, which this 64-byte packet violates. Taking `std::span(packet).first<16>()` states the slice explicitly.",
+      "refs": [
+        "[span.cons]",
+        "[views.span]"
+      ]
     },
     {
       "id": "strings-views-and-spans-q2",
       "kind": "warmup",
-      "prompt": "What does the const qualifier on the parameter const std::span<int> s enforce inside the function?",
-      "code": "void tweak(const std::span<int> s) {\n    if (!s.empty()) s[0] = 42;\n}",
+      "prompt": "In an audio mixer review, the author of `normalize_gain` says the `const` on the parameter \"guarantees we never touch the caller's buffer\". What actually happens when `main` runs?",
+      "code": "#include <span>\n\nvoid normalize_gain(const std::span<float> samples, float peak) {\n    for (float& s : samples)\n        s /= peak;\n}\n\nint main() {\n    float buffer[4]{0.5f, -1.0f, 2.0f, 1.0f};\n    normalize_gain(buffer, 2.0f);\n    return buffer[2] == 1.0f ? 0 : 1;\n}",
       "options": [
-        "Compilation fails because s is const and cannot modify elements",
-        "s[0] returns a prvalue copy, leaving the caller's array unchanged",
-        "Compilation succeeds and s[0] modifies the caller's underlying int",
-        "Compilation fails unless s is passed by const reference"
+        "It does not compile: `float&` cannot bind to an element of a `const` span",
+        "It compiles, but the loop modifies a copy of the samples, so `buffer` is unchanged",
+        "It compiles only if the parameter is changed to `const std::span<float>&`",
+        "It compiles and divides the caller's `buffer` in place; `main` returns 0"
       ],
-      "answer": 2,
-      "explanation": "const on std::span<int> is shallow: it prevents reassigning s itself inside tweak, not mutating the elements it refers to. Read-only element access requires std::span<const int>.",
-      "refs": ["[span.elem]", "[views.span]"]
+      "answer": 3,
+      "explanation": "`const` on a span is shallow, like `float* const`: it stops the function from rebinding `samples` to another buffer, but `begin()` and `operator[]` still yield `float&` into the caller's storage. So the loop halves every element of `buffer` and `buffer[2]` becomes 1.0f. A span never copies elements, so the second option is wrong too. To promise read-only access the parameter must be `std::span<const float>`.",
+      "refs": [
+        "[views.span]",
+        "[span.elem]"
+      ]
     },
     {
       "id": "strings-views-and-spans-q3",
-      "kind": "tricky",
-      "prompt": "What is the bug in passing sv.data() to std::puts after slicing with remove_suffix?",
-      "code": "#include <cstdio>\n#include <string_view>\n\nvoid print_prefix(std::string_view sv) {\n    sv.remove_suffix(4);\n    std::puts(sv.data());\n}",
+      "kind": "warmup",
+      "prompt": "A bug report says the export tool's status line shows the whole file name instead of the stem. Given this code, what does the program print?",
+      "code": "#include <cstdio>\n#include <string_view>\n\nvoid print_stem(std::string_view filename) {\n    filename.remove_suffix(4);   // drop \".csv\"\n    std::puts(filename.data());\n}\n\nint main() {\n    print_stem(\"report.csv\");\n}",
       "options": [
-        "remove_suffix reallocates the underlying buffer without a terminator",
-        "sv.data() still points to the full original string (or non-null-terminated memory), so std::puts prints past the slice or causes undefined behavior",
-        "std::string_view::data() returns nullptr after remove_suffix",
-        "remove_suffix throws std::out_of_range if sv is shorter than 4 characters"
+        "`report`, because `remove_suffix` shortens the view",
+        "Undefined behavior: `data()` on a shortened view reads past the end of the literal",
+        "`report.csv`, because `std::puts` stops only at the literal's own `'\\0'`",
+        "Nothing: `remove_suffix` sets `data()` to `nullptr` when the view no longer ends in a null terminator"
       ],
-      "answer": 1,
-      "explanation": "std::string_view::remove_suffix only decrements the internal length without copying bytes or writing a null terminator. Thus sv.data() still points at the unsliced buffer—printing the removed suffix too or overrunning if the original view was not null-terminated.",
-      "refs": ["[string.view.modifiers]", "[string.view.access]"]
+      "answer": 2,
+      "explanation": "`remove_suffix(4)` only shrinks the stored size; `data()` still points at the first character of the literal, and no `'\\0'` is written anywhere. `std::puts` knows nothing about the view's size and prints up to the literal's terminator, so the output is `report.csv`. Here that is well-defined, because the literal is null-terminated; it becomes undefined behavior only when the underlying buffer has no terminator, such as a slice of a network packet. Print with `std::printf(\"%.*s\\n\", static_cast<int>(sv.size()), sv.data())` or build a `std::string` from the view.",
+      "refs": [
+        "[string.view.modifiers]",
+        "[string.view.access]"
+      ]
     },
     {
       "id": "strings-views-and-spans-q4",
       "kind": "tricky",
-      "prompt": "What happens to sv after moving a short SSO std::string a into b?",
-      "code": "std::string a = \"hello\";\nstd::string_view sv = a;\nstd::string b = std::move(a);",
+      "prompt": "A config parser logs the key it just stored, and the log sometimes shows garbage instead of `timeout`. The author argues \"moving a string only steals the pointer, so the view stays valid\". What does the standard say about the last line?",
+      "code": "#include <iostream>\n#include <string>\n#include <string_view>\n#include <vector>\n\nvoid collect_keys(std::vector<std::string>& keys) {\n    std::string key_buf = \"timeout\";\n    std::string_view current_key = key_buf;\n    keys.push_back(std::move(key_buf));\n    std::cout << \"parsed key: \" << current_key << '\\n';\n}",
       "options": [
-        "sv automatically updates to point into b's buffer",
-        "sv still safely observes \"hello\" inside b because move steals a heap pointer",
-        "std::string_view pins a's buffer via reference counting until sv is destroyed",
-        "Moving a short SSO string copies inline bytes and invalidates pointers, references, and views into a; sv no longer refers to b and reading it is invalid"
+        "Moving `key_buf` may invalidate every pointer and view into it, so reading `current_key` is undefined behavior; with SSO the bytes stay in `key_buf` rather than moving to the vector",
+        "It is fine: moving a string transfers its buffer, so `current_key` now refers to the characters inside `keys.back()`",
+        "It is fine as long as `keys` does not reallocate during `push_back`",
+        "It is fine: `key_buf` is still alive, and a moved-from string keeps its original value"
       ],
-      "answer": 3,
-      "explanation": "Under [string.require], moving a std::basic_string invalidates pointers, references, and iterators into the moved-from string. For short strings using SSO, the characters reside directly inside a's footprint and must be copied into b, leaving sv disconnected from b.",
-      "refs": ["[string.require]", "[string.cons]"]
+      "answer": 0,
+      "explanation": "[string.require] lets any standard library function taking a non-const reference to a `basic_string`, including its move constructor, invalidate pointers, references and iterators into it, and a view is such a pointer. Stealing the heap buffer is only what happens to long strings in practice; on every major implementation a 7-character string lives in the small-string buffer inside `key_buf`, so its bytes are copied into the vector's element and `current_key` still points at `key_buf`, whose contents after the move are unspecified. The vector's reallocation is irrelevant: the view never pointed into the vector.",
+      "refs": [
+        "[string.require]",
+        "[string.cons]"
+      ]
     },
     {
       "id": "strings-views-and-spans-q5",
       "kind": "standardese",
-      "prompt": "How does C++23 treat the initialization std::string_view sv = nullptr; compared to C++17?",
-      "code": "#include <string_view>\nstd::string_view sv = nullptr;",
+      "prompt": "A service is moving from C++20 to C++23. A colleague says the C++23 rule about `nullptr` means `std::string_view` can no longer be built from a null pointer. Compiled as C++23, what happens to these two lines?",
+      "code": "#include <cstdlib>\n#include <string_view>\n\nstd::string_view default_region = nullptr;              // (1)\nstd::string_view region = std::getenv(\"APP_REGION\");    // (2)",
       "options": [
-        "In C++17 it selects the const char* constructor causing UB; in C++23 it is ill-formed because the nullptr_t constructor is explicitly deleted",
-        "In both C++17 and C++23 it constructs an empty string_view with size 0",
-        "In C++23 it throws std::logic_error at runtime",
-        "In both C++17 and C++23 it is ill-formed due to ambiguous overloads"
+        "Both are ill-formed: C++23 rejects every null `const char*` passed to a `string_view`",
+        "Both compile and give an empty view when the pointer is null",
+        "(1) is ill-formed because the `std::nullptr_t` constructor is deleted; (2) compiles, and is undefined behavior if `APP_REGION` is not set",
+        "(1) compiles and gives an empty view; (2) is undefined behavior if `APP_REGION` is not set"
       ],
-      "answer": 0,
-      "explanation": "In C++17/C++20, nullptr converted to const char* and invoked basic_string_view(const CharT*), calling Traits::length(nullptr) (UB). C++23 (P2166R1) added basic_string_view(std::nullptr_t) = delete; in [string.view.cons] so it is diagnosed at compile time.",
-      "refs": ["[string.view.cons]"]
+      "answer": 2,
+      "explanation": "C++23 (P2166) added `basic_string_view(std::nullptr_t) = delete;`, so the literal `nullptr` in (1) selects a deleted constructor and the program is ill-formed; in C++20 it silently picked the `const char*` constructor and was undefined behavior. The deletion only catches the literal: (2) passes a `char*` whose value is known only at run time, so it still uses the `const char*` constructor, whose precondition (a valid null-terminated string) is violated when `std::getenv` returns null. The colleague's claim is therefore too strong; check the pointer before building the view.",
+      "refs": [
+        "[string.view.cons]"
+      ]
     },
     {
       "id": "strings-views-and-spans-q6",
       "kind": "standardese",
-      "prompt": "Given std::string s = \"abc\";, what does evaluating s[s.size()] produce in C++11 and later?",
-      "code": "std::string s = \"abc\";\nchar c = s[s.size()];",
+      "prompt": "A reviewer flags this INI-line scanner: \"when there is no `=`, the loop reads `line[line.size()]`, which is out of bounds\". Which reply is correct?",
+      "code": "#include <cstddef>\n#include <string>\n\nstd::size_t key_length(const std::string& line) {\n    std::size_t i = 0;\n    while (line[i] != '=' && line[i] != '\\0')\n        ++i;\n    return i;\n}",
       "options": [
-        "Undefined behavior because s.size() is out of bounds",
-        "Throws std::out_of_range",
-        "Well-defined: returns a reference to CharT() ('\\0'), though writing a non-null value through a non-const reference to s[s.size()] is undefined behavior",
-        "Well-defined only when s is const-qualified"
+        "The reviewer is right: `operator[]` with an index equal to `size()` is undefined behavior",
+        "Reading `line[line.size()]` is well-defined and yields `'\\0'`; but `line.at(line.size())` would throw `std::out_of_range`",
+        "It is well-defined, and the same holds for `sv[sv.size()]` on a `std::string_view`",
+        "It is well-defined only because `line` is a `const` reference; through a non-const string it would be undefined behavior"
       ],
-      "answer": 2,
-      "explanation": "Since C++11, [string.access] guarantees that both const and non-const operator[](size()) return a reference to CharT() (the null terminator). Reading s[s.size()] is well-defined, while modifying it to any value other than CharT() is undefined behavior.",
-      "refs": ["[string.access]", "[string.require]"]
+      "answer": 1,
+      "explanation": "Since C++11, [string.access] specifies that `operator[](pos)` with `pos == size()` returns a reference to a `CharT()` value, for both const and non-const strings; only writing a value other than `CharT()` through it is undefined. `at()` is stricter and throws for `pos >= size()`. A `std::string_view` makes no such promise: its `operator[]` requires `pos < size()`, so the same loop over a view would be undefined behavior. (The loop also stops early at an embedded `'\\0'`, but that is a separate issue.)",
+      "refs": [
+        "[string.access]",
+        "[string.require]",
+        "[string.view.access]"
+      ]
+    },
+    {
+      "id": "strings-views-and-spans-dangling-temporary",
+      "kind": "warmup",
+      "prompt": "Clang warns on the marked line of this logger: \"object backing the pointer will be destroyed at the end of the full-expression\". What is going on?",
+      "code": "#include <iostream>\n#include <string>\n#include <string_view>\n\nstd::string make_prefix(int shard) {\n    return \"shard-\" + std::to_string(shard) + \": \";\n}\n\nvoid log_line(int shard, std::string_view msg) {\n    std::string_view prefix = make_prefix(shard);  // warning here\n    std::cout << prefix << msg << '\\n';\n}",
+      "options": [
+        "The returned `std::string` is destroyed at the end of the declaration, so printing `prefix` is undefined behavior; declare `prefix` as `std::string`",
+        "A false positive: binding the temporary to `prefix` extends its lifetime to the end of `log_line`",
+        "A false positive: the prefix is short, so its characters live inside the `string_view` thanks to SSO",
+        "The code is fine, but making `make_prefix` return `std::string_view` would silence the warning safely"
+      ],
+      "answer": 0,
+      "explanation": "Lifetime extension applies only when a temporary is bound directly to a reference. Here the temporary `std::string` is converted to a `std::string_view` through its conversion operator, so the string dies at the semicolon and `prefix` points into freed (or reused) storage. SSO does not help: the characters live inside the dead `std::string` object, never inside the view. Returning `std::string_view` from `make_prefix` would dangle even earlier, since it would point into a local.",
+      "refs": [
+        "[class.temporary]",
+        "[string.view.template]"
+      ]
+    },
+    {
+      "id": "strings-views-and-spans-ranges-dangling",
+      "kind": "tricky",
+      "prompt": "In an order-routing service, `current_symbol()` is changed from returning `std::string_view` (into a long-lived symbol table) to returning `std::string`. `venue_code` was not touched. What happens now?",
+      "code": "#include <algorithm>\n#include <iterator>\n#include <string>\n\nstd::string current_symbol();   // was: std::string_view current_symbol();\n\nchar venue_code() {\n    // every symbol looks like \"VOD.L\"\n    auto dot = std::ranges::find(current_symbol(), '.');\n    return *std::next(dot);\n}",
+      "options": [
+        "It compiles and is fine: the temporary string lives until the end of `venue_code`",
+        "It compiles, but `dot` dangles once the temporary dies, so the dereference is undefined behavior",
+        "It compiles and is fine, because both `std::string` and `std::string_view` are borrowed ranges",
+        "It no longer compiles: for an rvalue `std::string`, `std::ranges::find` returns `std::ranges::dangling`, which cannot be advanced or dereferenced"
+      ],
+      "answer": 3,
+      "explanation": "Range algorithms return a real iterator for an rvalue argument only if the range is a `borrowed_range`, whose iterators do not point into the range object itself. `std::string_view` is one, so the old code was fine as long as the symbol table outlived the call. `std::string` owns its characters and is not borrowed, so `find` returns the empty tag type `std::ranges::dangling`, and `std::next(dot)` fails to compile. The library turns what would have been a dangling iterator into a compile error.",
+      "refs": [
+        "[range.range]",
+        "[range.dangling]",
+        "[string.view.template]"
+      ]
     }
   ]
 }

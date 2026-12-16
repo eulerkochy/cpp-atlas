@@ -83,6 +83,8 @@ public:
 };
 ```
 
+::quiz threads-jthread-and-locks-q1
+
 ## Cooperative cancellation with stop_token
 
 `std::stop_source`, `std::stop_token`, and `std::stop_callback` share a reference-counted atomic stop state. Calling `request_stop()` on the `stop_source` transitions the state once (atomically returning `true` only to the first caller) and wakes all observers holding matching `stop_token` copies. Unlike POSIX `pthread_cancel`, cancellation never injects asynchronous exceptions at arbitrary instructions; workers inspect `st.stop_requested()` at clean invariant boundaries and unwind destructors normally.
@@ -90,6 +92,8 @@ public:
 For blocking operations that cannot poll a boolean—such as waiting on a socket descriptor or an external C event loop—attach a `std::stop_callback`: its constructor registers a handler that executes when `request_stop()` fires. Crucially, if `stop_requested()` is **already** true when the `stop_callback` object is constructed, the callback runs synchronously inside the `stop_callback` constructor on the registering thread, guaranteeing zero missed cancellations.
 
 > **Mental model.** A `stop_token` acts as a thread-safe, one-way cancellation channel with reactive callbacks—the caller requests shutdown, and the worker decides the safe point to unwind.
+
+::quiz threads-jthread-and-locks-stop-callback-late
 
 ## Mutexes and RAII lock wrappers
 
@@ -100,7 +104,7 @@ Raw `mtx.lock()` and `mtx.unlock()` calls leak locked mutexes across early retur
 - **`std::unique_lock<M>`** supports deferred locking (`std::defer_lock`), timed or try locking (`std::try_to_lock`), adopting already-locked mutexes (`std::adopt_lock`), move transfer, manual `.unlock()`, and waiting on a `std::condition_variable`.
 - **`std::shared_lock<SM>`** acquires shared reader access on `std::shared_mutex` or `std::shared_timed_mutex`, allowing concurrent readers while blocking exclusive `unique_lock` writers.
 
-> **Pitfall.** Writing `std::scoped_lock(m1, m2);` or `std::unique_lock<std::mutex>(m);` without a variable name constructs an anonymous temporary that acquires the lock and immediately unlocks it at the semicolon, leaving the critical section unprotected.
+> **Pitfall.** Writing `std::scoped_lock(m1, m2);` or `std::lock_guard<std::mutex>{m};` without a variable name constructs an anonymous temporary that acquires the lock and immediately unlocks it at the semicolon, leaving the critical section unprotected. With parentheses and one argument it is worse: `std::unique_lock<std::mutex>(m);` declares a new, unlocked variable named `m`.
 
 | Lock Wrapper | Mutex Count | Movable & Deferrable | Manual Unlock | Primary Use Case |
 | --- | --- | --- | --- | --- |
@@ -108,6 +112,8 @@ Raw `mtx.lock()` and `mtx.unlock()` calls leak locked mutexes across early retur
 | `std::scoped_lock` | 0, 1, or many | No | No | Default single or deadlock-safe multi-mutex lock |
 | `std::unique_lock` | 1 | Yes | Yes | Condition variables, lock transfer, early unlock |
 | `std::shared_lock` | 1 shared mutex | Yes | Yes | Multiple concurrent readers with `shared_mutex` |
+
+::quiz threads-jthread-and-locks-q2
 
 ## Condition variables and spurious wakeups
 
@@ -117,12 +123,14 @@ Calling bare `cv.wait(lk)` without a predicate invites two classic bugs: **lost 
 
 > **Standardese.** Under `[thread.condition.condvar]`, `condition_variable::wait` may return spuriously without any notification; the predicate overload guarantees returning only when `bool(pred())` evaluates to `true` with `lock` reacquired (or, for `condition_variable_any::wait(lock, st, pred)`, when `st.stop_requested()` becomes `true`).
 
+::quiz threads-jthread-and-locks-cv-lock-type
+
 ## Latches, barriers, semaphores, and call_once
 
 C++20 added three lightweight coordination types alongside `std::call_once`:
 
 - **`std::latch`** is a single-use downward counter (`count_down`, `wait`, `arrive_and_wait`). Any thread may call `count_down` multiple times, and waiting threads unblock once the counter reaches zero.
-- **`std::barrier<CompletionFunction>`** coordinates reusable multi-phase work. When the phase arrival count reaches zero, the last arriving thread runs the completion step once before unblocking all participants and resetting the next phase (`arrive_and_wait`, `arrive_and_drop`). Under `[thread.barrier]`, `std::is_nothrow_invocable_v<CompletionFunction&>` is mandated (`noexcept`).
+- **`std::barrier<CompletionFunction>`** coordinates reusable multi-phase work. When the phase arrival count reaches zero, one of the participating threads runs the completion step once before unblocking all participants and resetting the next phase (`arrive_and_wait`, `arrive_and_drop`). Under `[thread.barrier]`, `std::is_nothrow_invocable_v<CompletionFunction&>` must be `true` (make the callable `noexcept`); GCC and Clang do not diagnose a violation.
 - **`std::counting_semaphore<LeastMaxValue>`** and **`std::binary_semaphore`** track available permits (`acquire`, `release`, `try_acquire`). Unlike `std::mutex`, semaphores impose **no thread ownership**: Thread A can `release()` a permit that Thread B later `acquire()`s, whereas unlocking a `std::mutex` from a thread that did not lock it is undefined behavior.
 - **`std::once_flag` and `std::call_once`** guarantee exactly-once initialization per flag object across threads. Under `[thread.once.callonce]`, if an active invocation exits by throwing an exception, it counts as exceptional rather than returning, and another waiting invocation gets to retry.
 
@@ -156,6 +164,8 @@ void coordination_demo() {
     signal.acquire();
 }
 ```
+
+::quiz threads-jthread-and-locks-q4
 
 ## What to remember
 

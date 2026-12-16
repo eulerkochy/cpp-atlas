@@ -61,6 +61,8 @@ static_assert(std::is_same_v<decltype(g), void(int)>);
 
 Only the outermost array bound is lost, so `int m[][4]` becomes `int (*)[4]` and the inner bound is part of the type. A reference to an array is not adjusted, which is how `template <std::size_t N> void f(int (&a)[N])` recovers the length. Top-level `const` on a parameter in a definition is legal and only affects the body; repeating it in the header is noise. This also means `sizeof` on an array parameter yields the size of a pointer, which compilers warn about.
 
+::quiz function-parameters-and-default-arguments-array-param-type
+
 ## Default arguments are bound at the declaration
 
 A default argument is an expression stored with the declaration. Its names are looked up and bound where the declaration appears, but the expression is evaluated anew at every call that uses it.
@@ -96,6 +98,8 @@ struct Buffer {
   void grow(int n = sizeof(width));    // OK: unevaluated operand
 };
 ```
+
+::quiz function-parameters-and-default-arguments-default-binding
 
 ### Accumulating across declarations
 
@@ -144,6 +148,8 @@ void demo() {
 
 The same reasoning explains why default arguments vanish through pointers. A pointer to function has only a type, and the type has no defaults, so `void (*p)(int) = report;` must be called with an argument. `std::function` behaves the same way.
 
+::quiz function-parameters-and-default-arguments-virtual-default
+
 ## Variadic functions and default argument promotions
 
 A C-style variadic function declares `...` after its named parameters. Arguments that match the ellipsis have no parameter type to convert to, so [expr.call] applies a fixed set of conversions instead: lvalue-to-rvalue, array-to-pointer and function-to-pointer conversions, then the **default argument promotions**. Integer types narrower than `int`, including `bool`, `char` and `short`, are promoted to `int` or `unsigned int`, unscoped enumerations are promoted, and `float` becomes `double`. `std::nullptr_t` becomes `void*`.
@@ -185,6 +191,8 @@ void demo() {
 
 The same rule makes `std::string s();` a function declaration and `int x(int(y));` a declaration of `x` taking an `int` named `y`. Braced initialization, an extra pair of parentheses around the argument, or `=` all force the object reading. The broader choice between initialization syntaxes is the subject of initialization-forms.
 
+::quiz function-parameters-and-default-arguments-vexing-parse
+
 ## The function type: noexcept, qualifiers and pointers
 
 Since C++17, `noexcept` is part of the function type. A pointer to a `noexcept` function converts implicitly to a pointer to a potentially-throwing one, but not the other way, because that would promise something the function does not. You still cannot overload on `noexcept` alone, and every declaration of a function must agree on its exception specification. The noexcept topic covers what the specifier promises at run time.
@@ -200,6 +208,8 @@ void (*p)() = no_throw;               // OK: drops the guarantee
 For member functions, cv-qualifiers and ref-qualifiers are also part of the type, as described in member-functions-and-this.
 
 A function name converts to a pointer to function, so `p = f` and `p = &f` mean the same thing, and calling through `p(1)`, `(*p)(1)` or even `(**p)(1)` all work, because dereferencing gives back a function lvalue that decays again. When the name is overloaded, the target type chooses: `void (*ph)(double) = h;` selects `h(double)` from the set, under the rules of [over.over]. Since C++20, the standard library says that taking the address of most standard library functions is unspecified or ill-formed, so pass a lambda instead of `&std::toupper`.
+
+::quiz function-parameters-and-default-arguments-noexcept-ptr
 
 ## What to remember
 

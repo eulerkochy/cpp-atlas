@@ -35,6 +35,8 @@ C++17 fixed this by redefining **prvalues** (`[basic.lval]`, `[dcl.init]`). Beca
 
 > **Mental model.** Guaranteed copy elision does not delete a move constructor call—it passes the destination memory address down the prvalue chain so only one object is ever constructed.
 
+::quiz copy-elision-q1
+
 ## Mandatory prvalue elision in C++17 and beyond
 
 Under `[dcl.init]` and `[conv.rval]`, whenever an object of class type `T` is initialized from a prvalue whose cv-unqualified type is also `T`, no temporary object is materialized at all. You can chain arbitrarily many factory functions returning by value, pass prvalues into value parameters (`take(make())`), or allocate via `new T(make())`, and none of them require a copy or move constructor:
@@ -61,11 +63,15 @@ void mandatory_elision_demo() {
 Four boundaries mark where mandatory prvalue elision **stops** applying:
 
 - **Assignment (`target = make_outer();`)**: `target` is already alive, so `make_outer()` materializes a temporary xvalue and invokes `operator=`.
-- **Type mismatch (`Base b = make_derived();`)**: When the destination type differs from the prvalue's type, materialization occurs to construct `Derived` and then `Base(Derived&&)` (object slicing) runs.
+- **Type mismatch (`Base b = make_derived();`)**: When the destination type differs from the prvalue's type, materialization occurs to construct a `Derived` temporary, and then `Base(Base&&)` binds to it, constructing `b` from only its `Base` part (object slicing).
 - **Returning a named variable (`return local;`)**: `local` is an lvalue, not a prvalue, shifting the situation from mandatory elision to optional NRVO.
 - **No-unique-address members or base subobjects**: Initializing a base subobject or a `[[no_unique_address]]` member from a prvalue may still materialize a temporary on some ABIs because tail padding can overlap sibling data.
 
 > **Standardese.** Under `[dcl.init]`, when initializing an object of class type from a prvalue of the same cv-unqualified class type, the initializer expression directly initializes the target object without materializing a temporary.
+
+::quiz copy-elision-chained-factory
+
+::quiz copy-elision-q6
 
 ## NRVO and optional compiler elision
 
@@ -79,6 +85,8 @@ When a function constructs a **named** automatic local object and returns it (`r
 
 Beyond NRVO, `[class.copy.elision]` permits optional elision in two exception-handling cases: throwing an automatic local variable (`throw err;`) into the exception object, and catching an exception by value (`catch (MyError e)`) directly sharing storage with the active exception object—again, only when a copy or move constructor is accessible.
 
+::quiz copy-elision-q3
+
 ## What breaks NRVO and how to keep it
 
 Because NRVO is an optional optimization rather than a language guarantee, small structural choices prevent compilers from fusing a local variable into the return slot:
@@ -89,6 +97,8 @@ Because NRVO is an optional optimization rather than a language guarantee, small
 4. **Returning a member subobject or static/global variable (`return pair.first;`)**: Neither is an automatic variable matching the return type's whole storage.
 
 > **Pitfall.** Writing `return std::move(local);` blocks NRVO and forces a runtime move construction where plain `return local;` constructs directly in the caller's slot—and already uses implicit move whenever NRVO cannot run.
+
+::quiz copy-elision-q2
 
 ## Compilable proof: prvalues vs named locals
 

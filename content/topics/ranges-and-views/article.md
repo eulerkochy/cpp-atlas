@@ -61,6 +61,8 @@ The associated types follow the iterator ones: `std::ranges::iterator_t<R>`, `se
 
 Not every view is sized or common. `views::iota(0)` has no end value, so its sentinel is a distinct type and it is not common. `views::filter` cannot know how many elements pass without looking, so `ranges::size` on it does not compile.
 
+::quiz ranges-and-views-filter-size
+
 ## What makes a view
 
 The `view` concept is `range<T> && movable<T> && enable_view<T>`. The syntactic part is cheap; the meaning lives in the semantic requirements. A type models `view` only if move construction is constant time, copy construction, when available, is constant time, copy assignment costs no more than destroying and copy-constructing, and destroying N copies or moved-from copies of a view over M elements costs O(N + M).
@@ -81,6 +83,8 @@ static_assert(!std::ranges::view<std::vector<int>>);   // copying is O(n)
 The rules were loosened after C++20 shipped, by papers applied as defect reports to C++20 itself. P2325R3 removed the requirement that views be default-constructible. P2415R2 replaced "destruction is constant time" with the O(N + M) rule above, which allows a view to own its elements as long as it cannot be copied. That made `std::ranges::owning_view` possible: a move-only view that holds a container by value.
 
 > **Standardese.** [range.view] states the complexity requirements as semantic constraints. A type can satisfy `view` syntactically and still fail to model it. By [res.on.requirements], a program that relies on a concept being modeled when it is only satisfied is ill-formed, no diagnostic required, so the compiler will not save you.
+
+::quiz ranges-and-views-which-is-view
 
 ## `views::all`, `ref_view` and `owning_view`
 
@@ -108,6 +112,8 @@ static_assert(std::is_same_v<C, std::string_view>);
 
 This is the meaning of `viewable_range`: a range that `views::all` accepts. Before P2415, step three did not exist, and piping a temporary vector into an adaptor was ill-formed. The lifetime consequences of all three cases belong to the topic on borrowed ranges and dangling.
 
+::quiz ranges-and-views-all-rvalue
+
 ## Lazy evaluation
 
 Building a pipeline evaluates nothing. Each dereference of a `views::transform` iterator calls the function again, and a `views::filter` iterator evaluates its predicate as it advances. Iterating the same view twice repeats the work.
@@ -131,6 +137,8 @@ void demo() {
 ```
 
 If the transformation is expensive, put the filter first, or materialize the transformed values once.
+
+::quiz ranges-and-views-lazy-build
 
 ## Const iteration and caching
 
@@ -158,6 +166,8 @@ Generic functions that accept views should therefore take them by value or by fo
 > **Pitfall.** A view never sees operations on the range it refers to. Any container operation that invalidates iterators also invalidates the iterators inside a view of that container, including cached ones, so rebuild the view after modifying the container.
 
 `filter_view` adds one more rule: you may modify elements through its iterators, but if an element no longer satisfies the predicate, the behaviour is undefined, because the view's invariant is broken.
+
+::quiz ranges-and-views-const-filter
 
 ## `ranges::to` and range-based `for`
 

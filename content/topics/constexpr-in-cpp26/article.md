@@ -91,6 +91,8 @@ static_assert(build() == 7);
 
 > **Pitfall.** GCC 16 accepts some `void*` casts that the draft rejects. One example is casting a `void*` that points to a `Derived` back to `Base*`, and another is casting a pointer to an array's first element to a pointer to the array. Clang 21 rejects both. Write the cast back to the exact type that was erased.
 
+::quiz constexpr-in-cpp26-void-cast
+
 ## Exceptions during constant evaluation
 
 P3068R6 removes the blanket ban on `throw`. An exception may now be thrown, unwound and caught inside a constant evaluation, provided the exception object and every copy made by `std::rethrow_exception` are destroyed before the evaluation ends. If the exception escapes, the expression is not constant, so an uncaught throw is still a compile-time error. The difference is that you can now handle it.
@@ -122,6 +124,8 @@ Two functions were taken back. P3068 had made `std::current_exception` and `std:
 
 GCC 16 implements all of this. It defines `__cpp_constexpr_exceptions` as `202411L` and `__cpp_lib_constexpr_exceptions` as `202502L`, and it already rejects `current_exception` in a constant expression. Clang 21 does not support constexpr exceptions.
 
+::quiz constexpr-in-cpp26-caught-exception
+
 ## constexpr structured bindings and references to locals
 
 P2686R5 makes two related changes. First, a structured binding declaration may be `constexpr` or `constinit`, and the specifier goes to the hidden variable `e` that holds the initializer. Second, a `constexpr` reference or pointer may refer to an automatic variable, as long as it is used inside the same function invocation. The draft calls such an object *constexpr-referenceable*. A reference that could escape, such as a `static constexpr` one or a use inside a nested lambda, is still rejected.
@@ -148,6 +152,8 @@ void f() {
 The structured-binding name is treated as the member or element access on `e` that it stands for. A binding to a `mutable` member therefore cannot be read in a constant expression, even though the declaration itself is fine.
 
 > **Pitfall.** GCC 16 implements only half of P2686. It accepts `constexpr` structured bindings for arrays and aggregates, but it still rejects `constexpr` references and pointers to automatic variables, including `constexpr const int& r = k;` where `k` is itself `constexpr`. As a result, it also rejects a block-scope `constexpr auto [p, q] = std::pair{...}`, because tuple-like bindings are references. Clang 21 implements neither part.
+
+::quiz constexpr-in-cpp26-ref-to-local
 
 ## Virtual bases, static_assert messages and is_within_lifetime
 
@@ -199,6 +205,8 @@ struct OptBool {
 
 GCC 16 implements virtual bases and string-like messages, but libstdc++ 16 has no `std::is_within_lifetime`, so the last example does not compile there. Clang 21 has only the `__builtin_is_within_lifetime` builtin, which libc++ 21 does not yet wrap.
 
+::quiz constexpr-in-cpp26-static-assert-message
+
 ## The library catches up
 
 N5050 marks far more of the library constexpr than C++23 did:
@@ -212,6 +220,8 @@ N5050 marks far more of the library constexpr than C++23 did:
 For `<cmath>`, [library.c] sets the boundary. A call is a non-constant library call if it raises a floating-point exception other than `FE_INEXACT`. Rounding is fine, so `std::sqrt(2.0)` is a constant. `std::sqrt(-1.0)` raises `FE_INVALID` and `std::log(0.0)` raises `FE_DIVBYZERO`, so neither is a constant, even though both return a value at run time.
 
 Implementations lag here. GCC 16 provides constexpr `stable_sort` and `inplace_vector`, and it has folded `<cmath>` calls as a GCC extension for years, but it defines no `__cpp_lib_constexpr_cmath`. It rejects constexpr `map`, `set`, `list`, `deque`, `unordered_map`, `priority_queue`, `atomic`, `format` and `to_string`. libc++ 21 offers constexpr `list` and `priority_queue` but not the others.
+
+::quiz constexpr-in-cpp26-cmath
 
 ## What is still impossible
 

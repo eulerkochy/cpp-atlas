@@ -79,6 +79,8 @@ The standard does not require `function` to avoid heap allocation for small targ
 
 `target<T>()` returns a pointer to the held object if its type is exactly `T`, and null otherwise. It is rarely worth using; if you need to know what is inside, a wrapper is the wrong tool.
 
+::quiz cw-empty-function
+
 ## move_only_function and the qualified signature
 
 C++23 added `std::move_only_function` for the cases `function` rejects. It owns a callable that may be move only, such as a lambda holding a `unique_ptr`, and the wrapper itself can only be moved. It also fixes the hole: the cv-qualifiers, ref-qualifier and `noexcept` of the signature become those of its `operator()`, and the stored callable must be invocable with exactly that qualification.
@@ -103,6 +105,8 @@ int main() {
 Calling an empty `move_only_function` is undefined behavior, not an exception, so test it before calling when it can be empty. It is also the right wrapper for a task queue: queue elements are invoked once and moved, never copied.
 
 > **Standardese.** In [func.wrap], the signature template parameter of `move_only_function` is `R(Args...) cv ref noexcept(noex)`. The target must be invocable with that qualification: with a `const` in the signature it is called as a const object, with `&` as an lvalue, with `&&` as an rvalue, and with no ref-qualifier it must work as both an lvalue and an rvalue. The wrapper's own `operator()` carries the same qualifiers.
+
+::quiz cw-function-move-only
 
 ### C++26: copyable_function and function_ref
 
@@ -175,9 +179,13 @@ int main() {
 }
 ```
 
-`bind_front(f, args...)` and `bind_back(f, args...)` (C++20 and C++23) bind only leading or trailing arguments, forward everything else, and propagate the callable's noexcept-ness and value categories. They have no placeholders, no nested-bind magic, and no silent argument dropping. With `bind_front(sub, 10)(3)` giving `sub(10, 3)` and `bind_back(sub, 10)(3)` giving `sub(3, 10)`.
+::quiz cw-bind-placeholders
+
+`bind_front(f, args...)` and `bind_back(f, args...)` (C++20 and C++23) bind only leading or trailing arguments, forward everything else, and propagate the callable's noexcept-ness and value categories. They have no placeholders, no nested-bind magic, and no silent argument dropping. For example, `bind_front(sub, 10)(3)` calls `sub(10, 3)` and `bind_back(sub, 10)(3)` calls `sub(3, 10)`.
 
 Prefer a lambda over all of them. A lambda says what it captures, works with overloaded names and templates, and is visible to the optimizer. `bind` struggles with overloaded functions, because the name does not pick an overload by itself. Reach for `bind_front` when you really need partial application of a callable you do not want to wrap, and for `bind` mainly in legacy code.
+
+::quiz cw-bind-copies
 
 ## reference_wrapper, mem_fn and not_fn
 
@@ -195,6 +203,8 @@ int main() {
   std::printf("%d %d\n", a, b);       // 1 7
 }
 ```
+
+::quiz cw-refwrapper-rebind
 
 `std::mem_fn(&S::add)` turns a member pointer into an ordinary callable object taking the object as its first argument, which is mostly useful when an API expects a plain callable and you have only a member pointer. `std::not_fn(f)` returns a callable that negates the result of `f` and forwards the arguments, replacing the removed `not1` and `not2`.
 

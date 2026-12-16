@@ -91,6 +91,8 @@ public:
 };
 ```
 
+::quiz mutexes-and-locks-try-lock-spurious
+
 ## Lock wrappers: lock_guard, unique_lock, scoped_lock, shared_lock
 
 Calling `lock` and `unlock` by hand is fragile, because an exception or early return between them leaves the mutex locked. The wrappers tie ownership to scope.
@@ -103,6 +105,8 @@ Calling `lock` and `unlock` by hand is fragile, because an exception or early re
 `unique_lock` checks its own state. Calling `unlock` when it does not own the mutex throws `std::system_error` with `operation_not_permitted`, and calling `lock` when it already owns throws with `resource_deadlock_would_occur`.
 
 > **Pitfall.** A lock wrapper must be a named variable. `std::scoped_lock{m};` creates a temporary that locks and unlocks within that one statement. `std::unique_lock<std::mutex>(m);` is worse: the parentheses are redundant declarator parentheses, so it declares a new, default-constructed `unique_lock` named `m` that owns nothing and shadows the mutex. Both compile, and both leave the code that follows unprotected. GCC's `-Wparentheses` and Clang's `-Wvexing-parse` catch the second form.
+
+::quiz mutexes-and-locks-defer-lock
 
 ## Deadlock and std::lock
 
@@ -127,6 +131,8 @@ void transfer(Account& from, Account& to, long amount) {
 Before C++17 the same thing took two steps: `std::lock(a, b)` followed by two `lock_guard`s with `std::adopt_lock`, or two `unique_lock`s with `std::defer_lock` passed to `std::lock`. `std::try_lock(m1, m2, ...)` is the non-blocking relative: it returns -1 if it locked everything, or the zero-based index of the first argument it failed to lock, having unlocked the rest.
 
 Note that `std::lock` only prevents deadlock among the mutexes passed to one call. A thread that already holds some other mutex can still be part of a cycle.
+
+::quiz mutexes-and-locks-scoped-lock-order
 
 ## Undefined behavior you can write in one line
 
@@ -153,6 +159,10 @@ void api() {
 > **Standardese.** [thread.mutex.requirements.mutex] makes "the calling thread does not own the mutex" a precondition of `lock` for the non-recursive types and "the calling thread owns the mutex" a precondition of `unlock`. [thread.mutex.class] separately says that the behavior is undefined if a program destroys a mutex owned by any thread, or if a thread terminates while owning one.
 
 `std::recursive_mutex` makes the first case legal, but it usually hides a design problem: a function that is entered with the invariant already broken. Splitting the code into a public function that locks and a private one that assumes the lock is held is almost always cleaner.
+
+::quiz mutexes-and-locks-relock
+
+::quiz mutexes-and-locks-thread-exits-owning
 
 ## call_once and thread-safe statics
 

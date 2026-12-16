@@ -70,6 +70,8 @@ void check_auto_deduction() {
 }
 ```
 
+::quiz type-deduction-auto-decltype-q1
+
 ## The braced-initializer exception
 
 `auto` differs from template argument deduction in exactly **one** place: braced initializers (`{...}`). A function template `template<class T> void f(T);` cannot deduce `T` from `f({1, 2});` because a braced-init-list has no type of its own (`[temp.deduct.type]`). By contrast, `auto` has special rules refined in C++17:
@@ -78,6 +80,8 @@ void check_auto_deduction() {
 - **Direct-list-initialization (`auto x{1};`):** Deduces `int` since C++17 (single element only; `auto x{1, 2};` is ill-formed).
 
 > **Pitfall.** Writing `auto x = {42};` creates a `std::initializer_list<int>`, not an `int`! Use `auto x = 42;` or `auto x{42};` when you want `int`.
+
+::quiz type-deduction-auto-decltype-q2
 
 ## decltype and decltype(auto)
 
@@ -113,7 +117,9 @@ void check_decltype() {
 }
 ```
 
-> **Pitfall.** Writing `decltype(auto) make() { int local = 42; return (local); }` compiles silently with a catastrophic dangling reference! Because `(local)` is a parenthesized lvalue expression, `decltype(auto)` deduces `int&` rather than `int` and returns a reference to destroyed stack storage.
+> **Pitfall.** Writing `decltype(auto) make() { int local = 42; return (local); }` compiles, at most with a warning (GCC and Clang flag it by default), into a dangling reference! Because `(local)` is a parenthesized lvalue expression, `decltype(auto)` deduces `int&` rather than `int` and returns a reference to destroyed stack storage.
+
+::quiz type-deduction-auto-decltype-unevaluated
 
 ## Structured bindings under the hood
 
@@ -139,6 +145,8 @@ void check_bindings() {
     static_assert(std::is_same_v<decltype((id_ref)), int&>);
 }
 ```
+
+::quiz type-deduction-auto-decltype-q5
 
 ## Class Template Argument Deduction and guides
 
@@ -174,6 +182,8 @@ void check_ctad() {
     static_assert(std::is_same_v<decltype(bx), Box<std::string>>);
 }
 ```
+
+::quiz type-deduction-auto-decltype-q4
 
 ## What to remember
 

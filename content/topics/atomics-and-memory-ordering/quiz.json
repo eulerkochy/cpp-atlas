@@ -3,89 +3,144 @@
     {
       "id": "atomics-and-memory-ordering-q1",
       "kind": "warmup",
-      "prompt": "If 8 threads solely increment a shared telemetry counter `counter.fetch_add(1, order)` without publishing any non-atomic data alongside it, which memory order suffices for exact totals?",
+      "prompt": "A reviewer on a metrics PR says the `relaxed` `fetch_add` below \"can drop increments under contention\" and asks for `seq_cst`. What does this program print?",
+      "code": "#include <atomic>\n#include <cstdio>\n#include <thread>\n#include <vector>\n\nstd::atomic<long> requests_served{0};\n\nvoid worker() {\n    for (int i = 0; i < 100'000; ++i)\n        requests_served.fetch_add(1, std::memory_order::relaxed);\n}\n\nint main() {\n    std::vector<std::jthread> pool;\n    for (int t = 0; t < 8; ++t) pool.emplace_back(worker);\n    pool.clear(); // joins every worker\n    std::printf(\"%ld\\n\", requests_served.load(std::memory_order::relaxed));\n}",
       "options": [
-        "std::memory_order::relaxed",
-        "std::memory_order::acquire",
-        "std::memory_order::acq_rel",
-        "std::memory_order::seq_cst"
+        "Any value from 100000 to 800000, depending on how the threads interleave",
+        "Usually 800000, but less is possible because relaxed read-modify-writes can overwrite each other",
+        "Always 800000",
+        "Undefined behavior: the final relaxed load races with the workers' increments"
       ],
-      "answer": 0,
-      "explanation": "Every std::atomic read-modify-write operation is indivisible and obeys the single-object modification order regardless of memory_order. Because no surrounding non-atomic writes need ordering, relaxed suffices without losing counts.",
-      "refs": ["[atomics.order]", "[intro.races]"]
+      "answer": 2,
+      "explanation": "Every atomic read-modify-write is indivisible and reads the latest value in the counter's modification order, whatever memory order it uses, so no increment is lost. The memory order only controls how *other* memory is ordered around the operation, and this counter publishes nothing else. Joining the `jthread`s synchronizes with the end of each worker, so the final load sees all 800000 increments; `seq_cst` would only make the loop slower.",
+      "refs": [
+        "[atomics.order]",
+        "[intro.races]"
+      ]
     },
     {
       "id": "atomics-and-memory-ordering-q2",
       "kind": "warmup",
-      "prompt": "Why does `compare_exchange_weak` exist alongside `compare_exchange_strong`?",
+      "prompt": "In review of this lock-free latency tracker, a colleague objects: \"`compare_exchange_weak` can fail even when `seen` equals the stored value, so this can record the wrong maximum. Use `compare_exchange_strong`.\" Which reply is right?",
+      "code": "#include <atomic>\n\nstd::atomic<int> worst_latency_us{0};\n\nvoid record_latency(int sample_us) noexcept {\n    int seen = worst_latency_us.load(std::memory_order::relaxed);\n    while (seen < sample_us &&\n           !worst_latency_us.compare_exchange_weak(seen, sample_us,\n                                                   std::memory_order::relaxed)) {\n    }\n}",
       "options": [
-        "compare_exchange_weak uses non-atomic loads for better throughput",
-        "compare_exchange_weak does not reload the expected parameter upon failure",
-        "compare_exchange_weak may fail spuriously on LL/SC architectures, avoiding an internal retry loop when you are already inside a while loop",
-        "compare_exchange_strong cannot use memory_order::seq_cst"
+        "Spurious failure is allowed but harmless here: a failed call writes the current value into `seen` and the loop retries, so `weak` is the right choice inside a loop",
+        "The colleague is right: after a spurious failure the loop exits and the sample is silently dropped",
+        "The colleague is right, but only on x86-64; elsewhere `weak` never fails spuriously",
+        "Switch to `strong`: on failure `weak` updates `seen` with a non-atomic read, which is a data race"
       ],
-      "answer": 2,
-      "explanation": "On LL/SC architectures (such as ARM and POWER), compare_exchange_weak maps directly to a single LL/SC attempt that can fail spuriously due to interrupts or cache contention. Inside a CAS loop, letting the outer while loop retry avoids redundant inner branches.",
-      "refs": ["[atomics.types.operations]"]
+      "answer": 0,
+      "explanation": "`compare_exchange_weak` may fail spuriously (on LL/SC machines such as ARM and POWER the store-conditional can fail even when the values match), but every failure stores the object's current value into `seen`. The loop then re-tests `seen < sample_us` and tries again, so no sample is lost. `strong` hides the spurious failure behind an internal retry loop, which is wasted work when you are already looping; x86-64's `lock cmpxchg` never fails spuriously, which is the reverse of the third option.",
+      "refs": [
+        "[atomics.types.operations]"
+      ]
+    },
+    {
+      "id": "atomics-and-memory-ordering-publish",
+      "kind": "warmup",
+      "prompt": "Bug report: on an ARM server, request threads occasionally read `timeout_ms == 0` even though they waited for `g_config_ready`. Which change fixes it according to the standard?",
+      "code": "#include <atomic>\n#include <string>\n\nstruct Config { std::string endpoint; int timeout_ms = 0; };\n\nConfig g_config;\nstd::atomic<bool> g_config_ready{false};\n\nvoid loader_thread() {\n    g_config.endpoint = \"https://orders.internal\";\n    g_config.timeout_ms = 250;\n    g_config_ready.store(true, std::memory_order::relaxed);\n}\n\nint request_thread() {\n    while (!g_config_ready.load(std::memory_order::relaxed)) { }\n    return g_config.timeout_ms;\n}",
+      "options": [
+        "Declare the flag `volatile std::atomic<bool>` so the loop re-reads memory on every iteration",
+        "Change only the load to `acquire`; the store can stay relaxed because the flag itself is atomic",
+        "Add `std::atomic_thread_fence(std::memory_order::release)` after the loop in `request_thread`",
+        "Store the flag with `release` and load it with `acquire`, so the writes to `g_config` happen before the read of `timeout_ms`"
+      ],
+      "answer": 3,
+      "explanation": "With both operations relaxed there is no synchronizes-with edge, so the write and the read of `timeout_ms` are unordered conflicting accesses: a data race, and undefined behavior, of which a stale 0 is one symptom. A release store read by an acquire load makes everything sequenced before the store happen before everything after the load. An acquire load alone pairs with nothing when the store is relaxed (it would need a release fence before the store), and `volatile` adds no inter-thread ordering at all.",
+      "refs": [
+        "[intro.races]",
+        "[atomics.order]"
+      ]
     },
     {
       "id": "atomics-and-memory-ordering-q3",
       "kind": "tricky",
-      "prompt": "Given `std::atomic<int> x{0}, y{0};`, Thread 1 runs `x.store(1, release); r1 = y.load(acquire);` while Thread 2 runs `y.store(1, release); r2 = x.load(acquire);`. Can `r1 == 0 && r2 == 0` occur?",
-      "code": "std::atomic<int> x{0}, y{0};\n// Thread 1: x.store(1, std::memory_order::release); int r1 = y.load(std::memory_order::acquire);\n// Thread 2: y.store(1, std::memory_order::release); int r2 = x.load(std::memory_order::acquire);",
+      "prompt": "Crash report from a game engine: the render thread and the asset loader each called their function once, concurrently, and both got `true`, so both entered the shared section. The author says \"impossible, these are release/acquire\". Who is right?",
+      "code": "#include <atomic>\n\nstd::atomic<bool> render_wants{false};\nstd::atomic<bool> loader_wants{false};\n\nbool render_try_enter() {\n    render_wants.store(true, std::memory_order::release);\n    return !loader_wants.load(std::memory_order::acquire);\n}\n\nbool loader_try_enter() {\n    loader_wants.store(true, std::memory_order::release);\n    return !render_wants.load(std::memory_order::acquire);\n}",
       "options": [
-        "No, because release and acquire guarantee sequential consistency",
-        "Yes—hardware store buffers allow each thread's acquire load to execute before its own buffered release store becomes visible globally",
-        "No, at least on x86-64 CPUs because TSO forbids reordering",
-        "Yes, because accessing two separate atomics without a mutex is undefined behavior"
+        "The author: an acquire load must see a release store that was executed earlier",
+        "The crash report: both loads may read `false`, because release/acquire does not order a thread's store before its own later load of a different atomic; making all four operations `seq_cst` forbids it",
+        "The crash report, but only on ARM or POWER; x86-64's strong memory model forbids this outcome",
+        "Neither: accessing two different atomics from two threads without a mutex is undefined behavior"
       ],
       "answer": 1,
-      "explanation": "This is the Store Buffering (SB) litmus test. Neither release nor acquire forbids a subsequent acquire load from completing before an earlier release store drains from the core's store buffer—even on x86-64. Only memory_order::seq_cst enforces a single total order preventing r1 == 0 && r2 == 0.",
-      "refs": ["[atomics.order]"]
+      "explanation": "This is the store-buffering litmus test. Release keeps earlier accesses above the store and acquire keeps later accesses below the load, but nothing stops the load from being performed before the thread's own earlier store becomes visible, so both threads can read `false`. It happens on x86-64 too: TSO allows exactly this store-load reordering through the store buffer. With all four operations `seq_cst`, they fall into one total order `S` in which some store precedes the other thread's load, so at least one load reads `true`.",
+      "refs": [
+        "[atomics.order]",
+        "[intro.races]"
+      ]
     },
     {
       "id": "atomics-and-memory-ordering-q4",
       "kind": "tricky",
-      "prompt": "In `struct Packet { unsigned a : 4; unsigned b : 4; } p{};`, Thread 1 writes `p.a = 1;` while Thread 2 concurrently writes `p.b = 2;`. What does the C++ standard say?",
-      "code": "struct Packet { unsigned a : 4; unsigned b : 4; } p{};\n// T1: p.a = 1;\n// T2: p.b = 2;",
+      "prompt": "In a network driver, the receive thread writes only `rx_errors` and the transmit thread writes only `tx_errors`, with no lock. A reviewer approves it because \"the threads touch different members\". What does the standard say?",
+      "code": "struct LinkStatus {\n    unsigned rx_errors : 4;\n    unsigned tx_errors : 4;\n};\n\nLinkStatus link_status{};\n// RX thread: link_status.rx_errors = 3;\n// TX thread: link_status.tx_errors = 5;",
       "options": [
-        "Well-defined because a and b have distinct member names",
-        "Well-defined as long as p is aligned to 8 bytes",
-        "Implementation-defined value, never undefined behavior",
-        "Undefined behavior due to a data race on a single shared memory location"
+        "Well-defined: distinct named members are always distinct memory locations",
+        "Implementation-defined: it depends on whether the ABI packs both fields into one byte",
+        "Well-defined as long as `link_status` is aligned to a cache line",
+        "Undefined behavior: adjacent non-zero-width bit-fields form one memory location, so this is a data race; an unnamed `unsigned : 0;` between them fixes it"
       ],
       "answer": 3,
-      "explanation": "Under [intro.memory], a maximal sequence of adjacent non-zero-length bit-fields forms a SINGLE memory location. Updating p.a compiles to a non-atomic read-modify-write of the enclosing word, racing directly with Thread 2 unless separated by an unnamed zero-width bit-field (`unsigned : 0;`).",
-      "refs": ["[intro.memory]", "[intro.races]"]
+      "explanation": "Under [intro.memory] a maximal sequence of adjacent non-zero-width bit-fields is a single memory location, regardless of names or how the ABI packs them. Two unsynchronized writes to one memory location are a data race, which is undefined behavior; in practice each write is a read-modify-write of the shared word and can undo the other's update. A zero-width bit-field ends the sequence, giving each field its own memory location.",
+      "refs": [
+        "[intro.memory]",
+        "[intro.races]"
+      ]
+    },
+    {
+      "id": "atomics-and-memory-ordering-release-sequence",
+      "kind": "tricky",
+      "prompt": "Each function runs once on its own thread. A reviewer says the watchdog's relaxed `fetch_add` \"breaks the release/acquire chain\", so `consumer` races on `job_payload`, and asks for `acq_rel`. Who is right (C++20 or later)?",
+      "code": "#include <atomic>\n#include <string>\n\nstd::string job_payload;\nstd::atomic<int> job_stage{0};\n\nvoid producer() {\n    job_payload = \"rebalance portfolio 17\";\n    job_stage.store(1, std::memory_order::release);\n}\n\nvoid watchdog() {\n    while (job_stage.load(std::memory_order::relaxed) != 1) { }\n    job_stage.fetch_add(1, std::memory_order::relaxed); // mark \"seen by watchdog\"\n}\n\nstd::string consumer() {\n    while (job_stage.load(std::memory_order::acquire) != 2) { }\n    return job_payload;\n}",
+      "options": [
+        "Race-free as written: the `fetch_add` belongs to the release sequence headed by the producer's release store, so the acquire load that reads 2 synchronizes with that store",
+        "The reviewer: a relaxed read-modify-write in the middle cuts the synchronizes-with edge, so it needs `acq_rel`",
+        "Race-free, and it would stay race-free if the watchdog wrote `job_stage.store(2, std::memory_order::relaxed)` instead",
+        "Race-free only on x86-64, where every store already has release semantics"
+      ],
+      "answer": 0,
+      "explanation": "A release sequence is the release store plus every later read-modify-write in that atomic's modification order, whatever their memory order. An acquire load that reads a value written by any member of the sequence synchronizes with the release store, so `job_payload`'s write happens before the consumer's read. A plain relaxed `store(2)` is not a read-modify-write and would end the sequence (C++20 also dropped the old same-thread-store exception), leaving a data race; `acq_rel` would only matter if the watchdog itself published data.",
+      "refs": [
+        "[intro.races]",
+        "[atomics.order]"
+      ]
     },
     {
       "id": "atomics-and-memory-ordering-q5",
       "kind": "standardese",
-      "prompt": "In C++17 and later, which `memory_order` values are forbidden as the `failure` ordering argument to `std::atomic::compare_exchange_weak(expected, desired, success, failure)`?",
+      "prompt": "The optimized GCC build (`-O2`) flags the compare-exchange in this free-list push with `-Winvalid-memory-model`. The author argues \"the failure path should publish too, so `release` is the safe choice\". What does C++23 say?",
+      "code": "#include <atomic>\n\nstruct Node { Node* next; };\nstd::atomic<Node*> free_list{nullptr};\n\nvoid push_free(Node* n) {\n    n->next = free_list.load(std::memory_order::relaxed);\n    while (!free_list.compare_exchange_weak(n->next, n,\n                                            std::memory_order::acq_rel,\n                                            std::memory_order::release)) {\n    }\n}",
       "options": [
-        "memory_order::relaxed and memory_order::consume",
-        "memory_order::seq_cst when success is memory_order::relaxed",
-        "memory_order::release and memory_order::acq_rel",
-        "Only memory_order::seq_cst"
+        "Fine: any failure order is allowed as long as it is not stronger than the success order",
+        "Fine since C++17: P0418 removed every restriction on the failure order, so the warning is stale",
+        "A precondition violation, so undefined behavior: a failed compare-exchange only loads, and the failure order must not be `release` or `acq_rel`; use `relaxed` or `acquire`",
+        "Ill-formed: the compiler must reject any failure order other than `relaxed`"
       ],
       "answer": 2,
-      "explanation": "Failure does not write to the atomic object, so [atomics.types.operations] forbids passing memory_order::release or memory_order::acq_rel as the failure order. Note that C++17 (P0418R2) removed the older restriction banning failure order from being stronger than success order.",
-      "refs": ["[atomics.types.operations]"]
+      "explanation": "[atomics.types.operations] makes it a precondition that the failure order is not `release` or `acq_rel`: a failed compare-exchange performs only a load, and a load cannot have release semantics. Violating a library precondition is undefined behavior, not a required diagnostic, which is why GCC can only warn. C++17's P0418 removed the other rule, that failure must be no stronger than success, which is the trap in the first two options.",
+      "refs": [
+        "[atomics.types.operations]"
+      ]
     },
     {
       "id": "atomics-and-memory-ordering-q6",
       "kind": "standardese",
-      "prompt": "How do `std::atomic_thread_fence(release)` and `std::atomic_thread_fence(acquire)` synchronize two threads communicating through a `relaxed` atomic `flag`?",
-      "code": "// T1: data = 42; atomic_thread_fence(release); flag.store(1, relaxed);\n// T2: if (flag.load(relaxed) == 1) { atomic_thread_fence(acquire); use(data); }",
+      "prompt": "A reviewer of this telemetry code asks: \"Both atomic operations are relaxed. What makes the read of `sensor_reading` race-free?\" Which answer is grounded in [atomics.fences]?",
+      "code": "#include <atomic>\n\nint sensor_reading = 0;\nstd::atomic<int> sample_ready{0};\n\nvoid sampler() {\n    sensor_reading = 42;\n    std::atomic_thread_fence(std::memory_order::release);\n    sample_ready.store(1, std::memory_order::relaxed);\n}\n\nint reporter() {\n    if (sample_ready.load(std::memory_order::relaxed) == 1) {\n        std::atomic_thread_fence(std::memory_order::acquire);\n        return sensor_reading;\n    }\n    return -1;\n}",
       "options": [
-        "A release fence followed by an atomic store X synchronizes with an atomic load reading X followed by an acquire fence",
-        "Fences only synchronize when paired with seq_cst stores",
-        "The release fence must appear AFTER flag.store(1, relaxed) on T1",
-        "Fences cannot establish happens-before edges across relaxed atomics"
+        "Nothing: fences synchronize only with `seq_cst` operations, so this is a data race",
+        "The release fence is sequenced before a store whose value the relaxed load reads, and that load is sequenced before the acquire fence, so the release fence synchronizes with the acquire fence",
+        "The acquire fence alone makes it safe; the release fence in `sampler` is redundant",
+        "It is race-free only if the release fence is moved after the store, so the store is flushed first"
       ],
-      "answer": 0,
-      "explanation": "Under [atomics.fences], a release fence A followed by an atomic store X that is read by an atomic load Y followed by an acquire fence B causes fence A to synchronize-with fence B—establishing happens-before from data = 42 to use(data).",
-      "refs": ["[atomics.fences]"]
+      "answer": 1,
+      "explanation": "[atomics.fences] says a release fence A synchronizes with an acquire fence B when an atomic store sequenced after A is read by an atomic load sequenced before B; the store and load may be relaxed. That edge makes `sensor_reading = 42` happen before the read in `reporter`. Both fences are needed, and the release fence must come before the store: placed after it, nothing ties the payload write to the value the reader observed.",
+      "refs": [
+        "[atomics.fences]",
+        "[intro.races]"
+      ]
     }
   ]
 }

@@ -54,6 +54,8 @@ The **underlying type** of a scoped enumeration is `int` unless you name another
 
 Implicit conversions of unscoped enumerations are also being narrowed. C++20 deprecated arithmetic between two different enumeration types and between an enumeration and a floating-point type. C++26 (P2864) removes those conversions; GCC 16 reports them with a warning.
 
+::quiz enumerations-and-unions-scoped-conversion
+
 ## The range of values, and what is undefined
 
 Which integers is an enumeration allowed to hold? [dcl.enum] gives two answers.
@@ -73,6 +75,8 @@ constexpr Small ok = static_cast<Small>(7);  // fine: in range, no enumerator ne
 ```
 
 > **Standardese.** [expr.static.cast] says that if the enumeration type does not have a fixed underlying type and the value is outside its range of values, the behavior is undefined. The range is defined in [dcl.enum] as the values of the smallest bit-field that can store all the enumerators. Optimizers may assume an enum variable only holds such values; GCC exposes this as `-fstrict-enums`.
+
+::quiz enumerations-and-unions-out-of-range
 
 ## Initializing enums from integers and `using enum`
 
@@ -108,6 +112,8 @@ int code(Color c) {
 }
 ```
 
+::quiz enumerations-and-unions-using-enum
+
 ## Unions: one active member
 
 Each non-static data member of a union is allocated as if it were the only member of a struct, so all of them start at the union's address, and the union is large enough for its largest member. A union may have member functions, including constructors and destructors, but no virtual functions, no base classes, and no reference members, and it may not be used as a base class.
@@ -128,6 +134,8 @@ constexpr float reinterpret() {
 ```
 
 > **Pitfall.** Type punning through a union is valid C, and GCC documents it as supported, but it is undefined behavior in standard C++. To reinterpret bytes, use `std::bit_cast` (C++20) or `std::memcpy`; the strict-aliasing-and-undefined-behavior topic covers why.
+
+::quiz enumerations-and-unions-inactive-read
 
 ### The common initial sequence
 
@@ -172,6 +180,8 @@ void demo() {
 ```
 
 `std::variant` packages all of this safely. It stores the discriminator alongside the storage, constructs and destroys the active alternative for you, and turns a wrong-type access through `std::get` into a `std::bad_variant_access` exception rather than undefined behavior. Prefer it whenever you would otherwise write a tag and an anonymous union by hand; the optional-variant-any topic covers it in depth.
+
+::quiz enumerations-and-unions-nontrivial-member
 
 ## What to remember
 

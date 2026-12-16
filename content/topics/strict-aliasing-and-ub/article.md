@@ -44,15 +44,17 @@ Section `[basic.lval]/11` codifies the **strict aliasing rule**. Attempting to a
 
 | Permitted glvalue type | Example access | Why the standard allows it |
 | --- | --- | --- |
-| Dynamic type (or cv-qualified) | Reading `T` via `const T&` | Direct access matching live object |
+| Dynamic type (or a similar type, such as a cv-qualified one) | Reading `T` via `const T&` | Direct access matching live object |
 | Signed or unsigned variant | Reading `int` via `unsigned int&` | Standard signedness compatibility |
-| Aggregate or union containing permitted type | Reading `struct S { int x; }` | Accessing enclosing layout |
-| Base class subobject type | Accessing `Derived` via `Base&` | Object-oriented polymorphism |
 | `char`, `unsigned char`, or `std::byte` | Inspecting raw object representation | Byte-level serialization and `memcpy` |
+
+Older standards also listed a base class type and an aggregate or union containing the type. Both entries are gone from the wording by C++20 because they were redundant: reading `s.x` or a base subobject already accesses an object of exactly that type.
 
 > **Mental model.** Pointers in C++ carry **type provenance**, not merely raw virtual addresses. Saying two pointers hold the same address does not authorize accessing memory through a type unrelated to the live object stored there.
 
 > **Standardese.** Notice the exact wording of `[basic.lval]/11`: byte-wise aliasing is granted exclusively to `char`, `unsigned char`, and `std::byte`—**not** `signed char`, `std::int8_t`, or `std::uint8_t` (when `uint8_t` is not guaranteed to be `unsigned char` on every hypothetical platform, though typically an alias). In generic code, use `std::byte` or `unsigned char` explicitly.
+
+::quiz strict-aliasing-and-ub-q5
 
 ## Why pointer casts and union punning fail in C++
 
@@ -86,6 +88,8 @@ int read_common_tag(const Packet& p) noexcept {
 
 > **Pitfall.** Several compilers tolerate union type punning at runtime as a non-standard C compatibility extension, yet reject inactive-member reads immediately in `constexpr` evaluation and make no cross-translation-unit guarantees. Never rely on union punning for bit conversion.
 
+::quiz strict-aliasing-and-ub-q2
+
 ## Safe bit inspection: bit_cast, memcpy, and byte spans
 
 Modern C++ offers clean, zero-overhead primitives that convey intent to the optimizer without violating `[basic.lval]`.
@@ -118,6 +122,8 @@ std::byte first_byte_of(const double& d) noexcept {
 
 Before C++20, **`std::memcpy`** into an appropriately typed destination object has always been valid and optimizes away completely into the same register move under GCC, Clang, and MSVC. When you merely want to hash, checksum, or serialize raw bytes, `std::as_bytes(std::span{&obj, 1})` hands you a `std::span<const std::byte>` that obeys `[basic.lval]/11` natively.
 
+::quiz strict-aliasing-and-ub-q1
+
 ## Common UB traps beyond aliasing
 
 Strict aliasing is only one member of the UB family that aggressively transforms optimized builds:
@@ -128,9 +134,13 @@ Strict aliasing is only one member of the UB family that aggressively transforms
 
 > **Pitfall.** Checking `if (x + delta < x)` on signed integers to detect overflow invites the optimizer to delete the entire check because signed overflow cannot happen in well-defined C++. Always check bounds *before* performing signed arithmetic, or cast to the unsigned counterpart.
 
+::quiz strict-aliasing-and-ub-signed-overflow
+
+::quiz strict-aliasing-and-ub-q3
+
 ## What to remember
 
 - Undefined behavior is an **optimizer assumption**, not a guaranteed crash: once a path invokes UB, surrounding checks and branches can vanish globally.
-- Under **`[basic.lval]/11`**, unrelated pointer types cannot alias; only matching types, signed/unsigned pairs, enclosing aggregates/unions, bases, and `char`/`unsigned char`/`std::byte` may view the same object's bytes.
+- Under **`[basic.lval]/11`**, unrelated pointer types cannot alias; only the object's own (similar) type, its signed/unsigned counterpart, and `char`/`unsigned char`/`std::byte` may access it.
 - Replace `*reinterpret_cast<U*>(&t)` and C-style union punning with **`std::bit_cast`** (C++20+), **`std::memcpy`**, or **`std::as_bytes`**.
 - Keep `signed char` separate from byte-inspection types (`std::byte` / `unsigned char`) and guard against signed overflow, post-dereference null checks, and out-of-range pointer formation.

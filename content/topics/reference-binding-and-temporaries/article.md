@@ -49,6 +49,8 @@ Two rules stand out immediately:
 
 > **Mental model.** A reference does not necessarily alias the exact expression you wrote; when types differ or a prvalue appears, `const T&` and `T&&` may silently materialize a brand-new temporary object just for the reference to hold onto.
 
+::quiz reference-binding-and-temporaries-q1
+
 ## Silent temporaries during implicit conversion
 
 Because `const T&` accepts convertible expressions of a different type, writing `double ratio = 3.75; const int& r = ratio;` compiles cleanly—and creates a **brand-new `int{3}` temporary** on the stack rather than aliasing `ratio`. Updating `ratio = 9.5;` leaves `r` equal to `3`! The exact same temporary materialization happens when passing `"hello"` to a function expecting `const std::string&`: a temporary `std::string` allocates, copies `"hello"`, binds to the parameter, and destroys when the full-expression ends.
@@ -74,6 +76,8 @@ void implicit_temp_proof() {
 }
 ```
 
+::quiz reference-binding-and-temporaries-q2
+
 ## Temporary lifetime and direct lifetime extension
 
 Under `[class.temporary]`, temporary objects materialized during a full-expression are destroyed as the last step of evaluating that full-expression (typically at the semicolon), in strict reverse order of their creation.
@@ -88,7 +92,7 @@ Lifetime extension is shallow and purely syntactic. The moment indirection enter
 
 1. **Passing through a function returning a reference**: In `const T& r = identity(make_t());` (where `identity` returns `const T&`), the compiler cannot track provenance across function bodies, so `make_t()` dies at the semicolon and `r` dangles immediately.
 2. **Member accessors and views (`make_vec().front()` or `std::string_view(make_str())`)**: Because `.front()` and `std::string_view` conversion are function calls rather than direct member subobject accesses, the owning `vector` or `string` dies at the semicolon while `r` or the view still points into freed storage.
-3. **Constructor member initializers**: Binding a temporary to a reference member inside a constructor initializer list (`Holder(const T& t) : ref(t) {}` or `Holder() : ref(T{}) {}`) never extends the temporary beyond the constructor's full-expression.
+3. **Constructor member initializers**: Binding a reference member to a constructor's reference parameter (`Holder(const T& t) : ref(t) {}`) never extends the caller's temporary beyond the full-expression that created the object. Binding a reference member directly to a temporary in a mem-initializer (`Holder() : ref(T{}) {}`) is ill-formed under `[class.base.init]`, although some compilers still accept it.
 4. **`return` statements**: Binding a local reference inside a `return` statement (`const T& x = make_t(); return x;`) destroys the temporary when the function stack frame unwinds.
 5. **`new` expressions**: Temporaries bound within a `new` initializer do not outlive the full-expression containing `new`.
 
@@ -112,6 +116,10 @@ void boundary_demo() {
     (void)safe;
 }
 ```
+
+::quiz reference-binding-and-temporaries-max-of-temporary
+
+::quiz reference-binding-and-temporaries-q3
 
 ## Range-based for loops and C++23 P2718
 
@@ -137,6 +145,8 @@ void iterate_temporaries() {
 ```
 
 In C++11 through C++20, `make_box().get_items()` extended nothing because `__range` bound to the `const std::vector<int>&` returned by `get_items()`, leaving the outer `RangeBox` temporary to destruct immediately. C++23 paper **P2718R0** (`[stmt.ranged]`) changed the specification so that **all temporaries created inside the range-initializer expression** remain alive until the entire range-based `for` loop completes (and are destroyed in reverse order after the loop exits). Until your whole toolchain targets C++23 or newer, binding `auto box = make_box();` into a named variable before the loop remains the safest portable habit.
+
+::quiz reference-binding-and-temporaries-q4
 
 ## What to remember
 

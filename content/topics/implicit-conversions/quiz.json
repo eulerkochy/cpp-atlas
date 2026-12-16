@@ -3,16 +3,16 @@
     {
       "id": "implicit-conversions-brace-narrowing-line",
       "kind": "warmup",
-      "prompt": "Which line makes this translation unit ill-formed?",
-      "code": "int a = 3.9;    // (A)\nint b(3.9);     // (B)\nint c{3.9};     // (C)\nint d = {3};    // (D)",
+      "prompt": "A style PR converts a sensor driver to brace initialization \"for safety\". Clang now rejects one line of `calibrate`, and GCC warns about the same line. Which line is ill-formed?",
+      "code": "void calibrate(double reading_volts, int raw_count) {\n    int millivolts = reading_volts * 1000;   // (A)\n    int quarter(raw_count / 4);              // (B)\n    long total{raw_count};                   // (C)\n    int scaled{reading_volts * 1000};        // (D)\n    (void)millivolts; (void)quarter; (void)total; (void)scaled;\n}",
       "options": [
         "(A)",
-        "(B)",
-        "(C)",
+        "(C), because `long` and `int` may have the same size",
+        "(A) and (D)",
         "(D)"
       ],
-      "answer": 2,
-      "explanation": "Floating to integer is a narrowing conversion, and narrowing is banned only in list-initialization. (C) is list-initialization from a `double`, so it is ill-formed. (A) and (B) perform the same conversion with `=` and parentheses, which is allowed and truncates to 3. (D) is also list-initialization, but from the `int` constant 3, which needs no conversion.",
+      "answer": 3,
+      "explanation": "Floating to integer is a narrowing conversion, and narrowing is banned only in list-initialization, so (D) is ill-formed. (A) performs the same conversion with `=`, which is allowed and truncates toward zero; that is exactly the silent loss the braces were meant to catch. (C) is not narrowing: `long` is guaranteed to represent every `int` value, whatever the sizes are.",
       "refs": [
         "[dcl.init.list]",
         "[conv.fpint]"
@@ -21,16 +21,16 @@
     {
       "id": "implicit-conversions-string-literal-bool",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <string>\n\nvoid f(bool)        { std::puts(\"bool\"); }\nvoid f(std::string) { std::puts(\"string\"); }\n\nint main() { f(\"hello\"); }",
+      "prompt": "Bug report against the structured logger: `log_field(\"user\", \"alice\")` writes `user=true` to the log. Which diagnosis and fix is right?",
+      "code": "#include <cstdio>\n#include <string>\n\nvoid log_field(const char* key, bool value) {\n    std::printf(\"%s=%s\\n\", key, value ? \"true\" : \"false\");\n}\nvoid log_field(const char* key, const std::string& value) {\n    std::printf(\"%s=%s\\n\", key, value.c_str());\n}\n\nint main() { log_field(\"user\", \"alice\"); }",
       "options": [
-        "`bool`",
-        "`string`",
-        "Nothing: the call is ambiguous, so the program is ill-formed",
-        "Implementation-defined"
+        "Overload resolution prefers the overload declared first; declare the `std::string` overload before the `bool` one",
+        "`const std::string&` cannot bind to a temporary `std::string`, so only the `bool` overload is viable; take `std::string` by value",
+        "`\"alice\"` reaches `bool` by a standard conversion (array-to-pointer, then boolean), which beats the user-defined conversion to `std::string`; add a `const char*` overload",
+        "The call is ambiguous and GCC picks `bool` as an extension; `-pedantic-errors` turns it into an error"
       ],
-      "answer": 0,
-      "explanation": "The literal decays to `const char*` and then undergoes a boolean conversion to `bool`: a standard conversion sequence. Reaching `std::string` needs its converting constructor, a user-defined conversion sequence. A standard conversion sequence always ranks better than a user-defined one, so `f(bool)` wins and there is no ambiguity.",
+      "answer": 2,
+      "explanation": "The literal decays to `const char*`, and a pointer converts to `bool` with a standard conversion sequence, while reaching `std::string` needs its converting constructor, a user-defined conversion sequence. A standard sequence always ranks better than a user-defined one, so the call is not ambiguous and the `bool` overload wins. A `const char*` overload is an exact match and takes the literal. Declaration order never matters, and a `const&` binds to a temporary just fine.",
       "refs": [
         "[conv.array]",
         "[conv.bool]",
@@ -40,16 +40,16 @@
     {
       "id": "implicit-conversions-float-promotion",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nvoid f(long)   { std::puts(\"long\"); }\nvoid f(double) { std::puts(\"double\"); }\n\nint main() {\n  float x = 1.0f;\n  f(x);\n}",
+      "prompt": "A telemetry API offers `record(long)` and `record(double)`. Passing a `short` sample count was ambiguous, so a colleague predicts that passing the `float` temperature reading will be ambiguous too. What does this program actually print?",
+      "code": "#include <cstdio>\n\nvoid record(long)   { std::puts(\"long\"); }\nvoid record(double) { std::puts(\"double\"); }\n\nint main() {\n    float temperature_c = 21.5f;\n    record(temperature_c);\n}",
       "options": [
         "`long`",
-        "Nothing: the call is ambiguous, so the program is ill-formed",
-        "Implementation-defined",
-        "`double`"
+        "`double`",
+        "Nothing: the call is ambiguous, as the colleague predicts",
+        "Implementation-defined: it depends on whether `long` is wider than `float`"
       ],
-      "answer": 3,
-      "explanation": "`float` to `double` is the floating-point promotion, while `float` to `long` is a floating-integral conversion. A promotion ranks better than a conversion, so `f(double)` is chosen. The ambiguity is what you get with a `short` argument: `short` to `long` and `short` to `double` are both conversions, and neither is better.",
+      "answer": 1,
+      "explanation": "`float` to `double` is the floating-point promotion, while `float` to `long` is a floating-integral conversion. A promotion ranks better than a conversion, so `record(double)` is chosen. The `short` case really is ambiguous: `short` to `long` and `short` to `double` are both conversions, because only conversions to `int` or `unsigned int` count as integral promotions.",
       "refs": [
         "[conv.fpprom]",
         "[conv.fpint]",
@@ -59,16 +59,16 @@
     {
       "id": "implicit-conversions-one-user-defined",
       "kind": "tricky",
-      "prompt": "Which of these declarations are well-formed?",
-      "code": "#include <string>\n\nstruct Name {\n  Name(std::string) {}\n};\n\nName n1 = \"Ada\";\nName n2(\"Ada\");\nName n3 = {\"Ada\"};",
+      "prompt": "A market-data client wraps symbols in a `Ticker` type. `subscribe(\"AAPL\")` does not compile, and while investigating, a developer tries three ways to build a `Ticker` from a literal. Which of the three declarations are well-formed?",
+      "code": "#include <string>\n#include <utility>\n\nstruct Ticker {\n    Ticker(std::string symbol) : symbol_(std::move(symbol)) {}\n    std::string symbol_;\n};\n\nTicker t1 = \"AAPL\";\nTicker t2(\"AAPL\");\nTicker t3 = {\"AAPL\"};",
       "options": [
         "All three",
-        "Only `n2` and `n3`",
-        "Only `n2`",
-        "Only `n1` and `n2`"
+        "Only `t2`",
+        "Only `t1` and `t2`",
+        "Only `t2` and `t3`"
       ],
-      "answer": 1,
-      "explanation": "`n1` is copy-initialization from `const char[4]`, which needs a single implicit conversion all the way to `Name`: `const char*` to `std::string` and then `std::string` to `Name`, two user-defined conversions, so it is ill-formed. `n2` and `n3` select `Name`'s constructor by overload resolution, so the only implicit conversion left is the argument to `std::string`, which needs just one. Copy-list-initialization is the tempting exception people forget: it calls the constructor directly too.",
+      "answer": 3,
+      "explanation": "`t1` is copy-initialization from `const char[5]`, which needs one implicit conversion all the way to `Ticker`: `const char*` to `std::string` and then `std::string` to `Ticker`, two user-defined conversions, so it is ill-formed, for the same reason as `subscribe(\"AAPL\")`. `t2` and `t3` pick `Ticker`'s constructor by overload resolution, so the only implicit conversion left is the argument to `std::string`, which needs just one. Copy-list-initialization is the case people forget: despite the `=`, it calls the constructor directly too.",
       "refs": [
         "[class.conv]",
         "[dcl.init.general]",
@@ -78,16 +78,16 @@
     {
       "id": "implicit-conversions-constant-narrowing",
       "kind": "tricky",
-      "prompt": "With `CHAR_BIT == 8`, which of these braced initializations are well-formed?",
-      "code": "void demo(int i) {\n  char c1{i};\n  constexpr int k = 10;\n  char c2{k};\n  constexpr int big = 300;\n  signed char c3{big};\n}",
+      "prompt": "A frame encoder for a wire protocol stores lengths in single bytes. With `CHAR_BIT == 8`, which of these braced initializations are ill-formed?",
+      "code": "constexpr int kHeaderLen = 10;\nconstexpr int kMaxFrame = 300;\n\nvoid encode_header(int payload_len) {\n    unsigned char hdr{kHeaderLen};\n    unsigned char len{payload_len};\n    unsigned char cap{kMaxFrame};\n    (void)hdr; (void)len; (void)cap;\n}",
       "options": [
-        "All three: each value fits or is converted modulo 2^8",
-        "`c1` and `c2`",
-        "Only `c2`",
-        "`c2` and `c3`"
+        "Only `len`",
+        "None: each value is converted modulo 256",
+        "`len` and `cap`",
+        "Only `cap`"
       ],
       "answer": 2,
-      "explanation": "`int` to `char` is narrowing unless the source is a constant expression whose value fits. `i` is not a constant expression, so `c1` is ill-formed even though 10 would fit at run time; GCC only warns about it by default, while Clang rejects it. `k` is a constant 10, so `c2` is fine. `big` is a constant, but 300 does not fit in an 8-bit `signed char`, so `c3` is ill-formed.",
+      "explanation": "`int` to `unsigned char` is narrowing unless the source is a constant expression whose value fits. `payload_len` is not a constant expression, so `len` is ill-formed even if every real payload would fit; GCC only warns about it by default, while Clang rejects it. `kHeaderLen` is the constant 10, so `hdr` is fine, but `kMaxFrame` is 300, which does not fit in 8 bits, so `cap` is ill-formed. The modulo rule applies to the same conversions outside braces, not inside them.",
       "refs": [
         "[dcl.init.list]",
         "[expr.const]"
@@ -96,34 +96,35 @@
     {
       "id": "implicit-conversions-pointer-to-bool-braces",
       "kind": "tricky",
-      "prompt": "In C++20 or later, which of these initializations are ill-formed?",
-      "code": "void demo(int* p) {\n  bool b1 = p;\n  bool b2{p};\n  bool b3 = !!p;\n}",
+      "prompt": "A cache module builds as C++20. Clang reports an error in `touch`, while GCC only prints a `-Wnarrowing` warning on the same line, and a reviewer asks which lines the standard actually rejects. Which initializations are ill-formed?",
+      "code": "struct CacheEntry {\n    int* value = nullptr;\n};\n\nvoid touch(const CacheEntry& e) {\n    bool b1 = e.value;\n    bool b2{e.value};\n    bool b3{e.value != nullptr};\n    (void)b1; (void)b2; (void)b3;\n}",
       "options": [
-        "Only `b2`",
         "`b1` and `b2`",
-        "None of them",
-        "Only `b1`"
+        "None of them: pointer to `bool` is a standard boolean conversion",
+        "Only `b2`",
+        "All three: a pointer never converts implicitly to `bool` in C++20"
       ],
-      "answer": 0,
-      "explanation": "P1957, adopted for C++20 as a defect report, made pointer and pointer-to-member to `bool` a narrowing conversion, so it is banned in the braces of `b2`. It is still an ordinary implicit boolean conversion, so `b1` is fine. `b3` contextually converts `p` for `!` and then initializes from a `bool`, which needs no conversion at all. GCC diagnoses `b2` only with a warning by default; Clang rejects it.",
+      "answer": 2,
+      "explanation": "P1957, adopted for C++20 as a defect report, made pointer and pointer-to-member to `bool` a narrowing conversion, so it is banned in the braces of `b2`. It is still an ordinary implicit boolean conversion, so `b1` is fine. `b3` initializes from the `bool` result of `!=`, which needs no conversion. GCC's warning is only its default leniency for narrowing: the program is ill-formed either way.",
       "refs": [
         "[dcl.init.list]",
         "[conv.bool]",
-        "[expr.unary.op]"
+        "[expr.eq]"
       ]
     },
     {
       "id": "implicit-conversions-noexcept-narrowing",
       "kind": "standardese",
-      "prompt": "In C++23, which declaration is ill-formed?",
+      "prompt": "A feature-flag header in a C++23 build tests a bit mask in four places. Both compilers reject exactly one line. Which one, and why?",
+      "code": "constexpr unsigned kFeatures = 0b0110;\nconstexpr unsigned kNoThrowIo = 0b0100;\n\nstatic_assert(kFeatures & kNoThrowIo);                           // (A)\nvoid flush() noexcept(kFeatures & kNoThrowIo);                   // (B)\ninline void sync() { if constexpr (kFeatures & kNoThrowIo) {} }  // (C)\ninline bool io_enabled = kFeatures & kNoThrowIo;                 // (D)",
       "options": [
-        "`static_assert(2);`",
-        "`bool b = 2;`",
-        "`void g() { if constexpr (2) {} }`",
-        "`void f() noexcept(2);`"
+        "(A): `static_assert` requires an expression of type `bool`",
+        "(B): the operand of `noexcept` is a converted constant expression, and 4 to `bool` is narrowing",
+        "(C): `if constexpr` forbids narrowing the value 4 to `bool`",
+        "(D): copy-initializing a `bool` from the value 4 is narrowing"
       ],
-      "answer": 3,
-      "explanation": "The operand of a `noexcept` specifier is a contextually converted constant expression of type `bool`, and converted constant expressions forbid narrowing; `int` 2 to `bool` is narrowing because `bool` cannot represent 2. C++23 (P1401) relaxed exactly two such contexts, `static_assert` and `if constexpr`, to plain contextual conversion, so the first and third options are valid. `bool b = 2;` is ordinary copy-initialization, where narrowing is allowed.",
+      "answer": 1,
+      "explanation": "The operand of a `noexcept` specifier is a contextually converted constant expression of type `bool`, and converted constant expressions forbid narrowing; the value 4 cannot be represented by `bool`. C++23 (P1401) relaxed exactly two such contexts, `static_assert` and `if constexpr`, to plain contextual conversion, so (A) and (C) are valid. (D) is ordinary copy-initialization, where narrowing is allowed. Writing `(kFeatures & kNoThrowIo) != 0` fixes (B).",
       "refs": [
         "[expr.const]",
         "[except.spec]",
@@ -134,16 +135,16 @@
     {
       "id": "implicit-conversions-null-pointer-constant",
       "kind": "standardese",
-      "prompt": "In C++23, what does the standard say about this code?",
-      "code": "const int zero = 0;\nint* p = zero;",
+      "prompt": "Porting a linked-list library from C++03 to C++23, the build fails on a sentinel constant that compiled for years. What does C++23 say about this code?",
+      "code": "struct Node;\n\nconst int kNoNode = 0;\nNode* head = kNoNode;",
       "options": [
-        "Well-formed: `zero` is an integral constant expression equal to zero",
-        "Ill-formed: `zero` is not a null pointer constant",
-        "Well-formed, but `p` holds an unspecified pointer value",
+        "Well-formed: `kNoNode` is an integral constant expression equal to zero, so `head` is null",
+        "Well-formed, but `head` holds an unspecified pointer value",
+        "Ill-formed: `kNoNode` is not a null pointer constant, and no other conversion takes `int` to `Node*`",
         "Implementation-defined"
       ],
-      "answer": 1,
-      "explanation": "Since C++11 (CWG 903), a null pointer constant is an integer literal with value zero or a prvalue of type `std::nullptr_t`. `zero` is a constant expression, but it is not a literal, and there is no other conversion from `int` to `int*`, so the initialization is ill-formed. The first option describes the C++03 rule, under which any integral constant expression evaluating to zero qualified.",
+      "answer": 2,
+      "explanation": "Since C++11 (CWG 903), a null pointer constant is an integer literal with value zero or a prvalue of type `std::nullptr_t`. `kNoNode` is a constant expression, but it is not a literal, and there is no other implicit conversion from `int` to a pointer, so the initialization is ill-formed. The first option is the C++03 rule, under which any integral constant expression evaluating to zero qualified, which is why the code used to compile.",
       "refs": [
         "[conv.ptr]",
         "[lex.icon]"

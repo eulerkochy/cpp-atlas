@@ -3,90 +3,146 @@
     {
       "id": "exception-safety-guarantees-q1",
       "kind": "warmup",
-      "prompt": "What does the basic exception-safety guarantee promise if a member function throws an exception?",
+      "prompt": "`OrderBook::add_batch` is documented as giving the basic guarantee. During a market-open burst it throws `std::bad_alloc` on the 40th order of a 100-order batch, and the caller catches it. Which claim about the order book after the catch is right?",
+      "code": "#include <map>\n#include <string>\n#include <vector>\n\nstruct Order {\n    std::string id;\n    long price_ticks;\n    int qty;\n};\n\nclass OrderBook {\npublic:\n    // Documented: basic guarantee.\n    void add_batch(const std::vector<Order>& batch) {\n        for (const Order& o : batch)\n            levels_[o.price_ticks].push_back(o);  // may throw std::bad_alloc\n    }\n    std::size_t level_count() const { return levels_.size(); }\n\nprivate:\n    std::map<long, std::vector<Order>> levels_;\n};",
       "options": [
-        "All modified objects automatically roll back to their exact pre-call values",
-        "No resources are leaked and all class invariants remain intact, though values may have changed",
-        "The function is implicitly marked noexcept and calls std::terminate on error",
-        "Only stack-allocated primitives are rolled back while heap memory may leak"
+        "It is exactly as it was before the call, because `std::map` and `std::vector` roll back on failure",
+        "It is valid and leak-free but may already hold some of the batch, so the caller must not assume either all or none of it was added",
+        "It may be in a broken state; the only safe thing left to do is destroy it",
+        "Nothing: `std::bad_alloc` from a container calls `std::terminate` before reaching the caller"
       ],
       "answer": 1,
-      "explanation": "The basic guarantee requires zero resource leaks and preserved invariants so surviving objects remain valid and destructible, without promising value rollback (which is the strong guarantee).",
-      "refs": ["[except]", "[res.on.exception.handling]"]
+      "explanation": "The basic guarantee promises no leaks and intact invariants, not rollback: the first 39 orders stay in the book, and every member function still works on it. Each individual `push_back` is strong, which is what tempts the first answer, but the loop as a whole is not, so the batch is partially applied. A merely destructible object would be a weaker promise than \"basic\"; the object must stay fully usable.",
+      "refs": [
+        "[res.on.exception.handling]",
+        "[vector.modifiers]"
+      ]
     },
     {
       "id": "exception-safety-guarantees-q2",
       "kind": "warmup",
-      "prompt": "Why does std::vector::push_back copy elements instead of moving them during buffer reallocation when a copyable type's move constructor lacks noexcept?",
-      "code": "struct S {\n    S(const S&);\n    S(S&&); // not noexcept\n};",
+      "prompt": "A profiler shows `std::vector<MarketTick>` deep-copying every tick's `symbol` string each time the vector grows, even though `MarketTick` has a hand-written move constructor. What explains it, and what is the fix?",
+      "code": "#include <string>\n#include <utility>\n#include <vector>\n\nstruct MarketTick {\n    std::string symbol;\n    double bid = 0, ask = 0;\n\n    MarketTick(std::string s, double b, double a) : symbol(std::move(s)), bid(b), ask(a) {}\n    MarketTick(const MarketTick&) = default;\n    MarketTick(MarketTick&& other)\n        : symbol(std::move(other.symbol)), bid(other.bid), ask(other.ask) {}\n};\n\nvoid record(std::vector<MarketTick>& ticks, std::string sym, double bid, double ask) {\n    ticks.push_back(MarketTick{std::move(sym), bid, ask});\n}",
       "options": [
-        "The standard forbids calling non-noexcept move constructors anywhere in <vector>",
-        "Copy constructors are always faster than move constructors for small buffers",
-        "Moving irreversibly alters the source buffer, so throwing mid-reallocation would break push_back's strong guarantee",
-        "Non-noexcept move constructors make std::is_move_constructible_v<S> false"
+        "Growth relocates elements with `std::move_if_noexcept`, which picks the copy constructor because the move constructor is not `noexcept`; mark it `noexcept`",
+        "`push_back` takes its argument by `const&`, so elements are always copied; switch to `emplace_back`",
+        "Reallocation always copies so the old buffer survives for rollback; only `reserve` avoids it",
+        "Without `noexcept`, `std::is_move_constructible_v<MarketTick>` is false, so the vector cannot see the move constructor"
       ],
-      "answer": 2,
-      "explanation": "std::vector uses std::move_if_noexcept to preserve its strong exception-safety guarantee on reallocation: if moving element i can throw, the old elements are already mutated, preventing rollback. When copy construction is available, vector falls back to copying.",
-      "refs": ["[vector.modifiers]", "[utility.move.if.noexcept]"]
+      "answer": 0,
+      "explanation": "To keep `push_back` strongly exception-safe, the vector relocates old elements with `std::move_if_noexcept`: if a move could throw halfway, the moved-from originals could not be restored, so a copyable type with a potentially-throwing move is copied instead. Marking the move constructor `noexcept` (it only steals a string's buffer) restores moves. `emplace_back` changes how the new element is built, not how existing ones are relocated, and `is_move_constructible_v` ignores `noexcept`.",
+      "refs": [
+        "[vector.modifiers]",
+        "[forward]"
+      ]
+    },
+    {
+      "id": "exception-safety-guarantees-commit-swap",
+      "kind": "warmup",
+      "prompt": "A reviewer asks for `PriceLadder::replace_levels` to give the strong guarantee: if it throws, the ladder must still show the old levels. Which rewrite of the body delivers that?",
+      "code": "#include <string>\n#include <vector>\n\nstruct Level {\n    std::string venue;\n    long price_ticks;\n    int qty;\n};\n\nclass PriceLadder {\npublic:\n    // Current version: basic guarantee only.\n    void replace_levels(const std::vector<Level>& fresh) {\n        levels_.clear();\n        for (const Level& l : fresh)\n            levels_.push_back(l);  // copying a Level may throw std::bad_alloc\n    }\n\nprivate:\n    std::vector<Level> levels_;\n};",
+      "options": [
+        "Wrap the loop in `try { ... } catch (...) { levels_.clear(); throw; }`",
+        "Call `levels_.reserve(fresh.size());` before the `clear()`, so no `push_back` can reallocate",
+        "Replace the body with `levels_ = fresh;`, since container copy assignment is all-or-nothing",
+        "`std::vector<Level> staged(fresh); levels_.swap(staged);`"
+      ],
+      "answer": 3,
+      "explanation": "Building `staged` does every allocation and string copy on side state; if it throws, `levels_` was never touched. `vector::swap` then commits by exchanging pointers and cannot throw. `reserve` only removes reallocation: copying a `Level` copies a `std::string` and can still throw after `clear()` has destroyed the old data. The standard does not promise the strong guarantee for vector copy assignment, which may reuse the existing elements and fail midway, and the `catch` version leaves an empty ladder, which is only the basic guarantee.",
+      "refs": [
+        "[container.reqmts]",
+        "[vector.modifiers]"
+      ]
     },
     {
       "id": "exception-safety-guarantees-q3",
       "kind": "tricky",
-      "prompt": "In the snippet below, what happens if Foo's second member initializer (b(arg)) throws an exception?",
-      "code": "struct Foo {\n    A a;\n    B b;\n    Foo(int arg) : a(), b(arg) {}\n    ~Foo() { cleanup(); }\n};",
+      "prompt": "Bug report: when the database is down, `SessionManager`'s destructor never logs \"session closed\". The reporter suspects a leak of the audit log too. What does this program print?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct AuditLog {\n    AuditLog() { std::puts(\"log open\"); }\n    ~AuditLog() { std::puts(\"log closed\"); }\n};\n\nstruct DbConnection {\n    explicit DbConnection(const char* dsn) {\n        std::puts(\"db connect\");\n        throw std::runtime_error(dsn);\n    }\n    ~DbConnection() { std::puts(\"db disconnect\"); }\n};\n\nstruct SessionManager {\n    AuditLog log_;\n    DbConnection db_;\n    SessionManager() : db_(\"postgres://primary\") { std::puts(\"session ready\"); }\n    ~SessionManager() { std::puts(\"session closed\"); }\n};\n\nint main() {\n    try {\n        SessionManager session;\n    } catch (const std::exception&) {\n        std::puts(\"caught\");\n    }\n}",
       "options": [
-        "~A() runs to destroy the completed subobject, and ~Foo() does not run",
-        "~Foo() runs first, followed by ~A()",
-        "Neither ~A() nor ~Foo() runs because Foo never finished constructing",
-        "Both ~B() and ~A() run in reverse declaration order"
+        "`log open`, `db connect`, `session closed`, `log closed`, `caught`",
+        "`log open`, `db connect`, `db disconnect`, `log closed`, `caught`",
+        "`log open`, `db connect`, `log closed`, `caught`",
+        "`log open`, `db connect`, `caught`"
       ],
-      "answer": 0,
-      "explanation": "An object's lifetime begins only when its constructor completes. When b(arg) throws, b never began lifetime and Foo never finished construction, so ~Foo() and ~B() are skipped—only already-constructed subobjects (a) are destroyed in reverse order.",
-      "refs": ["[except.ctor]", "[basic.life]"]
+      "answer": 2,
+      "explanation": "When a constructor exits by an exception, only the subobjects whose initialization completed are destroyed, in reverse order. `log_` finished, so `~AuditLog` runs; `db_` never finished, so `~DbConnection` does not, and `SessionManager` itself never finished construction, so its destructor body is skipped. Nothing leaks, which is exactly why resources belong in members rather than in the outer destructor.",
+      "refs": [
+        "[except.ctor]",
+        "[class.base.init]"
+      ]
     },
     {
       "id": "exception-safety-guarantees-q4",
       "kind": "tricky",
-      "prompt": "Why did C++17 introduce int std::uncaught_exceptions() to replace bool std::uncaught_exception()?",
+      "prompt": "Bug report: when a report job is torn down by a network exception, its \"aborted\" mark is written and then immediately undone, although writing the mark succeeded. The output is `mark 42 aborted` then `undo mark 42`. What is the bug?",
+      "code": "#include <cstdio>\n#include <exception>\n#include <functional>\n#include <stdexcept>\n#include <utility>\n\nclass TxGuard {\npublic:\n    explicit TxGuard(std::function<void()> rollback) : rollback_(std::move(rollback)) {}\n    TxGuard(const TxGuard&) = delete;\n    TxGuard& operator=(const TxGuard&) = delete;\n    ~TxGuard() {\n        if (std::uncaught_exceptions() > 0)  // \"are we failing?\"\n            rollback_();\n    }\n\nprivate:\n    std::function<void()> rollback_;\n};\n\nclass ReportJob {\npublic:\n    explicit ReportJob(int id) : id_(id) {}\n    ~ReportJob() {\n        TxGuard tx([this] { std::printf(\"undo mark %d\\n\", id_); });\n        std::printf(\"mark %d aborted\\n\", id_);  // succeeds\n    }\n\nprivate:\n    int id_;\n};\n\nint main() {\n    try {\n        ReportJob job{42};\n        throw std::runtime_error(\"network down\");\n    } catch (const std::exception&) {\n    }\n}",
       "options": [
-        "uncaught_exception() returned false inside noexcept functions",
-        "uncaught_exception() had a data race across threads",
-        "uncaught_exceptions() automatically suppresses secondary exceptions thrown in destructors",
-        "A boolean cannot distinguish a new inner exception from an outer unwind already active when a scope guard was constructed"
+        "`std::uncaught_exceptions()` returns 0 inside any destructor, so the guard should use the C++98 `std::uncaught_exception()` instead",
+        "`~ReportJob` runs during unwinding, so the count is already 1 for the guard's whole life; it must snapshot the count at construction and roll back only if the count has grown",
+        "Running a lambda from a destructor during unwinding is undefined behavior, so the output is meaningless",
+        "The guard's destructor is called twice during unwinding, once for `tx` and once for `job`"
       ],
-      "answer": 3,
-      "explanation": "If a RAII transaction guard is constructed inside a catch block or destructor during an outer unwind, uncaught_exception() is already true throughout its scope. Comparing exit count against entry count via std::uncaught_exceptions() accurately detects new unwinding.",
-      "refs": ["[uncaught.exceptions]"]
+      "answer": 1,
+      "explanation": "`std::uncaught_exceptions()` counts every exception in flight on the thread, including the outer `network down` that is unwinding `job`. Testing `> 0` asks \"is anything failing anywhere?\", not \"did my scope fail?\", so the guard rolls back a successful step. Capturing the count in the constructor and comparing at destruction detects only new exceptions. The singular `std::uncaught_exception()` had the same blind spot and was removed in C++20.",
+      "refs": [
+        "[uncaught.exceptions]",
+        "[except.ctor]"
+      ]
+    },
+    {
+      "id": "exception-safety-guarantees-dtor-terminate",
+      "kind": "tricky",
+      "prompt": "GCC warns `'throw' will always call 'terminate'` on this CSV writer's destructor. The author replies that `export_report` catches `std::runtime_error`, so a full disk is handled. No other exception is in flight. What happens when the flush fails?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n#include <string>\n\nclass CsvWriter {\npublic:\n    explicit CsvWriter(std::FILE* f) : file_(f) {}\n    void row(const std::string& line) { buffer_ += line + '\\n'; }\n    ~CsvWriter() {\n        if (std::fputs(buffer_.c_str(), file_) == EOF)\n            throw std::runtime_error(\"disk full\");\n    }\n\nprivate:\n    std::FILE* file_;\n    std::string buffer_;\n};\n\nvoid export_report(std::FILE* out) {\n    try {\n        CsvWriter writer(out);\n        writer.row(\"symbol,qty\");\n    } catch (const std::runtime_error& e) {\n        std::fprintf(stderr, \"export failed: %s\\n\", e.what());\n    }\n}",
+      "options": [
+        "`std::terminate` is called; the `catch` in `export_report` never runs",
+        "The `catch` in `export_report` prints `export failed: disk full`",
+        "The exception is silently discarded, because destructors cannot propagate exceptions",
+        "Undefined behavior, because the exception escapes during scope exit"
+      ],
+      "answer": 0,
+      "explanation": "A destructor with no exception specification is implicitly `noexcept(true)` unless a member or base has a potentially-throwing destructor, and `std::string` and `std::FILE*` do not. An exception leaving a `noexcept` function calls `std::terminate`, so the handler is never reached, even though no other exception is active. The behavior is well defined, not swallowed and not undefined; the fix is to report the failure some other way or offer an explicit `flush()` that can throw.",
+      "refs": [
+        "[class.dtor]",
+        "[except.spec]",
+        "[except.terminate]"
+      ]
     },
     {
       "id": "exception-safety-guarantees-q5",
       "kind": "standardese",
-      "prompt": "In modern C++ (C++11 and later), what is the implicit exception specification of TrackedHolder::~TrackedHolder() below?",
-      "code": "struct Tracked {\n    ~Tracked() noexcept(false) {}\n};\nstruct TrackedHolder {\n    Tracked t;\n    ~TrackedHolder() = default;\n};",
+      "prompt": "A test asserts that `TradeSession` is nothrow-destructible, and the build fails on it. A colleague says \"destructors are always `noexcept` since C++11, so the trait must be wrong.\" Which statement is right?",
+      "code": "#include <type_traits>\n\nstruct LegacyFileLock {\n    ~LegacyFileLock() noexcept(false) { /* may throw on unlock failure */ }\n};\n\nstruct TradeSession {\n    LegacyFileLock lock;\n    ~TradeSession() = default;\n};\n\nstatic_assert(std::is_nothrow_destructible_v<TradeSession>);  // fails",
       "options": [
-        "noexcept(true), because all destructors are unconditionally noexcept",
-        "Potentially throwing (noexcept(false)), inherited from member subobject Tracked::~Tracked()",
-        "Ill-formed because a defaulted destructor cannot contain a throwing member",
-        "noexcept(true) unless TrackedHolder also holds a virtual base"
+        "The colleague is right; the failure is a library bug, since every destructor is implicitly `noexcept(true)`",
+        "The program is ill-formed, because a defaulted destructor cannot destroy a member whose destructor may throw",
+        "The destructor is `noexcept` only if `TradeSession` has no virtual bases; otherwise it inherits the member's specification",
+        "A destructor without its own exception specification gets the implicit one, which is potentially throwing because `LegacyFileLock`'s destructor is"
       ],
-      "answer": 1,
-      "explanation": "Per [class.dtor] and [except.spec], a destructor with no explicit noexcept specifier has the same exception specification as an implicitly declared one—which is noexcept(true) ONLY if all direct base and non-static member destructors are non-throwing. Tracked::~Tracked() is noexcept(false), making ~TrackedHolder() potentially throwing too.",
-      "refs": ["[class.dtor]", "[except.spec]"]
+      "answer": 3,
+      "explanation": "A destructor declared without a *noexcept-specifier* has the exception specification an implicitly declared destructor would have, and that is potentially throwing exactly when some subobject's destructor is. `LegacyFileLock::~LegacyFileLock()` is `noexcept(false)`, so `~TradeSession()` is too, and the trait correctly reports false. \"Destructors are noexcept by default\" is only the common case where every member and base has a non-throwing destructor.",
+      "refs": [
+        "[class.dtor]",
+        "[except.spec]"
+      ]
     },
     {
       "id": "exception-safety-guarantees-q6",
       "kind": "standardese",
-      "prompt": "What happens when execution reaches the closing brace of the catch block in Wrapper's constructor function-try-block?",
-      "code": "struct Wrapper {\n    Widget w;\n    Wrapper(int x) try : w(x) {\n    } catch (...) {\n        log_error();\n    }\n};",
+      "prompt": "A colleague wraps `PluginHost`'s constructor in a function-try-block so a broken codec plugin is logged and startup continues without it. What does `main` print?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n#include <string>\n\nstruct Plugin {\n    explicit Plugin(const std::string& path) {\n        throw std::runtime_error(\"cannot load \" + path);\n    }\n};\n\nstruct PluginHost {\n    Plugin plugin_;\n    explicit PluginHost(const std::string& path) try : plugin_(path) {\n    } catch (const std::exception& e) {\n        std::printf(\"plugin failed: %s; continuing without it\\n\", e.what());\n    }\n};\n\nint main() {\n    try {\n        PluginHost host{\"libcodec.so\"};\n        std::puts(\"host running\");\n    } catch (const std::exception&) {\n        std::puts(\"startup aborted\");\n    }\n}",
       "options": [
-        "Wrapper finishes constructing with w left uninitialized",
-        "The caught exception is swallowed and Wrapper throws std::bad_exception",
-        "The currently handled exception is implicitly rethrown",
-        "std::terminate() is called unconditionally"
+        "`plugin failed: ...` then `host running`, with `plugin_` left unconstructed",
+        "`plugin failed: ...` then the program calls `std::terminate`",
+        "`plugin failed: ...` then `startup aborted`",
+        "Nothing: the program is ill-formed, because the handler neither throws nor returns"
       ],
       "answer": 2,
-      "explanation": "Under [except.handle], if control reaches the end of a handler of a function-try-block on a constructor or destructor without exiting via throw, the current exception is automatically rethrown—a constructor cannot recover and produce a half-constructed object.",
-      "refs": ["[except.handle]"]
+      "explanation": "When control flows off the end of a handler in a constructor's function-try-block, the exception being handled is rethrown. The object cannot be \"constructed without\" a member that failed, so a constructor can translate or log the exception but never swallow it, and writing `return;` in that handler is ill-formed. The rethrown exception reaches `main`'s `catch`, which prints `startup aborted`.",
+      "refs": [
+        "[except.handle]"
+      ]
     }
   ]
 }

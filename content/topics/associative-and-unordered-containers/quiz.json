@@ -3,16 +3,16 @@
     {
       "id": "aou-subscript-inserts",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <map>\n\nint main() {\n  std::map<int, int> m;\n  int a = m[5];\n  std::cout << m.size() << ' ' << a << '\\n';\n}",
+      "prompt": "Bug report: after the service asks for an optional setting that is not in the config file, the startup log's \"N settings loaded\" count is one higher than the file has. Given this helper, what does the program print?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint retry_limit(std::map<std::string, int>& settings) {\n  return settings[\"retry_limit\"];  // \"0 if the key is not set\"\n}\n\nint main() {\n  std::map<std::string, int> settings{{\"port\", 8080}, {\"timeout_ms\", 500}};\n  int limit = retry_limit(settings);\n  std::cout << settings.size() << ' ' << limit << '\\n';\n}",
       "options": [
-        "0 0",
-        "1 0",
-        "Throws `std::out_of_range`",
-        "Undefined behavior: there is no key 5"
+        "2 0",
+        "Throws `std::out_of_range` from `retry_limit`",
+        "3 0",
+        "Undefined behavior: it reads a value that was never set"
       ],
-      "answer": 1,
-      "explanation": "`operator[]` on a map inserts a value-initialized element when the key is missing, then returns a reference to it. So the size becomes 1 and `a` is 0. Reading with `[]` is therefore never a pure lookup; `at` is the lookup that throws `std::out_of_range`, and `find` or `contains` do not modify anything.",
+      "answer": 2,
+      "explanation": "`operator[]` is not a lookup: when the key is missing it inserts a value-initialized element (here `int{}`, which is 0) and returns a reference to it. So the call returns 0 but leaves a third entry behind, which is the extra setting in the log. `at` is the lookup that throws `std::out_of_range`, and `find` or `contains` let the helper fall back to a default without modifying the map (and let it take the map by const reference).",
       "refs": [
         "[map.access]",
         "[associative.reqmts]"
@@ -21,51 +21,53 @@
     {
       "id": "aou-insert-no-overwrite",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <map>\n\nint main() {\n  std::map<int, int> m;\n  m.insert({1, 10});\n  auto [it, inserted] = m.insert({1, 20});\n  std::cout << it->second << ' ' << inserted << '\\n';\n}",
+      "prompt": "Bug report: the quote cache in a market-data handler keeps showing the first price of the day. The handler stores each tick with `insert`. What does this reduced version print?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<std::string, long> last_price_cents;\n  last_price_cents.insert({\"AAPL\", 18950});\n  // next tick arrives\n  auto [it, inserted] = last_price_cents.insert({\"AAPL\", 19010});\n  std::cout << it->second << ' ' << inserted << '\\n';\n}",
       "options": [
-        "20 1",
-        "20 0",
-        "10 1",
-        "10 0"
+        "18950 0",
+        "19010 1",
+        "19010 0",
+        "18950 1"
       ],
-      "answer": 3,
-      "explanation": "`insert` never overwrites. When an equivalent key is present it does nothing and returns an iterator to the existing element together with `false`, so the mapped value is still 10 and `inserted` prints as 0. To replace a value use `insert_or_assign` or assign through `operator[]`.",
+      "answer": 0,
+      "explanation": "`insert` never overwrites. When an equivalent key is already present it leaves the element alone and returns an iterator to it together with `false`, so the cache still holds 18950 and `inserted` prints as 0. The handler wants `insert_or_assign`, or assignment through `operator[]`, both of which replace the mapped value.",
       "refs": [
-        "[associative.reqmts]"
+        "[associative.reqmts]",
+        "[map.modifiers]"
       ]
     },
     {
       "id": "aou-const-key",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <map>\n#include <string>\n\nint main() {\n  std::map<std::string, int> m{{\"a\", 1}};\n  auto it = m.begin();\n  it->first = \"b\";\n}",
+      "prompt": "A new rename feature for a user directory fails to compile at the marked line. Which change correctly renames the account? (C++17 or later.)",
+      "code": "#include <map>\n#include <string>\n\nstruct Account {\n  long balance_cents = 0;\n};\n\nvoid rename_user(std::map<std::string, Account>& accounts,\n                 const std::string& from, const std::string& to) {\n  auto it = accounts.find(from);\n  if (it == accounts.end()) return;\n  it->first = to;  // does not compile\n}",
       "options": [
-        "Yes; the node is re-keyed and the map stays ordered",
-        "Yes, but the behavior is undefined because the order may break",
-        "No: the key member of the element is `const`",
-        "Yes; the map re-sorts itself on the next lookup"
+        "Write `const_cast<std::string&>(it->first) = to;`; the node is already in the right place once the map re-sorts",
+        "Spell the iterator type out as `std::map<std::string, Account>::iterator`; `auto` deduced a `const_iterator`",
+        "Nothing short of copying the account under the new key and erasing the old entry can do it",
+        "Move the node out and re-key it: `auto node = accounts.extract(it); node.key() = to; accounts.insert(std::move(node));`"
       ],
-      "answer": 2,
-      "explanation": "The element type of `map<K, V>` is `pair<const K, V>`, so assigning to `it->first` is rejected at compile time. The constness is what protects the container's ordering invariant. To change a key you must erase the element and insert a new one, or move the node out with `extract` and change `key()` on the node handle.",
+      "answer": 3,
+      "explanation": "The element type of `map<K, V>` is `pair<const K, V>`, so the key is const even through a non-const iterator; spelling out `iterator` changes nothing. Casting the const away and writing to the key is undefined behavior, and the map never re-sorts on its own, so lookups would break anyway. `extract` (C++17) unlinks the node without copying the `Account`, the node handle gives non-const access to the key, and `insert` links it back at the right position. If `to` might already exist, check the `inserted` flag of the result, since a failed insert hands the node back rather than replacing the existing account.",
       "refs": [
         "[map.overview]",
-        "[associative.reqmts]"
+        "[associative.reqmts]",
+        "[container.node]"
       ]
     },
     {
       "id": "aou-try-emplace-no-move",
       "kind": "tricky",
-      "prompt": "What is guaranteed to be printed?",
-      "code": "#include <iostream>\n#include <map>\n#include <string>\n#include <utility>\n\nint main() {\n  std::map<int, std::string> m;\n  m.emplace(1, \"old\");\n  std::string s(30, 'x');\n  m.try_emplace(1, std::move(s));\n  std::cout << s.size() << ' ' << m[1] << '\\n';\n}",
+      "prompt": "A network server keeps unsent bytes per connection. A reviewer asks for `emplace` to be replaced by `try_emplace` \"so `frame` can still be retried when the connection already has a pending entry\". With `try_emplace`, what is guaranteed to be printed?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n#include <utility>\n\nint main() {\n  std::map<int, std::string> pending;  // connection id -> unsent bytes\n  pending.emplace(7, \"HELLO\");\n  std::string frame(30, 'x');\n  pending.try_emplace(7, std::move(frame));\n  std::cout << frame.size() << ' ' << pending[7] << '\\n';\n}",
       "options": [
-        "0 old",
-        "Unspecified: `s` may or may not have been moved from",
-        "30 old",
+        "0 HELLO",
+        "30 HELLO",
+        "Unspecified: `frame` may or may not have been moved from",
         "0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       ],
-      "answer": 2,
-      "explanation": "`try_emplace` looks the key up first and, if it exists, does nothing: the arguments are not moved from. So `s` still holds its 30 characters and the old value stays. With `emplace`, the standard allows the node to be built before the key check, so the same call would leave `s` unspecified, which is why the second option is tempting.",
+      "answer": 1,
+      "explanation": "`try_emplace` looks the key up first, and if the key exists it does nothing: its arguments are not moved from. So `frame` still holds its 30 bytes and the existing entry is unchanged. The unspecified option describes `emplace`, which may construct the node, moving from `frame`, before it discovers the key is present. That is exactly why the reviewer's change is right.",
       "refs": [
         "[map.modifiers]"
       ]
@@ -73,16 +75,16 @@
     {
       "id": "aou-multiset-erase-key",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <set>\n\nint main() {\n  std::multiset<int> s{1, 1, 1, 2};\n  auto n = s.erase(1);\n  std::cout << n << ' ' << s.size() << '\\n';\n}",
+      "prompt": "Bug report from the matching engine: cancelling a single order at price 100 also cancelled every other order resting at that price. What does this reduced version print?",
+      "code": "#include <iostream>\n#include <map>\n\nint main() {\n  // price in ticks -> order id\n  std::multimap<long, int> bids{{100, 1}, {100, 2}, {100, 3}, {99, 4}};\n  auto cancelled = bids.erase(100);  // meant to cancel order 2 at price 100\n  std::cout << cancelled << ' ' << bids.size() << '\\n';\n}",
       "options": [
-        "3 1",
         "1 3",
         "1 1",
-        "Ill-formed: `erase(key)` is not available on a multiset"
+        "Ill-formed: `erase(key)` is not available on a multimap",
+        "3 1"
       ],
-      "answer": 0,
-      "explanation": "`erase(const key_type&)` removes every element whose key is equivalent and returns how many it removed, three here, leaving only the 2. To erase a single one of several equivalent elements you must erase by iterator, for example `s.erase(s.find(1))`.",
+      "answer": 3,
+      "explanation": "On a multi container, `erase(const key_type&)` removes every element whose key is equivalent and returns how many it removed: three orders here, leaving only order 4. To cancel one order, find it inside `bids.equal_range(100)` by its id and erase that iterator. Erasing a single element always goes through an iterator; `erase(key)` means \"all of them\".",
       "refs": [
         "[associative.reqmts]"
       ]
@@ -90,16 +92,16 @@
     {
       "id": "aou-multimap-order",
       "kind": "tricky",
-      "prompt": "In what order are the mapped values printed?",
-      "code": "#include <iostream>\n#include <map>\n\nint main() {\n  std::multimap<int, char> m;\n  m.insert({1, 'a'});\n  m.insert({1, 'b'});\n  m.insert({0, 'z'});\n  m.insert({1, 'c'});\n  for (auto [k, v] : m) std::cout << v;\n  std::cout << '\\n';\n}",
+      "prompt": "An order book keeps resting asks in a `std::multimap` keyed by price. A colleague says multimap does not preserve arrival order within a price level, so the book needs a sequence number in the key to get time priority. What does the standard guarantee this prints?",
+      "code": "#include <iostream>\n#include <map>\n\nint main() {\n  std::multimap<int, char> asks;  // price -> order tag, arrival order a, b, z, c\n  asks.insert({101, 'a'});\n  asks.insert({101, 'b'});\n  asks.insert({100, 'z'});\n  asks.emplace(101, 'c');\n  for (auto [price, tag] : asks) std::cout << tag;\n  std::cout << '\\n';\n}",
       "options": [
-        "zcba",
         "zabc",
-        "Unspecified: equivalent keys may appear in any order",
+        "zcba",
+        "Unspecified among a, b and c: the colleague is right",
         "abzc"
       ],
-      "answer": 1,
-      "explanation": "Elements are ordered by key, and `insert` on a multimap places a new element at the upper end of its equivalent range, so equivalent elements keep insertion order. The 0 comes first, then a, b, c. The fourth option is plain insertion order, which ignores the key ordering; the third is wrong because this guarantee exists for `insert` and `emplace`.",
+      "answer": 0,
+      "explanation": "Elements are ordered by key, so the 100 ask comes first. For equivalent keys, `insert` and `emplace` without a hint place the new element at the upper end of its equivalent range, so a, b and c stay in arrival order. The colleague is wrong for these calls; only the hinted overloads behave differently, placing the element as close as possible to the hint. The last option is plain arrival order, which ignores the key ordering.",
       "refs": [
         "[associative.reqmts]"
       ]
@@ -107,33 +109,34 @@
     {
       "id": "aou-hash-eq-mismatch",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <cstddef>\n#include <unordered_set>\n\nstruct Hash {\n  std::size_t operator()(int x) const { return static_cast<std::size_t>(x); }\n};\nstruct Eq {\n  bool operator()(int a, int b) const { return a % 10 == b % 10; }\n};\n\nint main() {\n  std::unordered_set<int, Hash, Eq> s;\n  s.insert(1);\n  s.insert(11);\n}",
+      "prompt": "To make ticker symbols case-insensitive, a pull request changes only the key-equality type of the price cache and keeps `std::hash<std::string>`. What does the standard say about this program?",
+      "code": "#include <algorithm>\n#include <cctype>\n#include <functional>\n#include <string>\n#include <unordered_map>\n\nstruct SymbolEq {  // ticker symbols match case-insensitively\n  bool operator()(const std::string& a, const std::string& b) const {\n    return std::equal(a.begin(), a.end(), b.begin(), b.end(),\n                      [](unsigned char x, unsigned char y) {\n                        return std::tolower(x) == std::tolower(y);\n                      });\n  }\n};\n\nint main() {\n  std::unordered_map<std::string, long, std::hash<std::string>, SymbolEq>\n      last_price_cents;\n  last_price_cents[\"AAPL\"] = 18950;\n  last_price_cents[\"aapl\"] = 19010;\n}",
       "options": [
-        "Ill-formed: the hash and equality types must agree",
-        "The set ends with one element",
-        "The set ends with two elements",
-        "Undefined behavior: keys that compare equal must hash equally"
+        "Ill-formed: the `KeyEqual` type must match the equality that `std::hash<std::string>` assumes",
+        "Well-defined: the map ends with two entries, because the keys hash to different buckets",
+        "Undefined behavior: keys that compare equal must have equal hashes",
+        "Well-defined: the map ends with one entry, holding 19010"
       ],
-      "answer": 3,
-      "explanation": "The requirements on an unordered container say that if `Pred(a, b)` is true, then `Hash(a) == Hash(b)` must hold. Here 1 and 11 compare equal but hash to different values, which violates a library requirement and makes the behavior undefined. Observing one or two elements on a given implementation proves nothing; the compiler cannot diagnose the mismatch.",
+      "answer": 2,
+      "explanation": "[unord.req] requires that if the equality predicate says two keys are equivalent, the hash function returns the same value for both. \"AAPL\" and \"aapl\" are equivalent under `SymbolEq` but `std::hash<std::string>` hashes the bytes, so the requirement is violated and the behavior is undefined. Reasoning about buckets, which gives \"two entries\", is what one implementation may happen to do, not a guarantee. The compiler cannot detect the mismatch; the fix is a hash that lowercases too.",
       "refs": [
-        "[unord.req]"
+        "[unord.req]",
+        "[unord.hash]"
       ]
     },
     {
       "id": "aou-bad-comparator",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <functional>\n#include <set>\n\nint main() {\n  std::set<int, std::less_equal<int>> s;\n  s.insert(1);\n  s.insert(1);\n}",
+      "prompt": "A job scheduler uses `<=` in its comparator, with a comment saying this keeps two jobs of the same priority instead of dropping one. What does the standard say about this program?",
+      "code": "#include <set>\n#include <string>\n\nstruct Job {\n  int priority;\n  std::string name;\n};\n\nstruct ByPriority {\n  bool operator()(const Job& a, const Job& b) const {\n    return a.priority <= b.priority;  // \"<=\" so jobs with equal priority are both kept\n  }\n};\n\nint main() {\n  std::set<Job, ByPriority> run_queue;\n  run_queue.insert({1, \"backup\"});\n  run_queue.insert({1, \"rotate-logs\"});\n}",
       "options": [
-        "Undefined behavior: `Compare` must be a strict weak ordering",
-        "Ill-formed: `std::less_equal` is not a valid `Compare`",
-        "The set holds one element",
-        "The set holds two elements"
+        "Well-defined: the set holds both jobs, as the comment intends",
+        "Undefined behavior: the comparator is not a strict weak ordering",
+        "Well-defined: the set holds only \"backup\"",
+        "Ill-formed: `Compare` must be callable as a strict ordering, and `<=` is rejected"
       ],
-      "answer": 0,
-      "explanation": "`Compare` for an ordered container must induce a strict weak ordering, which requires `comp(x, x)` to be false. `less_equal` returns true for equal arguments, so the requirement is violated and the behavior is undefined. It compiles, and many implementations will store two elements, but that is an accident of the tree code rather than a guarantee.",
+      "answer": 1,
+      "explanation": "`Compare` for an ordered container must induce a strict weak ordering, which requires `comp(x, x)` to be false; `<=` returns true for equal priorities. Violating that precondition is undefined behavior, even if a given tree implementation ends up storing both jobs. The compiler cannot check the requirement. The fix is `std::multiset` with `<`, or `<` on a (priority, name or sequence number) pair so equal priorities are distinct keys.",
       "refs": [
         "[associative.reqmts]",
         "[alg.sorting]"

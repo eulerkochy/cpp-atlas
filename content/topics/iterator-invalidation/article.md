@@ -68,6 +68,10 @@ void demo() {
 
 Erasure and the saved `end()` cause the most bugs. `end()` is the one iterator that every erase and every insertion invalidates, so a loop that caches it is wrong the moment the loop body changes the vector.
 
+::quiz ii-reserve-then-push
+
+::quiz ii-range-for-push-back
+
 ## `deque`: the asymmetric one
 
 A `deque` stores elements in fixed-size blocks and finds them through an index of blocks. Adding an element at either end may allocate a new block and grow that index, and iterators are tied to the index, so all iterators die. Elements themselves are never moved by an end insertion, so pointers and references survive.
@@ -93,11 +97,15 @@ void demo() {
 
 The erase-at-front rule surprises people who know that `vector` and `deque` look alike. Nothing shifts, because the front is simply abandoned.
 
+::quiz ii-deque-erase-front
+
 ## Node containers: `list`, `forward_list`, `map`, `set` and friends
 
 Every element has its own node, and nodes never move. So insertion invalidates nothing, and erasure invalidates only iterators and references to the erased elements. This is the whole rule for `list`, `forward_list`, `set`, `map` and their multi versions.
 
 Two details are worth knowing. The `end()` iterator of these containers stays valid under erase, since it does not name an element. And `list::splice` keeps iterators valid, with the caveat that they now belong to the destination list.
+
+::quiz ii-list-erase
 
 ## Unordered containers
 
@@ -122,6 +130,8 @@ void demo() {
 ```
 
 > **Pitfall.** Inserting into an unordered container while iterating over it is only safe if you know no rehash can occur. With `m.reserve` large enough up front it cannot, but without it, an insertion in a loop body can invalidate the loop's own iterator.
+
+::quiz ii-rehash-ref
 
 ## `string`, swap, move and `end()`
 

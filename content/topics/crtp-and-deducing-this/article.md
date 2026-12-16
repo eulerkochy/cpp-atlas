@@ -57,6 +57,8 @@ struct Metric : CounterMixin<Metric> {
 
 Because `CounterMixin<Metric>` knows the exact type `Metric` at compile time, `static_cast<Derived&>(*this)` resolves to `Metric::on_bump()` statically—with zero `vptr` storage overhead, zero vtable lookup, and full inlining. Standard and production libraries rely on CRTP extensively for mixins (like `std::ranges::view_interface` or `std::enable_shared_from_this`), static interfaces, and empty base optimization (`[class.mem]`).
 
+::quiz crtp-and-deducing-this-q1
+
 ## Classic CRTP pitfalls: lookup, timing, and friends
 
 Three recurring traps catch authors writing classic CRTP bases:
@@ -66,6 +68,8 @@ Three recurring traps catch authors writing classic CRTP bases:
 3. **Dependent base name lookup (`[temp.dep]`):** When a class template `Child<T>` inherits from a dependent base `Base<T>`, two-phase lookup does **not** examine `Base<T>` during unqualified lookup. Access base members via `this->member` or `Base<T>::member`.
 
 > **Pitfall.** Never call `static_cast<Derived&>(*this)` inside `Base<Derived>`'s constructor or destructor. When `Base`'s constructor executes, `Derived`'s subobject has not begun its lifetime yet; when `Base`'s destructor runs, `Derived` has already been destroyed. Either access invokes undefined behavior (`[class.cdtor]`).
+
+::quiz crtp-and-deducing-this-wrong-base
 
 ## C++23 explicit object parameters (Deducing This)
 
@@ -94,6 +98,10 @@ struct Cell {
 Wait—why use `std::forward_like<Self>(self.data)` instead of `std::forward<Self>(self).data`? If `data` were a reference member (`std::string& data;`), `[expr.ref]` dictates that `std::forward<Cell>(self).data` evaluates to an **lvalue** `std::string&` even on an rvalue `Cell&&`, silently blocking moves! `std::forward_like<Self>(self.data)` merges `Self`'s constness and value category directly onto `self.data`, returning `std::string&&` when `self` is a non-const rvalue.
 
 > **Standardese.** Under `[dcl.fct]` and `[class.mfct]`, a member function with an explicit object parameter has **no implicit `this` pointer** inside its body, cannot be `static`, `virtual`, `const`, `volatile`, or ref-qualified (`&`/`&&`), and taking its address yields a **plain function pointer** (`auto fn = &Cell::value<Cell&>;` has type `std::string& (*)(Cell&)`), not a pointer-to-member-function.
+
+::quiz crtp-and-deducing-this-q3
+
+::quiz crtp-and-deducing-this-q5
 
 ## CRTP without templates, recursive lambdas, and pass-by-value this
 
@@ -133,8 +141,10 @@ Compare the three dispatch mechanisms side by side to choose the right tool:
 
 Note two remaining boundaries when adopting deducing `this`:
 
-- Inside `Printable::print_twice(this auto&& self)`, calling `self.emit()` respects normal member access rules—so `Badge::emit()` must be `public` (or `Printable` declared a `friend`), whereas private helpers on `Printable` itself require care because `self` carries static type `Badge`, not `Printable`.
+- Inside `Printable::print_twice(this auto&& self)`, calling `self.emit()` respects normal member access rules—so `Badge::emit()` must be `public` (or `Printable` declared a `friend`), whereas `Printable`'s own private helpers stay reachable through `self` as long as `Badge` inherits `Printable` publicly, because access is checked through the accessible base class (`[class.access.base]`); with private inheritance, `self.helper()` no longer compiles.
 - Because overload resolution treats an explicit object parameter like a normal first parameter (`[over.match.funcs]`), a derived class can cleanly shadow or customize behavior without template specialization, while pass-by-value `this` removes aliasing concerns on immutable small handles.
+
+::quiz crtp-and-deducing-this-q2
 
 ## What to remember
 

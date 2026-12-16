@@ -76,6 +76,8 @@ bool add_overflows(int a, int b) {
 
 For unsigned values the after-the-fact test is fine, because wrapping is defined: `a + b < a` is true exactly when the unsigned sum wrapped. That asymmetry is another reason to keep sizes and bit patterns unsigned and to keep quantities that can go negative signed.
 
+::quiz ovf-size-t-underflow
+
 ## Promotion turns unsigned into signed
 
 Operands narrower than `int` are promoted before arithmetic. On a platform with 32-bit `int`, an `unsigned short` becomes an `int`, so multiplying two of them is a signed multiplication that can overflow. The rules for promotion and the usual arithmetic conversions are in `fundamental-types-and-arithmetic-conversions`. Here the consequence matters.
@@ -88,6 +90,8 @@ constexpr auto ok = static_cast<unsigned>(a) * a;  // OK: 4294836225u, unsigned 
 ```
 
 The type of `r` would be `int`, not `unsigned short` or `unsigned`. The same trap catches `uint8_t` and `uint16_t` arithmetic in hash functions and checksums. The fix is to convert one operand to `unsigned` before the operation. Writing `1u * a * b` does the same.
+
+::quiz ovf-promoted-product
 
 ## Division and remainder
 
@@ -107,6 +111,8 @@ Dividing by zero is undefined for both `/` and `%`. The other case is `INT_MIN /
 > **Standardese.** [expr.mul] states that for integral operands, if the quotient `a / b` is representable in the type of the result, then `(a / b) * b + a % b` equals `a`; otherwise the behaviour of both `a / b` and `a % b` is undefined. This is why the remainder operator shares the hazard of the division.
 
 `std::abs(INT_MIN)` fails the same way: the absolute value is not representable, and [c.math.abs] leaves it undefined. If you need the absolute value of an arbitrary `int`, compute in a wider type or convert to `unsigned` first.
+
+::quiz ovf-division-signs
 
 ## Comparing mixed signs safely
 
@@ -145,6 +151,8 @@ void good(const std::vector<int>& v) {
 
 > **Pitfall.** An empty vector has `size()` equal to zero, and `size() - 1` is `SIZE_MAX`, a well-defined wrap that is almost never what you meant. The condition `i >= 0` on an unsigned `i` is always true, so the first loop above never ends on its own.
 
+::quiz ovf-mixed-sign-compare
+
 ## Narrowing and conversion
 
 Converting any integer to an unsigned type is always modular. Converting to a signed type, when the value does not fit, was implementation-defined until C++20, and since C++20 it is modular too: the result is the unique value congruent to the source modulo 2 to the width. So an `int` holding 200 converts to `std::int8_t` as -56 in every C++20 program.
@@ -162,6 +170,8 @@ void narrow(int big) {
 ```
 
 List-initialization is stricter. A conversion that may change the value is ill-formed unless the source is a constant expression whose value fits. Defined does not mean harmless: a modular conversion still silently changes the number.
+
+::quiz ovf-narrowing-modular
 
 ## Saturating and checked arithmetic
 

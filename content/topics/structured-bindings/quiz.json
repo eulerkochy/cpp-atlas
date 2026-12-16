@@ -3,16 +3,16 @@
     {
       "id": "structured-bindings-copy-not-alias",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <utility>\n\nstruct S { int v = 1; };\n\nint main() {\n  std::pair<S, int> p;\n  auto [a, b] = p;\n  a.v = 5;\n  std::printf(\"%d\\n\", p.first.v);\n  auto& [c, d] = p;\n  c.v = 7;\n  std::printf(\"%d\\n\", p.first.v);\n}",
+      "prompt": "A bug report on a game loop says firing never uses up ammo, although throwing grenades works. What does this reduced program print?",
+      "code": "#include <cstdio>\n#include <utility>\n\nstruct Weapon { int ammo = 30; };\n\nstruct Player {\n  std::pair<Weapon, int> loadout;  // weapon, grenades\n};\n\nvoid fire(Player& player) {\n  auto [weapon, grenades] = player.loadout;\n  weapon.ammo -= 1;\n  (void)grenades;\n}\n\nvoid throw_grenade(Player& player) {\n  auto& [weapon, grenades] = player.loadout;\n  grenades -= 1;\n  (void)weapon;\n}\n\nint main() {\n  Player player{{Weapon{}, 3}};\n  fire(player);\n  throw_grenade(player);\n  std::printf(\"%d %d\\n\", player.loadout.first.ammo, player.loadout.second);\n}",
       "options": [
-        "`5`, then `7`",
-        "`1`, then `7`",
-        "`1`, then `1`",
-        "`5`, then `5`"
+        "`29 2`",
+        "`29 3`",
+        "`30 2`",
+        "`30 3`"
       ],
-      "answer": 1,
-      "explanation": "`auto [a, b] = p;` declares a hidden variable `auto e = p;`, which is a copy, and `a` names `e.first`, so the write does not reach `p`. With `auto&`, the hidden variable is a reference to `p`, so `c` names `p.first` and the second write is visible. The first option assumes bindings always alias the initializer, which is only true when the hidden variable is a reference.",
+      "answer": 2,
+      "explanation": "In `fire`, `auto [weapon, grenades] = player.loadout;` declares a hidden variable as if by `auto e = player.loadout;`, which is a copy, so `weapon` names the copy's `first` and the decrement is lost. In `throw_grenade` the hidden variable is `auto& e = player.loadout;`, so `grenades` names the player's own `second`. `29 2` assumes structured bindings always alias their initializer; they do only when the specifiers make the hidden variable a reference.",
       "refs": [
         "[dcl.struct.bind]"
       ]
@@ -20,34 +20,35 @@
     {
       "id": "structured-bindings-lvalue-ref-prvalue",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <utility>\n\nstd::pair<int, int> make() { return {1, 2}; }\n\nint main() {\n  auto& [a, b] = make();\n  return a + b;\n}",
+      "prompt": "A config parser fails to compile at the marked line. Which proposed fix is correct and leaves no dangling names?",
+      "code": "#include <string>\n#include <utility>\n\nstd::pair<std::string, int> parse_endpoint(const std::string& line) {\n  auto colon = line.find(':');\n  return {line.substr(0, colon), std::stoi(line.substr(colon + 1))};\n}\n\nint port_of(const std::string& line) {\n  auto& [host, port] = parse_endpoint(line);  // error\n  return port;\n}",
       "options": [
-        "Well-formed: structured bindings always extend the lifetime of the initializer",
-        "Well-formed, but `a` and `b` dangle after the declaration",
-        "Ill-formed: the hidden variable is a non-const lvalue reference initialized from a prvalue",
-        "Ill-formed: structured bindings cannot have a reference qualifier"
+        "Make `parse_endpoint` return `std::pair<std::string, int>&` so `auto&` has an lvalue to bind to",
+        "Wrap the call as `std::move(parse_endpoint(line))` so the reference has an rvalue to bind to",
+        "Replace the binding with `auto p = parse_endpoint(line);`, because structured bindings cannot use `&`",
+        "Write `auto&&` (or `const auto&`): the hidden reference then binds to the temporary pair and extends its lifetime to the end of the function"
       ],
-      "answer": 2,
-      "explanation": "The declaration introduces `auto& e = make();`, and a non-const lvalue reference cannot bind to a prvalue, so the program is ill-formed. Lifetime extension would apply if the binding were allowed, which is why `const auto&` and `auto&&` work. Reference qualifiers on structured bindings are perfectly legal.",
+      "answer": 3,
+      "explanation": "The declaration introduces `auto& e = parse_endpoint(line);`, and a non-const lvalue reference cannot bind to a prvalue. With `auto&&` or `const auto&`, `e` binds directly to the temporary and its lifetime is extended to that of `e`, so `host` and `port` stay valid. Returning a reference from `parse_endpoint` would hand back a reference to a local that dies on return, and `std::move` yields an xvalue, which a non-const lvalue reference cannot bind to either. Reference qualifiers on structured bindings are perfectly legal.",
       "refs": [
         "[dcl.struct.bind]",
-        "[dcl.init.ref]"
+        "[dcl.init.ref]",
+        "[class.temporary]"
       ]
     },
     {
       "id": "structured-bindings-private-member",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "class P {\n  int x = 1;\npublic:\n  int y = 2;\n};\n\nint main() {\n  auto [a, b] = P{};\n  return a + b;\n}",
+      "prompt": "A refactor turns `Trade` from a struct into a class with a private `id_`, leaving price and quantity public. What happens to this reporting function, which nobody touched?",
+      "code": "class Trade {\n  long id_ = 0;\npublic:\n  double price = 0;\n  int quantity = 0;\n};\n\ndouble notional(const Trade& trade) {\n  auto [price, quantity] = trade;\n  return price * quantity;\n}",
       "options": [
-        "Ill-formed: `x` is not accessible in `main`",
-        "Well-formed: only public members are bound, so `a` is `y`",
-        "Ill-formed, but only because `P` is not an aggregate",
-        "Well-formed: structured bindings ignore access control"
+        "It still compiles: private members are skipped, so `price` and `quantity` bind to the public members",
+        "Ill-formed: the names must cover every non-static data member in order, including `id_`, which is not accessible in `notional`",
+        "Ill-formed, but only because `Trade` is no longer an aggregate",
+        "It still compiles: structured bindings ignore access control"
       ],
-      "answer": 0,
-      "explanation": "With no `std::tuple_size` specialization, the names bind to all non-static data members of `P` in declaration order, and every one of them must be accessible at the point of the declaration. `x` is private and `main` is not a friend, so the program is ill-formed. Private members are not skipped, and aggregate status is irrelevant: binding to members does not use aggregate initialization.",
+      "answer": 1,
+      "explanation": "With no `std::tuple_size` specialization, the names bind to all non-static data members of `Trade` in declaration order, and since C++20 each must be accessible where the declaration appears. `id_` is private and `notional` is not a friend, and two names for three members is also an error, so adding a third name would not help. Private members are never skipped, and aggregate status is irrelevant: binding to members does not use aggregate initialization. Making `notional` a friend, or reading the members directly, fixes it.",
       "refs": [
         "[dcl.struct.bind]",
         "[class.access]"
@@ -56,16 +57,16 @@
     {
       "id": "structured-bindings-decltype-tuple",
       "kind": "tricky",
-      "prompt": "What is `decltype(a)` after this declaration?",
-      "code": "#include <utility>\n\nstd::pair<int, int> p{1, 2};\nauto& [a, b] = p;",
+      "prompt": "In a request-metrics logger, the `static_assert` below fails, and the author concludes that `auto&` must be giving them copies, so the hit counts never change. Which statement is right?",
+      "code": "#include <map>\n#include <string>\n#include <type_traits>\n\nvoid record_hit(std::map<std::string, int>& hits, const std::string& route) {\n  for (auto& [name, count] : hits) {\n    static_assert(std::is_reference_v<decltype(count)>);  // fails\n    if (name == route) ++count;\n  }\n}",
       "options": [
-        "`int&`",
-        "`const int&`",
-        "`int&&`",
-        "`int`"
+        "`count` names the map's own value, but `decltype(count)` is the referenced type `int`; `decltype((count))` would be `int&`",
+        "The author is right: the assertion proves each element is copied, so `++count` is lost",
+        "`decltype(count)` is `const int`, because the elements of a `std::map` are const",
+        "`decltype(count)` is `int&&`, because a range-based `for` binds its elements with `auto&&`"
       ],
-      "answer": 3,
-      "explanation": "`std::pair` uses the tuple protocol, and `decltype` of an unparenthesized structured binding is its referenced type, `std::tuple_element<0, std::pair<int, int>>::type`, which is `int`. The `&` makes the hidden variable a reference, but it does not change the referenced type. `int&` is what `decltype((a))` gives, because the parenthesized form uses the rule for lvalue expressions.",
+      "answer": 0,
+      "explanation": "The hidden variable is `auto& e = *it;`, a reference to the map's `std::pair<const std::string, int>`, so `count` refers to the stored value and `++count` updates the map. `decltype` of an unparenthesized structured binding gives its referenced type, here `std::tuple_element<1, std::pair<const std::string, int>>::type`, which is `int`, whatever the `&` on the declaration. The parenthesized `decltype((count))` uses the rule for lvalue expressions and gives `int&`. Only the key is const, which is why `decltype(name)` would be `const std::string`.",
       "refs": [
         "[dcl.type.decltype]",
         "[dcl.struct.bind]"
@@ -74,16 +75,16 @@
     {
       "id": "structured-bindings-tie-alias",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <tuple>\n\nint main() {\n  int x = 1, y = 2;\n  auto [a, b] = std::tie(x, y);\n  a = 10;\n  std::printf(\"%d %d\\n\", x, y);\n}",
+      "prompt": "A reviewer flags this statistics helper: \"plain `auto` copies, so the writes to `lo` and `hi` are lost\". What does it print?",
+      "code": "#include <cstdio>\n#include <initializer_list>\n#include <tuple>\n\nint main() {\n  int min_seen = 100, max_seen = 0;\n  auto [lo, hi] = std::tie(min_seen, max_seen);\n  for (int sample : {42, 7, 93}) {\n    if (sample < lo) lo = sample;\n    if (sample > hi) hi = sample;\n  }\n  std::printf(\"%d %d\\n\", min_seen, max_seen);\n}",
       "options": [
-        "`1 2`: plain `auto` copies, so `a` is independent",
-        "`10 2`",
-        "Nothing: ill-formed, because `std::tie` returns a prvalue",
-        "Nothing: undefined behavior, because the tuple is a destroyed temporary"
+        "`100 0`: the reviewer is right",
+        "Undefined behavior: the tuple returned by `std::tie` is destroyed at the end of the declaration",
+        "`7 93`",
+        "Nothing: ill-formed, because `std::tie` returns a prvalue"
       ],
-      "answer": 1,
-      "explanation": "`std::tie(x, y)` returns `std::tuple<int&, int&>`, and `auto` makes the hidden variable a tuple of that type. It holds references to `x` and `y`, so `std::tuple_element<0, E>::type` is `int&` and `a` refers to `x` itself. `auto` produces a new tuple, not new ints, and since the hidden variable is an object rather than a reference to the temporary, nothing dangles.",
+      "answer": 2,
+      "explanation": "`std::tie` returns `std::tuple<int&, int&>`, and `auto` makes the hidden variable a copy of that tuple, which still holds references to `min_seen` and `max_seen`. The element types are `int&`, so `lo` and `hi` refer to the two locals themselves. `auto` copies the tuple, not the ints, which is where the reviewer goes wrong. Since the hidden variable is an object rather than a reference to the temporary, nothing dangles, and `auto` binds to prvalues without trouble.",
       "refs": [
         "[dcl.struct.bind]",
         "[tuple.creation]"
@@ -92,16 +93,16 @@
     {
       "id": "structured-bindings-lifetime",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <utility>\n\nstruct Noisy { ~Noisy() { std::puts(\"~Noisy\"); } };\nstd::pair<Noisy, int> make() { return {}; }\n\nint main() {\n  {\n    const auto& [n, i] = make();\n    std::puts(\"body\");\n    (void)n; (void)i;\n  }\n  std::puts(\"after\");\n}",
+      "prompt": "A colleague reviewing an order-matching loop says `fill` dangles because \"a temporary dies at the semicolon\". What does this reduced program print?",
+      "code": "#include <cstdio>\n#include <utility>\n\nstruct Fill { ~Fill() { std::puts(\"~Fill\"); } };\nstd::pair<Fill, int> match_order() { return {}; }\n\nint main() {\n  {\n    const auto& [fill, qty] = match_order();\n    std::puts(\"publish\");\n    (void)fill; (void)qty;\n  }\n  std::puts(\"next order\");\n}",
       "options": [
-        "`~Noisy`, `body`, `after`: the temporary dies at the end of the declaration",
-        "`body`, `after`, `~Noisy`",
-        "`body`, `~Noisy`, `after`",
-        "Undefined behavior: `n` and `i` refer into a destroyed temporary"
+        "Undefined behavior: `fill` refers into a pair destroyed at the end of the declaration",
+        "`publish`, `~Fill`, `next order`",
+        "`~Fill`, `publish`, `next order`",
+        "`publish`, `next order`, `~Fill`"
       ],
-      "answer": 2,
-      "explanation": "The hidden variable is `const auto& e = make();`, a reference bound directly to the prvalue, so the temporary pair has its lifetime extended to that of `e`, the end of the inner block. `body` is printed while the pair is alive, then `~Noisy` at the closing brace, then `after`. The first and last options assume the bindings themselves would need to extend the lifetime; they do not, because `e` already does.",
+      "answer": 1,
+      "explanation": "The hidden variable is `const auto& e = match_order();`, a reference bound directly to the prvalue, so the temporary pair lives as long as `e`, which is until the closing brace of the inner block. `publish` is printed while the pair is alive, `~Fill` at the brace, and `next order` after. The colleague's rule holds for a temporary bound to nothing, or reached through a reference returned by a function; here `e` itself extends the lifetime.",
       "refs": [
         "[class.temporary]",
         "[dcl.struct.bind]"
@@ -110,16 +111,16 @@
     {
       "id": "structured-bindings-get-lookup",
       "kind": "standardese",
-      "prompt": "Both a member `get` and a free `get` exist. What does this program print?",
-      "code": "#include <cstddef>\n#include <cstdio>\n#include <utility>\n\nnamespace geo {\nstruct Pt {\n  int x, y;\n  template <std::size_t I> int get() const { std::puts(\"member\"); return I == 0 ? x : y; }\n};\ntemplate <std::size_t I> int get(const Pt& p) { std::puts(\"free\"); return I == 0 ? p.x : p.y; }\n}\n\ntemplate <> struct std::tuple_size<geo::Pt> : std::integral_constant<std::size_t, 2> {};\ntemplate <std::size_t I> struct std::tuple_element<I, geo::Pt> { using type = int; };\n\nint main() {\n  auto [a, b] = geo::Pt{3, 4};\n  std::printf(\"%d %d\\n\", a, b);\n}",
+      "prompt": "A graphics library's `Vec2` already has a member `get`. Another team adds a free `get` in the same namespace \"for consistency with `std::get`\". What does this program print?",
+      "code": "#include <cstddef>\n#include <cstdio>\n#include <utility>\n\nnamespace gfx {\nstruct Vec2 {\n  int x, y;\n  template <std::size_t I> int get() const { std::puts(\"member\"); return I == 0 ? x : y; }\n};\ntemplate <std::size_t I> int get(const Vec2& v) { std::puts(\"free\"); return I == 0 ? v.x : v.y; }\n}\n\ntemplate <> struct std::tuple_size<gfx::Vec2> : std::integral_constant<std::size_t, 2> {};\ntemplate <std::size_t I> struct std::tuple_element<I, gfx::Vec2> { using type = int; };\n\nint main() {\n  auto [x, y] = gfx::Vec2{3, 4};\n  std::printf(\"%d %d\\n\", x, y);\n}",
       "options": [
-        "`free`, `free`, `3 4`",
-        "Ill-formed: the call to `get` is ambiguous",
-        "`3 4` only: `Pt` is an aggregate, so its data members are bound directly",
-        "`member`, `member`, `3 4`"
+        "`member`, `member`, `3 4`",
+        "`free`, `free`, `3 4`: argument-dependent lookup finds the free function",
+        "Ill-formed: the member and free `get` are ambiguous",
+        "`3 4` only: `Vec2` is an aggregate, so its data members are bound directly"
       ],
-      "answer": 3,
-      "explanation": "Because `std::tuple_size<geo::Pt>` is complete, the tuple protocol is used, not direct member binding. [dcl.struct.bind] then uses `e.get<i>()` whenever member lookup for `get` finds a function template whose first template parameter is a non-type parameter, and only otherwise falls back to `get<i>(e)` found by argument-dependent lookup. The two are never put into one overload set, so there is no ambiguity, and the member is called once per binding.",
+      "answer": 0,
+      "explanation": "Because `std::tuple_size<gfx::Vec2>` is complete, the tuple protocol is used, not direct member binding. [dcl.struct.bind] uses `e.get<i>()` whenever class member lookup for `get` finds a function template whose first template parameter is a non-type parameter, and only otherwise falls back to `get<i>(e)` with argument-dependent lookup. The two are never put into one overload set, so there is no ambiguity, and the member is called once per binding; the new free `get` is dead code.",
       "refs": [
         "[dcl.struct.bind]",
         "[tuple.helper]"
@@ -128,15 +129,15 @@
     {
       "id": "structured-bindings-specifiers-cpp23",
       "kind": "standardese",
-      "prompt": "In C++23, which of these structured binding declarations at block scope is well-formed?",
+      "prompt": "A CSV importer decomposes its default delimiter pair on every call. A colleague wants the block-scope declaration initialized only once and proposes four versions. The project builds as C++23. Which one is well-formed?",
       "options": [
-        "`constexpr auto [a, b] = std::pair{1, 2};`",
-        "`static auto [a, b] = std::pair{1, 2};`",
-        "`inline auto [a, b] = std::pair{1, 2};`",
-        "`extern auto [a, b] = std::pair{1, 2};`"
+        "`constexpr auto [sep, quote] = std::pair{',', '\"'};`",
+        "`inline auto [sep, quote] = std::pair{',', '\"'};`",
+        "`static auto [sep, quote] = std::pair{',', '\"'};`",
+        "`extern auto [sep, quote] = std::pair{',', '\"'};`"
       ],
-      "answer": 1,
-      "explanation": "C++20 allowed the storage class specifiers `static` and `thread_local` on structured binding declarations, alongside `auto` and cv-qualifiers. `constexpr` was not permitted until C++26 (P2686); GCC accepts it in C++23 mode only as an extension with a warning, and Clang rejects it. `inline` and `extern` are not allowed in any version.",
+      "answer": 2,
+      "explanation": "C++20 allowed the storage class specifiers `static` and `thread_local` on a structured binding declaration, alongside `auto` and cv-qualifiers, so the `static` version initializes its hidden variable once. `constexpr` is the tempting one, but it was not permitted until C++26 (P2686); GCC 16 diagnoses it as a C++26 feature in C++23 mode, and Clang rejects it outright. `inline` and `extern` are not allowed on structured bindings in any version.",
       "refs": [
         "[dcl.struct.bind]"
       ]

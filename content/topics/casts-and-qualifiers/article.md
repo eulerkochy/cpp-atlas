@@ -50,6 +50,10 @@ Two keywords frequently misunderstood alongside `const` serve narrow, distinct r
 - **`mutable`**: Applies to non-static, non-reference, non-const class data members. It permits modifying logical state—such as a memoized cache or an internal `std::mutex`—inside a `const`-qualified member function, even when the enclosing object is genuinely `const`.
 - **`volatile`**: Instructs the compiler that reads and writes through this glvalue are observable side effects that must not be cached in registers, reordered across other volatile accesses, or optimized away. It exists for memory-mapped hardware registers, `std::sig_atomic_t` signal handlers, and `setjmp`/`longjmp` locals. It provides **no atomicity**, **no memory fences**, and **no thread-safety guarantees**.
 
+::quiz casts-and-qualifiers-mutable-cache
+
+::quiz casts-and-qualifiers-q2
+
 ## Qualification conversions and the const T** trap
 
 Adding `const` at the top level of a pointer (`int*` to `const int*`) is always safe because it only removes write permission through the new pointer. Multi-level pointers obey a stricter rule under `[conv.qual]`: an implicit conversion from `int**` to `const int**` is **ill-formed**, whereas `int**` to `const int* const*` succeeds.
@@ -74,6 +78,8 @@ If `sneaky(&p, &immutable)` compiled, `p` (whose type is `int*`) would end up po
 
 When you want to add `const` to an lvalue expression explicitly—for instance, to force a `const` overload or prevent a range-for loop from detaching a copy-on-write container—prefer `std::as_const(obj)` from `<utility>` over `const_cast`. `std::as_const` returns `const T&` and explicitly deletes its rvalue overload (`const T&& = delete`) so you never bind a temporary accidentally.
 
+::quiz casts-and-qualifiers-q3
+
 ## Named C++ casts: choosing the narrowest tool
 
 C++ splits explicit conversions into four specialized operators plus `std::bit_cast` so readers and compilers can verify intent at the call site.
@@ -94,6 +100,10 @@ Use **`const_cast`** solely to interface with legacy non-const-correct APIs when
 > **Pitfall.** Using `const_cast` to strip `const` and write to an object that was defined `const` (such as `const int x = 1;`) is immediate undefined behavior under `[dcl.type.cv]`, even if the write executes on mutable stack memory.
 
 Use **`dynamic_cast`** when traversing a polymorphic hierarchy (a class with at least one virtual function) and the dynamic type is unknown until runtime—including **cross-casts** between sibling bases in multiple inheritance. Downcasting a pointer yields `nullptr` on mismatch; downcasting a reference throws `std::bad_cast`.
+
+::quiz casts-and-qualifiers-q1
+
+::quiz casts-and-qualifiers-dynamic-cast-ref
 
 ## Why C-style casts and reinterpret_cast hide bugs
 

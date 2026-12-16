@@ -3,89 +3,122 @@
     {
       "id": "initialization-forms-q1",
       "kind": "warmup",
-      "prompt": "Why does `Widget w();` inside a function fail when you subsequently call `w.run()`?",
+      "prompt": "A game-loop change fails to build with `error: request for member 'start' in 'timer', which is of non-class type 'FrameTimer()'`. The author insists `FrameTimer timer();` \"just default-constructs the timer\". What is going on?",
+      "code": "#include <chrono>\n\nclass FrameTimer {\npublic:\n    void start() { begin_ = std::chrono::steady_clock::now(); }\n    double elapsed_ms() const {\n        return std::chrono::duration<double, std::milli>(\n            std::chrono::steady_clock::now() - begin_).count();\n    }\nprivate:\n    std::chrono::steady_clock::time_point begin_{};\n};\n\nvoid run_frame() {\n    FrameTimer timer();\n    timer.start();  // error here\n    // ... update and render ...\n}",
       "options": [
-        "`Widget w();` declares a function named `w` taking no arguments and returning `Widget`, not a variable.",
-        "`Widget` has no copy constructor.",
-        "Parentheses can only initialize fundamental types, not classes.",
-        "`Widget w();` value-initializes `w` as `const`."
+        "`FrameTimer` needs a user-written default constructor before `()` can be used to create it",
+        "`FrameTimer timer();` declares a function named `timer` that returns a `FrameTimer`; write `FrameTimer timer;` or `FrameTimer timer{};` instead",
+        "Empty parentheses value-initialize `timer` as a `const` object, so the non-const `start()` cannot be called",
+        "The timer is created, but `time_point` members cannot be assigned inside a member function called on a temporary"
       ],
-      "answer": 0,
-      "explanation": "Under C++'s ambiguity resolution (the most vexing parse, [stmt.ambig]), any statement that can be parsed as a declaration is parsed as a declaration—so `Widget w();` declares a function `w()`. Using `Widget w{};` or `Widget w;` constructs an object.",
-      "refs": ["[stmt.ambig]", "[dcl.init.general]"]
+      "answer": 1,
+      "explanation": "A statement that can be read as a declaration is read as one, so `FrameTimer timer();` declares a function taking no arguments and returning `FrameTimer` (the most vexing parse). That is why the error calls `timer` a non-class type `FrameTimer()`. Adding a constructor changes nothing about the parse; dropping the parentheses or using braces creates the object. GCC and Clang both flag the line with `-Wvexing-parse`.",
+      "refs": ["[stmt.ambig]", "[dcl.ambig.res]", "[dcl.init.general]"]
     },
     {
       "id": "initialization-forms-q2",
       "kind": "warmup",
-      "prompt": "Given `std::vector<int> a(4, 9);` and `std::vector<int> b{4, 9};`, what are the sizes of `a` and `b`?",
+      "prompt": "Bug report from the HTTP client: the retry loop was meant to wait 100 ms three times, but the log shows two waits of 3 ms and 100 ms. What does `retry_delays_ms` actually hold?",
+      "code": "#include <cstdio>\n#include <vector>\n\nvoid retry_request() {\n    // Intended: 3 retries, each waiting 100 ms\n    std::vector<int> retry_delays_ms{3, 100};\n    for (int delay : retry_delays_ms)\n        std::printf(\"waiting %d ms\\n\", delay);\n}",
       "options": [
-        "`a` has size 2; `b` has size 4.",
-        "Both `a` and `b` have size 2.",
-        "`a` has size 4 (four 9s); `b` has size 2 (elements 4 and 9).",
-        "Both `a` and `b` have size 4."
+        "Three elements, each 100: braces call the same `(count, value)` constructor that parentheses do",
+        "Three elements, each 100, but only because both values are constant expressions",
+        "Nothing: two `int`s in braces are ambiguous between the two constructors, so the code is ill-formed",
+        "Two elements, 3 and 100: a non-empty braced list prefers the `std::initializer_list<int>` constructor"
       ],
-      "answer": 2,
-      "explanation": "Parentheses `a(4, 9)` invoke `std::vector(size_type count, const int& value)`, creating 4 copies of 9. Braces `b{4, 9}` trigger `[over.match.list]`, strongly preferring `std::vector(std::initializer_list<int>)` and creating 2 elements.",
+      "answer": 3,
+      "explanation": "List-initialization of a class first tries only its `std::initializer_list` constructors, and `std::vector<int>(std::initializer_list<int>)` is viable for `{3, 100}`, so it wins and the vector holds exactly the two listed values. The count-and-value constructor would only be considered if no initializer-list constructor were viable. The fix is `std::vector<int> retry_delays_ms(3, 100);`.",
       "refs": ["[over.match.list]", "[dcl.init.list]"]
     },
     {
       "id": "initialization-forms-q3",
       "kind": "tricky",
-      "prompt": "Which initialization is well-formed in C++20/23 given `struct Box { explicit Box(int) {} };`?",
-      "code": "struct Box {\n    explicit Box(int) {}\n};",
+      "prompt": "A reviewer made the `Timeout` constructor `explicit` so that a bare duration can no longer turn into a `Timeout` by accident. Which of these call sites in `open_db()` still compiles?",
+      "code": "#include <chrono>\n#include <string>\nusing namespace std::chrono_literals;\n\nclass Timeout {\npublic:\n    explicit Timeout(std::chrono::milliseconds ms) : ms_(ms) {}\n    std::chrono::milliseconds value() const { return ms_; }\nprivate:\n    std::chrono::milliseconds ms_;\n};\n\nvoid connect(const std::string& host, Timeout limit);",
       "options": [
-        "`Box b = 5;`",
-        "`Box b = {5};`",
-        "`void f(Box); f({5});`",
-        "`Box b{5};`"
+        "`connect(\"db.internal\", 500ms);`",
+        "`connect(\"db.internal\", {500ms});`",
+        "`connect(\"db.internal\", Timeout{500ms});`",
+        "`Timeout limit = 500ms; connect(\"db.internal\", limit);`"
       ],
-      "answer": 3,
-      "explanation": "`Box b{5};` is direct-list-initialization, which allows `explicit` constructors. All three other forms (`= 5`, `= {5}`, and passing `{5}` to a parameter) are copy-initialization or copy-list-initialization, which reject `explicit` constructors under [over.match.list].",
-      "refs": ["[dcl.init.general]", "[over.match.list]"]
+      "answer": 2,
+      "explanation": "`Timeout{500ms}` is direct-list-initialization, which may use an `explicit` constructor, and the resulting prvalue then initializes the parameter directly. Passing an argument is copy-initialization of the parameter, so `500ms` cannot convert implicitly, and `{500ms}` is copy-list-initialization, which is ill-formed when it selects an `explicit` constructor. Braces do not bypass `explicit`; only the direct forms do. `Timeout limit = 500ms;` is copy-initialization too.",
+      "refs": ["[dcl.init.general]", "[over.match.list]", "[class.conv.ctor]"]
     },
     {
       "id": "initialization-forms-q4",
       "kind": "tricky",
-      "prompt": "What is the value of `a.x` and `b.x` after running this C++23 function?",
-      "code": "struct A { int x; };\nstruct B { int x; B() {} };\nvoid f() {\n    A a{};\n    B b{};\n}",
+      "prompt": "Before a refactor, `PacketStats` had no constructor and `PacketStats stats{};` started every counter at 0. The refactor added a constructor that registers the object with the metrics system. What is `stats.dropped` before the increment now, and what is the cleanest fix?",
+      "code": "void register_with_metrics(const void* obj);\n\nstruct PacketStats {\n    int received;\n    int dropped;\n    PacketStats() { register_with_metrics(this); }  // added in the refactor\n};\n\nvoid on_packet_lost() {\n    PacketStats stats{};\n    ++stats.dropped;\n    // ...\n}",
       "options": [
-        "`a.x` is 0; `b.x` is indeterminate.",
-        "Both `a.x` and `b.x` are guaranteed to be 0.",
-        "Both `a.x` and `b.x` are indeterminate.",
-        "`a.x` is indeterminate; `b.x` is 0."
+        "Indeterminate: with a user-provided default constructor, `{}` just calls it and skips zero-initialization; give the members default member initializers (`int dropped = 0;`)",
+        "Still 0: `{}` always zero-initializes the object before any constructor runs",
+        "Still 0, because `stats{}` is aggregate initialization and the missing members are initialized from `{}`",
+        "The declaration no longer compiles, because braces require an aggregate or an `initializer_list` constructor"
       ],
       "answer": 0,
-      "explanation": "Value-initialization (`{}`) zero-initializes `A` first because `A` has no user-provided or deleted default constructor, setting `a.x` to 0. Because `B` has a user-provided default constructor `B() {}`, value-initialization skips zero-initialization and directly runs `B()`, leaving `b.x` indeterminate.",
-      "refs": ["[dcl.init.general]"]
+      "explanation": "Empty braces on a class with a default constructor mean value-initialization. The zeroing step only happens when the default constructor is not user-provided; `PacketStats() { ... }` is user-provided, so value-initialization simply calls it and the `int` members are left indeterminate, and reading them before C++26 is undefined behavior. The class also stopped being an aggregate, so the aggregate rule does not apply. Default member initializers make the counters 0 whatever the constructor does.",
+      "refs": ["[dcl.init.general]", "[class.base.init]"]
     },
     {
       "id": "initialization-forms-q5",
       "kind": "standardese",
-      "prompt": "Why does `struct S { S() = default; int x; };` fail `S s{42};` starting in C++20 even though it compiled in C++17?",
+      "prompt": "Moving the service from `-std=c++17` to `-std=c++20` breaks this factory with `no matching constructor for initialization of 'Endpoint'`. Which rule change explains it?",
+      "code": "#include <string>\n\nstruct Endpoint {\n    Endpoint() = default;\n    std::string host;\n    int port;\n};\n\nEndpoint local_api() {\n    return Endpoint{\"localhost\", 8080};\n}",
       "options": [
-        "C++20 banned `= default` on constructors inside structs.",
-        "C++20 changed aggregate rules from 'no user-provided constructors' to 'no user-declared constructors', disqualifying S.",
-        "C++20 treats `42` as narrowing when initializing `int` in an aggregate.",
-        "`S{42}` now calls `std::initializer_list<int>` automatically."
+        "C++20 forbids `= default` on a constructor declared inside the class body",
+        "C++20 treats a string literal initializing a `std::string` member as a narrowing conversion",
+        "An aggregate may no longer have any user-declared constructor, so `Endpoint` stops being an aggregate and has no constructor taking two arguments",
+        "C++20 requires designated initializers (`.host = ..., .port = ...`) when an aggregate has a class-type member"
       ],
-      "answer": 1,
-      "explanation": "In C++17, `S() = default;` inside the class body was user-declared but not user-provided, so `S` remained an aggregate. C++20 ([dcl.init.aggr]) changed the requirement to 'no user-declared or inherited constructors', so `S` is no longer an aggregate and has no constructor taking `int`.",
+      "answer": 2,
+      "explanation": "In C++17 an aggregate could not have user-provided constructors, and `Endpoint() = default;` on its first declaration is user-declared but not user-provided, so the braces did aggregate initialization. C++20 changed the rule to \"no user-declared or inherited constructors\", so `Endpoint` is now an ordinary class whose only constructors are the defaulted default, copy and move constructors. Removing the `= default` line restores the aggregate; designated initializers are optional, not required.",
       "refs": ["[dcl.init.aggr]"]
     },
     {
       "id": "initialization-forms-q6",
       "kind": "standardese",
-      "prompt": "Which braced conversion is NOT considered a narrowing conversion under [dcl.init.list]?",
-      "code": "constexpr int ok = 100;\nint runtime_val = 100;\ndouble d = 2.0;",
+      "prompt": "A config loader stores limits in `std::uint8_t` and uses braces \"for safety\". Which of the three marked initializations are ill-formed narrowing conversions?",
+      "code": "#include <cstdint>\n\nint parse_int(const char* text);\n\nvoid load_limits(const char* retries_text) {\n    constexpr int kDefaultRetries = 5;\n    constexpr int kMaxBurst = 300;\n    int user_retries = parse_int(retries_text);\n\n    std::uint8_t default_retries{kDefaultRetries};  // (1)\n    std::uint8_t retries{user_retries};             // (2)\n    std::uint8_t burst{kMaxBurst};                  // (3)\n}",
       "options": [
-        "`char c{runtime_val};`",
-        "`int n{d};`",
-        "`char c{ok};`",
-        "`float f{1e300};`"
+        "Only (2), because it is the only initializer that is not a constant expression",
+        "(2) and (3); only (1) is allowed",
+        "All three, because `int` to `std::uint8_t` is always narrowing in braces",
+        "None; integer-to-integer conversions are never narrowing"
       ],
-      "answer": 2,
-      "explanation": "Under [dcl.init.list], converting an integer type to another integer type is NOT narrowing if the source is a constant expression whose value can be represented exactly in the target type (`constexpr int ok = 100` fits in `char`). Non-constant `runtime_val`, floating-to-integer `int{d}`, and out-of-range `float{1e300}` are all ill-formed narrowing conversions.",
+      "answer": 1,
+      "explanation": "Converting `int` to a narrower integer type is narrowing unless the source is a constant expression whose value fits in the target type. (1) is a constant 5 and fits, so it is allowed. (2) is not a constant expression, and (3) is a constant but 300 does not fit in `std::uint8_t`, so both are ill-formed. Clang rejects (2) with an error; GCC only warns with `-Wnarrowing`, which still counts as the diagnostic the standard requires.",
       "refs": ["[dcl.init.list]"]
+    },
+    {
+      "id": "initialization-forms-designated-order",
+      "kind": "warmup",
+      "prompt": "A colleague's change builds with a warning on Clang but GCC rejects it with `designator order for field 'HttpOptions::port' does not match declaration order`. What does standard C++ say about this line, and what should it be?",
+      "code": "struct HttpOptions {\n    int port = 80;\n    bool tls = false;\n    int timeout_ms = 1000;\n};\n\nHttpOptions make_options() {\n    return HttpOptions{.timeout_ms = 2000, .port = 8443};\n}",
+      "options": [
+        "It is well-formed, as in C, and GCC is being stricter than the standard",
+        "It is ill-formed because `tls` is skipped; every member must be designated",
+        "It is well-formed, but `tls` is left indeterminate because it is not mentioned",
+        "It is ill-formed: designators must follow declaration order; write `{.port = 8443, .timeout_ms = 2000}`, and `tls` takes its default `false`"
+      ],
+      "answer": 3,
+      "explanation": "C++20 designated initializers must name members in the order they are declared, so this line is ill-formed; Clang accepts it only as an extension with `-Wreorder-init-list`. Skipping members is allowed: an unmentioned member is initialized from its default member initializer, or from `{}` if it has none, so `tls` is `false`, never indeterminate. Reordering the designators is the whole fix.",
+      "refs": ["[dcl.init.aggr]", "[dcl.init.general]"]
+    },
+    {
+      "id": "initialization-forms-vector-narrowing",
+      "kind": "tricky",
+      "prompt": "This moving-average filter builds on GCC with only a `-Wnarrowing` warning, but the CI job using Clang fails with `non-constant-expression cannot be narrowed`. What is the correct diagnosis?",
+      "code": "#include <cstddef>\n#include <vector>\n\nclass MovingAverage {\npublic:\n    explicit MovingAverage(std::size_t window)\n        : samples_{window, 0.0} {}\nprivate:\n    std::vector<double> samples_;\n};",
+      "options": [
+        "The braces select `std::initializer_list<double>`, and converting the runtime `std::size_t` to `double` narrows, so the code is ill-formed; even where it builds, `samples_` would hold two elements, not `window` zeros. Use `samples_(window, 0.0)`.",
+        "Clang is wrong: because narrowing makes the `initializer_list` constructor non-viable, overload resolution falls back to `vector(size_type, const double&)`",
+        "The code is fine on both compilers once `window` is made `const`, because a `const` parameter counts as a constant expression",
+        "It is narrowing only on platforms where `std::size_t` is 64 bits; on 32-bit targets `double` holds every value and the vector gets `window` zeros"
+      ],
+      "answer": 0,
+      "explanation": "Narrowing does not make a candidate non-viable: overload resolution picks `vector(std::initializer_list<double>)` in the first phase, and only afterwards is the narrowing `std::size_t` to `double` conversion diagnosed as ill-formed. Integer-to-floating conversion from a non-constant source is always narrowing, whatever the platform, and a `const` parameter is not a constant expression. GCC's warning is a permitted diagnostic, and the program it then builds really creates a two-element vector `{window, 0.0}`. Parentheses call the count-and-value constructor the author meant.",
+      "refs": ["[over.match.list]", "[dcl.init.list]"]
     }
   ]
 }

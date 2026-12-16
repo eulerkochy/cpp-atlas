@@ -3,16 +3,16 @@
     {
       "id": "range-adaptors-and-pipelines-compose-closures",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint main() {\n  auto p = std::views::transform([](int x) { return x * 10; })\n         | std::views::filter([](int x) { return x > 15; });\n  std::vector<int> xs{1, 2, 3};\n  for (int x : xs | p) std::printf(\"%d \", x);\n}",
+      "prompt": "An order-book service stores a reusable pipeline that converts prices to cents and keeps the large ones. In review, a colleague worries that a stored pipeline applies its stages right to left, like nested calls. What does this test print?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint main() {\n  auto large_in_cents = std::views::transform([](int dollars) { return dollars * 100; })\n                      | std::views::filter([](int cents) { return cents > 150; });\n  std::vector<int> fills{1, 2, 3};\n  for (int c : fills | large_in_cents) std::printf(\"%d \", c);\n}",
       "options": [
-        "`10 20 30 `",
+        "`100 200 300 `",
         "`2 3 `",
-        "`20 30 `",
-        "Nothing: a closure cannot be composed before it is applied to a range"
+        "`200 300 `",
+        "Nothing: it does not compile, because two adaptors cannot be combined before a range is supplied"
       ],
       "answer": 2,
-      "explanation": "Piping two closures together yields a closure `p` such that `xs | p` is `xs | transform(...) | filter(...)`, so data flows left to right. The transform runs first, giving 10, 20 and 30, and the filter keeps the values above 15. The answer `2 3 ` would be right if the filter were applied before the transform, which is the order a reader of nested function calls might expect.",
+      "explanation": "Piping two closures together yields a closure such that `fills | large_in_cents` is `fills | transform(...) | filter(...)`, so data flows left to right as written. The transform turns 1, 2, 3 into 100, 200, 300 and the filter keeps the values above 150. `2 3 ` is what you would get if the filter ran first on the raw dollar values, which is the colleague's right-to-left fear; the standard rules it out.",
       "refs": [
         "[range.adaptor.object]"
       ]
@@ -20,16 +20,16 @@
     {
       "id": "range-adaptors-and-pipelines-zip-not-pipeable",
       "kind": "warmup",
-      "prompt": "In C++23, what happens with the marked line?",
-      "code": "#include <ranges>\n#include <vector>\n\nint main() {\n  std::vector<int> xs{1, 2, 3};\n  std::vector<int> ys{4, 5, 6};\n  auto z = xs | std::views::zip(ys);  // this line\n  (void)z;\n}",
+      "prompt": "A trader writes a loop that pairs each bid level with the ask level at the same depth, and the build fails on the marked line (C++23). Which diagnosis and fix is right?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint main() {\n  std::vector<int> bids{101, 100, 99};\n  std::vector<int> asks{102, 103, 104};\n  for (auto [bid, ask] : bids | std::views::zip(asks))  // error here\n    std::printf(\"%d/%d\\n\", bid, ask);\n}",
       "options": [
-        "It produces a view of the tuples (1, 4), (2, 5) and (3, 6)",
-        "It is ill-formed: `views::zip(ys)` is already a one-range zip view, and a range cannot be piped into a view",
-        "It produces a view of the tuples (4, 1), (5, 2) and (6, 3)",
-        "It compiles, but iterating it is undefined behavior"
+        "`views::zip(asks)` is already a complete one-range zip view, and a vector cannot be piped into a view; write `views::zip(bids, asks)`",
+        "Structured bindings cannot unpack the tuple of references that `zip` yields; index the tuple with `std::get` instead",
+        "`zip` requires both ranges to be views; write `views::all(bids) | views::zip(views::all(asks))`",
+        "`zip` needs `#include <tuple>`; nothing else is wrong"
       ],
-      "answer": 1,
-      "explanation": "`views::zip` is a customization point object that takes any number of ranges, not a range adaptor object with partial application. `views::zip(ys)` is a complete `zip_view` over one range, and there is no `operator|` taking a vector on the left and a view on the right, so the line does not compile. Write `views::zip(xs, ys)` instead.",
+      "answer": 0,
+      "explanation": "`views::zip` is a customization point object taking any number of ranges, not a range adaptor object with partial application, so `views::zip(asks)` is a finished `zip_view` over `asks` alone. There is no `operator|` with a vector on the left and a view on the right, so the expression is ill-formed. Structured bindings over a zip element work fine, and wrapping in `views::all` does not change the fact that zip is not pipeable; `views::zip(bids, asks)` is the fix.",
       "refs": [
         "[range.zip]",
         "[range.adaptor.object]"
@@ -38,8 +38,8 @@
     {
       "id": "range-adaptors-and-pipelines-transform-filter-calls",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nint main() {\n  int calls = 0;\n  std::vector<int> xs{1, 2, 3, 4};\n  auto r = xs | std::views::transform([&](int x) { ++calls; return x * x; })\n              | std::views::filter([](int x) { return x % 2 == 0; });\n  for (int x : r) (void)x;\n  std::printf(\"%d\\n\", calls);\n}",
+      "prompt": "A log ingester parses each line's severity with an expensive function, and the profiler says it runs more often than there are lines. Reduced to a counter, what does this print?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <string>\n#include <vector>\n\nint main() {\n  int parses = 0;\n  std::vector<std::string> lines{\"INFO a\", \"ERROR b\", \"INFO c\", \"ERROR d\"};\n  auto severity = [&](const std::string& line) { ++parses; return line.substr(0, line.find(' ')); };\n  auto errors = lines | std::views::transform(severity)\n                      | std::views::filter([](const std::string& s) { return s == \"ERROR\"; });\n  for (const std::string& s : errors) (void)s;\n  std::printf(\"%d\\n\", parses);\n}",
       "options": [
         "`4`",
         "`2`",
@@ -47,7 +47,7 @@
         "`6`"
       ],
       "answer": 3,
-      "explanation": "The filter dereferences each of the four transformed elements to test it, which calls the function four times. The range-based for then dereferences the filter iterator at the two elements that passed, 4 and 16, and a transform iterator recomputes its value on every dereference, adding two more calls. `4` is the tempting answer if you assume the transform caches its result; it does not.",
+      "explanation": "The filter dereferences each of the four transformed elements to test it, which parses every line once. The loop then dereferences the filter iterator at the two lines that passed, and a `transform_view` iterator calls the function again on every dereference because it stores nothing. `4` is the tempting answer if you assume the transform remembers its result; filtering on the raw lines first, or materializing with `ranges::to`, is the fix.",
       "refs": [
         "[range.transform]",
         "[range.filter.iterator]"
@@ -56,16 +56,16 @@
     {
       "id": "range-adaptors-and-pipelines-take-list-common",
       "kind": "tricky",
-      "prompt": "Which of these static assertions fails?",
-      "code": "#include <list>\n#include <ranges>\n\nstd::list<int> l{1, 2, 3};\nusing T = decltype(l | std::views::take(2));\n\nstatic_assert(std::ranges::bidirectional_range<T>);  // A\nstatic_assert(std::ranges::sized_range<T>);          // B\nstatic_assert(std::ranges::common_range<T>);         // C\nstatic_assert(std::ranges::view<T>);                 // D",
+      "prompt": "A trading dashboard keeps its recent fills in a `std::list` and copies the newest three into a vector with the iterator-pair constructor. The marked line does not compile. Why?",
+      "code": "#include <list>\n#include <ranges>\n#include <vector>\n\nstd::vector<int> newest_three(const std::list<int>& fills) {\n  auto head = fills | std::views::take(3);\n  return std::vector<int>(head.begin(), head.end());  // error here\n}",
       "options": [
-        "A: `take` on a list is only a forward range",
-        "B: `take` never knows its size",
-        "C: the iterator and sentinel types differ",
-        "None of them fails"
+        "`std::list` iterators are not random access, and the vector constructor needs to compute the distance up front",
+        "`take` over a list is sized but not common: `begin()` is a `counted_iterator` and `end()` is `default_sentinel`, so the two arguments have different types; use `| std::views::common` or `std::ranges::to<std::vector>()`",
+        "`take` over a list is not sized, so the view has no valid `end()`",
+        "`fills` is a const reference, and `views::take` needs a mutable range"
       ],
-      "answer": 2,
-      "explanation": "`take_view` is common only when its input is both sized and random access, because only then can it compute its end iterator as `begin() + n`. For a sized list it instead uses a `counted_iterator` as the iterator and `default_sentinel_t` as the sentinel, so the view is sized and bidirectional but not common. Assertion A holds because `take` preserves the input's category, and B holds because a list is sized. Assertion C therefore fails and the program does not compile.",
+      "answer": 1,
+      "explanation": "`take_view` can compute its end iterator as `begin() + n` only when the input is both sized and random access. For a list it instead returns a `counted_iterator` from `begin()` and `default_sentinel` from `end()`, so the view is sized and bidirectional but not common, and the classic `vector(It first, It last)` constructor cannot deduce a single `It`. The vector constructor works with bidirectional iterators, so the first option misreads the problem; `views::common` or `ranges::to` accepts the iterator and sentinel pair.",
       "refs": [
         "[range.take.view]",
         "[iterators.counted]"
@@ -74,16 +74,16 @@
     {
       "id": "range-adaptors-and-pipelines-const-filter",
       "kind": "tricky",
-      "prompt": "Which call to `print` is ill-formed?",
-      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nvoid print(const auto& r) { for (int x : r) std::printf(\"%d \", x); }\n\nint main() {\n  std::vector<int> xs{1, 2, 3};\n  print(xs | std::views::transform([](int x) { return x + 1; }));  // 1\n  print(xs | std::views::filter([](int x) { return x > 1; }));     // 2\n  print(xs | std::views::take(2));                                 // 3\n}",
+      "prompt": "A metrics dashboard has a generic `render` helper that takes its rows by `const auto&`. Three call sites pass views of the same vector. Which one fails to compile?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nvoid render(const auto& rows) { for (int ms : rows) std::printf(\"%d \", ms); }\n\nint main() {\n  std::vector<int> latencies{12, 250, 31};\n  render(latencies | std::views::transform([](int ms) { return ms / 10; }));  // 1\n  render(latencies | std::views::take(2));                                    // 2\n  render(latencies | std::views::filter([](int ms) { return ms > 100; }));    // 3\n}",
       "options": [
-        "Only call 2",
-        "Calls 1 and 2, because both store a lambda",
-        "None of them; all three views are const-iterable",
-        "All three, because a view must not be passed by const reference"
+        "Calls 1 and 3, because a const view cannot call the lambda it stores",
+        "None of them; every view of a vector is const-iterable",
+        "Only call 3",
+        "All three, because views must never be passed by const reference"
       ],
-      "answer": 0,
-      "explanation": "`filter_view::begin()` caches the first matching position to meet the amortized constant-time requirement of `range`, so it is a non-const member, a `const filter_view` is not a range, and call 2 is ill-formed. `transform_view` and `take_view` over a `ref_view` provide const `begin()` members, so calls 1 and 3 compile. Storing a lambda is not the problem; caching is.",
+      "answer": 2,
+      "explanation": "`filter_view::begin()` caches the first matching position so that `begin()` is amortized constant time as [range.range] requires, which makes it a non-const member; a `const filter_view` is not a range, so call 3 is ill-formed. `transform_view` and `take_view` over a `ref_view` have const `begin()` overloads, so calls 1 and 2 compile. Storing a lambda is not the problem; caching is. Changing `render` to take `auto&&` fixes it.",
       "refs": [
         "[range.filter.view]",
         "[range.range]"
@@ -92,16 +92,16 @@
     {
       "id": "range-adaptors-and-pipelines-take-span-type",
       "kind": "tricky",
-      "prompt": "What is the type of `t`?",
-      "code": "#include <ranges>\n#include <span>\n#include <vector>\n\nstd::vector<int> v{1, 2, 3, 4};\nstd::span<int> s(v);\nauto t = s | std::views::take(2);",
+      "prompt": "A packet decoder takes the first four words of a buffer with `views::take`, then calls `.subspan(1)` on the result. A reviewer says `subspan` is a `std::span` member and a view adaptor never returns a span. Who is right?",
+      "code": "#include <cstdint>\n#include <ranges>\n#include <span>\n\nstd::uint32_t payload_tag(std::span<const std::uint32_t> packet) {\n  auto header = packet | std::views::take(4);\n  return header.subspan(1).front();\n}",
       "options": [
-        "`std::ranges::take_view<std::span<int>>`",
-        "`std::ranges::take_view<std::ranges::ref_view<std::span<int>>>`",
-        "`std::ranges::subrange<int*>`",
-        "`std::span<int>`"
+        "The reviewer: `header` is a `take_view<std::span<const std::uint32_t>>`, which has no `subspan` member",
+        "The reviewer: `header` is a `take_view` of a `ref_view`, because a span passed by value must be wrapped",
+        "Neither: `header` is a `subrange<const std::uint32_t*>`, which has `front()` but not `subspan`",
+        "The author: for a `std::span` input, `views::take` returns a `std::span` of the first elements, so `subspan` is available"
       ],
       "answer": 3,
-      "explanation": "`views::take` is specified to return a cheaper type when it can: for a `std::span` it returns a `span` of the first `n` elements, and it does the same for `basic_string_view`, sized random-access `iota_view` and suitable `subrange` specializations. The `take_view` answers describe what you get for a general view. A span is itself a view, so it would never be wrapped in a `ref_view` either.",
+      "explanation": "[range.take.overview] specifies that `views::take` returns a cheaper type when it can: for a `std::span` it returns a dynamic-extent `span` over the first `min(n, size)` elements, and it does the same for `basic_string_view`, suitable `iota_view` and `subrange` types. So `header` is a `std::span<const std::uint32_t>` and the code compiles. A `take_view` is what you get for a general view, which is why the reviewer's rule of thumb is usually right; and a span is already a view, so it is never wrapped in `ref_view`.",
       "refs": [
         "[range.take.overview]"
       ]
@@ -109,16 +109,16 @@
     {
       "id": "range-adaptors-and-pipelines-write-through-filter",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <ranges>\n#include <vector>\n\nint main() {\n  std::vector<int> v{2, 4, 6};\n  for (int& x : v | std::views::filter([](int x) { return x % 2 == 0; }))\n    ++x;\n}",
+      "prompt": "A game loop applies splash damage to every living unit by writing through a filtered view. The units' health starts at `{5, 3, 10}`. What does the standard say about this code?",
+      "code": "#include <ranges>\n#include <vector>\n\nint main() {\n  std::vector<int> health{5, 3, 10};\n  auto alive = [](int hp) { return hp > 0; };\n  for (int& hp : health | std::views::filter(alive))\n    hp -= 4;\n}",
       "options": [
-        "It is ill-formed: a `filter_view` yields const references",
-        "It is well-defined and leaves `v` as `{3, 5, 7}`",
-        "It has undefined behavior",
-        "The final contents of `v` are unspecified"
+        "It is ill-formed: a `filter_view` yields const references so the predicate cannot be invalidated",
+        "It has undefined behavior, because the second unit's new health no longer satisfies the predicate",
+        "It is well-defined and leaves `health` as `{1, -1, 6}`",
+        "The final contents of `health` are unspecified, but the behavior is otherwise defined"
       ],
-      "answer": 2,
-      "explanation": "[range.filter.iterator] permits modifying the element a `filter_view` iterator denotes, but the behavior is undefined if the new value does not satisfy the predicate. Each increment makes an even number odd. In practice you will likely observe `{3, 5, 7}`, which is why the second option is tempting, but the standard gives no such guarantee. The references are not const, so the code does compile.",
+      "answer": 1,
+      "explanation": "[range.filter.iterator] permits modifying the element a `filter_view` iterator denotes, but the behavior is undefined if the resulting value does not satisfy the predicate. Health 3 becomes -1, which fails `hp > 0`. You will very likely observe `{1, -1, 6}`, which is why the third option is tempting, but the standard gives no guarantee. The references are not const, so the code compiles; iterate the vector directly and test inside the loop instead.",
       "refs": [
         "[range.filter.iterator]"
       ]
@@ -126,15 +126,15 @@
     {
       "id": "range-adaptors-and-pipelines-closure-order",
       "kind": "standardese",
-      "prompt": "For range adaptor closure objects `C` and `D` and a viewable range `r`, what does [range.adaptor.object] make `r | (C | D)` equivalent to?",
+      "prompt": "Reviewing a small ranges helper library, you see a comment claiming that for closures `C` and `D`, `r | (C | D)` means `C(D(r))`, \"like function composition in maths\". For range adaptor closure objects `C`, `D` and a viewable range `r`, what does [range.adaptor.object] make `r | (C | D)` equivalent to?",
       "options": [
-        "`C(D(r))`",
-        "`D(C(r))`",
-        "Either order; it is unspecified",
-        "Nothing: closures only combine with ranges"
+        "`D(C(r))`, the same as `r | C | D`",
+        "`C(D(r))`, as the comment says",
+        "Either order; which one is unspecified",
+        "Nothing: `C | D` is ill-formed because closures only combine with ranges"
       ],
-      "answer": 1,
-      "explanation": "The standard defines `C | D` as a closure whose application to `r` is `D(C(r))`, which is the same as `r | C | D`. That is what makes a stored pipeline behave exactly like writing the stages out inline. `C(D(r))` is how function composition is often written in mathematics, which makes it the tempting choice.",
+      "answer": 0,
+      "explanation": "The standard defines `C | D` as a closure whose application to `r` is `D(C(r))`, so a stored pipeline behaves exactly like writing its stages out inline from left to right. `C(D(r))` is how composition is written in mathematics, which is why the comment is tempting, but it is the reverse of what the pipe means. Composing closures without a range is explicitly allowed.",
       "refs": [
         "[range.adaptor.object]"
       ]

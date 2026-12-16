@@ -50,6 +50,8 @@ void g(int) { std::puts("g(int)"); }      // too late for call<T>
 int main() { call(0); }                    // prints g(double)
 ```
 
+::quiz dependent-names-and-two-phase-lookup-nondependent-binding
+
 ## Phase one: checked at the definition
 
 In phase one, compilers check syntax, look up every non-dependent name, and diagnose errors in constructs that do not depend on any parameter. GCC and Clang both reject an unqualified call to an undeclared function with no dependent arguments, even in a template that is never instantiated.
@@ -63,6 +65,8 @@ template<class T> void s() {
 The standard is more permissive about other errors. If no valid specialization of a template could ever be generated, or if a construct that does not depend on a parameter would be ill-formed in a hypothetical instantiation right after the definition, the program is ill-formed with no diagnostic required. Compilers differ in how far they go: Clang 21 rejects `int i = "text";` inside an uninstantiated function template, while GCC 16 says nothing until it instantiates.
 
 > **Standardese.** [temp.res.general] says a program is ill-formed, no diagnostic required, if no valid specialization can be generated for a template, or if a hypothetical instantiation immediately after the definition would be ill-formed because of a construct that does not depend on a template parameter. That is the licence for early diagnosis, not an obligation.
+
+::quiz dependent-names-and-two-phase-lookup-never-valid
 
 ## Phase two: dependent calls and ADL
 
@@ -83,6 +87,8 @@ int a = twice(lib::X{});         // 42
 ```
 
 That asymmetry is why customization points are found by argument-dependent lookup. A generic algorithm can call `swap(a, b)` unqualified after `using std::swap;`, and the user's `swap` in the user's namespace is found at instantiation even though the algorithm's header was included first. It also explains why such customization does not work for fundamental types: `int` has no associated namespaces, so nothing declared later can be found for it. The general rules of argument-dependent lookup are in the topic on name lookup and ADL.
+
+::quiz dependent-names-and-two-phase-lookup-adl-poi
 
 ## `typename` and `template`: telling the parser
 
@@ -126,6 +132,8 @@ template<class T> T::value_type first(const T& c) { return c[0]; }  // OK since 
 
 Since C++20, P0846 also lets an unqualified name followed by `<` be treated as a template name when ordinary lookup finds nothing or finds only functions, so `get<0>(t)` finds `std::get` through argument-dependent lookup without a `using` declaration.
 
+::quiz dependent-names-and-two-phase-lookup-template-keyword
+
 ## Dependent bases and the current instantiation
 
 Inside a class template, some names are known in phase one even though they are technically dependent. The **current instantiation** is the class being defined: inside `template<class T> struct Node`, the names `Node`, `Node<T>` and `this` all refer to it. Members of the current instantiation are looked up at definition time, so `Node<T>::value_type` needs no `typename` if `value_type` is declared in `Node`, and `this->nope` for a member that does not exist can be diagnosed immediately when the class has no dependent bases.
@@ -147,6 +155,8 @@ template<class T> struct Derived : Base<T> {
 Writing `this->`, qualifying with `Base<T>::`, or adding `using Base<T>::size;` all make the name dependent so it is looked up in phase two. Without a global `size`, `b()` would be a phase-one error: GCC says there are no arguments to `size` that depend on a template parameter. With one, it silently calls the wrong function, which is the nastiest form of this bug. The two disambiguation problems also combine: calling a member template of a dependent base needs both fixes at once, as in `this->template get<0>()`, because `this->get<0>()` would again parse the `<` as less-than. GCC's `-fpermissive` flag turns some of these phase-one errors into warnings, which helps when porting old code but only hides the problem.
 
 > **Pitfall.** Code written for older MSVC versions often relied on finding names in dependent bases without `this->`, because that compiler did not implement two-phase lookup until its `/permissive-` mode. Such code fails on GCC and Clang, or, as above, quietly calls something else.
+
+::quiz dependent-names-and-two-phase-lookup-dependent-base
 
 ## What to remember
 

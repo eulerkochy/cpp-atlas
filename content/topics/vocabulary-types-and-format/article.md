@@ -61,9 +61,13 @@ While `std::variant` normally always holds one active alternative, it can enter 
 
 `std::any` trades a closed alternative list for open type erasure: it stores any `CopyConstructible` type, typically using a Small Buffer Optimization (SBO) for small nothrow-movable objects and allocating on the heap for larger ones. Access via `std::any_cast<T>(&a)` returns `nullptr` on type mismatch, whereas `std::any_cast<T>(a)` throws `std::bad_any_cast`.
 
+::quiz vocabulary-types-and-format-optional-deref
+
+::quiz vocabulary-types-and-format-q1
+
 ## Exhaustive visitation and the overloaded pattern
 
-Reading a `std::variant` with `std::get_if<T>(&v)` works for one case, yet `std::visit` enforces **compile-time exhaustiveness** across every alternative. The standard idiom combines a variadic inheritance wrapper `overloaded` with `using Ts::operator()...`:
+Reading a `std::variant` with `std::get_if<T>(&v)` works for one case, yet `std::visit` requires the visitor to be callable for **every alternative** at compile time (though an implicit conversion, such as `double` to an `int` arm, can satisfy that silently). The standard idiom combines a variadic inheritance wrapper `overloaded` with `using Ts::operator()...`:
 
 ```cpp
 #include <cstddef>
@@ -116,6 +120,10 @@ Without `const` in `std::move_only_function<int()>`, calling through `const auto
 
 > **Standardese.** `[func.wrap.func]` permits `std::function::operator() const` to invoke non-`const` callable objects without propagating `const` correctness. `[func.wrap.move]` resolves this in C++23 by encoding the exact `const`, `&`/`&&`, and `noexcept` qualifiers in the template parameter of `std::move_only_function`.
 
+::quiz vocabulary-types-and-format-q2
+
+::quiz vocabulary-types-and-format-q3
+
 ## Compile-time checked std::format and std::print
 
 C++20 `<format>` and C++23 `<print>` replace both type-unsafe `printf` varargs and verbose stateful `std::ostream` manipulators (`std::hex`, `std::setw` leaking across statements).
@@ -151,9 +159,11 @@ void emit_report() {
 
 Because `format_string` runs at compile time, passing `"{:d}"` for a `std::string` or mismatched placeholder counts fails compilation immediately. When a format pattern genuinely comes from runtime configuration, opt in explicitly with `std::vformat(fmt, std::make_format_args(arg1, arg2))`—noting that after defect report P2905R2, `std::make_format_args` requires **lvalue** arguments so the returned `format_args` object cannot dangle on temporaries.
 
-C++23 also adds range formatting directly (`std::format("{}", vec)`) and `<print>` (`std::print`, `std::println`), which write directly to `FILE*` or `stdout` without intermediate `std::string` heap allocations and support UTF-8 console output cleanly.
+C++23 also adds range formatting directly (`std::format("{}", vec)`) and `<print>` (`std::print`, `std::println`), which write directly to `FILE*` or `stdout` without the caller building an intermediate `std::string` and support UTF-8 console output cleanly.
 
 > **Pitfall.** Calling `std::format(runtime_string, x)` fails to compile because `std::format_string<Args...>` requires a compile-time constant string. Use `std::vformat(runtime_string, std::make_format_args(x))` with named lvalue variables when the format string is dynamic.
+
+::quiz vocabulary-types-and-format-q4
 
 ## Choosing the right utility abstraction
 

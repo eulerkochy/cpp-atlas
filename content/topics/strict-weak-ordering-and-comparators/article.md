@@ -85,6 +85,8 @@ bool wrong(const Pt& a, const Pt& b) {
 
 > **Pitfall.** Undefined behavior from a bad comparator rarely shows up in small tests. The out-of-bounds read in introsort needs runs of equal elements longer than the insertion threshold, typically more than sixteen, so a comparator using `<=` can pass every unit test and crash on production data.
 
+::quiz strict-weak-ordering-and-comparators-or-of-keys
+
 ## Writing multi-key comparators correctly
 
 Compare the first key; only when it ties, move on to the next. `std::tie` builds tuples of references and their `<` does exactly that lexicographic walk.
@@ -116,6 +118,8 @@ bool by_age_desc_then_name(const Person& a, const Person& b) {
 
 For floating-point keys, choose what NaN means. `std::strong_order` on IEEE types is a total order that places NaNs consistently and also orders `-0.0` before `+0.0`, so `[](double a, double b) { return std::strong_order(a, b) < 0; }` is a valid comparator for any input. `std::partial_order(a, b) < 0` is not: it is `<` again, NaN problem included.
 
+::quiz strict-weak-ordering-and-comparators-nan-fix
+
 ## Equivalence versus equality
 
 Because ordered containers use equivalence, `operator==` plays no part in their lookup. A case-insensitive `std::set<std::string, CaseLess>` treats `"Apple"` and `"APPLE"` as the same key: inserting the second fails, and `find`, `count` and `contains` locate the first. Generic algorithms that search for a value, such as `std::ranges::find`, use `==` instead, so they disagree with the container.
@@ -143,6 +147,8 @@ void demo() {
 ```
 
 A comparator that is not a strict weak ordering does more damage in a container than in a sort, because the damage persists. `std::set<int, std::less_equal<int>>` never sees two equal keys as equivalent, so it stores duplicates and then cannot find them. That is undefined behavior too, since [associative.reqmts.general] requires the container's comparator to induce a strict weak ordering on keys. Transparent comparators like `std::less<>` and heterogeneous lookup are covered in the node-handles-and-heterogeneous-lookup topic.
+
+::quiz strict-weak-ordering-and-comparators-case-insensitive-set
 
 ## sort, stable_sort, and what equivalent elements do
 
@@ -178,6 +184,8 @@ void demo(std::vector<Person>& people) {
 ```
 
 In a binary search, the projection is applied to the elements only, never to the value searched for, which is why `lower_bound(people, 30, {}, &Person::age)` compares ages with `30`. The range must already be ordered by that same projected key. Had the two sorts run in the opposite order, the people would be ordered by name, and the search would violate its precondition.
+
+::quiz strict-weak-ordering-and-comparators-stable-projection
 
 ## What to remember
 

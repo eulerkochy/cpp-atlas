@@ -88,11 +88,15 @@ int main() {
 }
 ```
 
-When an extraction fails because the text is not a number, `failbit` is set and, since C++11, the target gets the value 0. If the sentry fails instead, because the stream is already in a failed state or because only whitespace remained, the target is left alone, which is why the buggy loop above repeats its last value. An out-of-range value stores the largest or smallest representable value and sets `failbit`. Extracting `"-1"` into an unsigned type is accepted and wraps, as `strtoull` would do, without setting any bit.
+When an extraction fails because the text is not a number, `failbit` is set and, since C++11, the target gets the value 0. If the sentry fails instead, because the stream is already in a failed state or because only whitespace remained, the target is left alone, which is why the buggy loop above repeats its last value. An out-of-range value stores the largest or smallest representable value and sets `failbit`. Extracting `"-1"` into an unsigned type is accepted and wraps, as `strtoull` would do; libstdc++ and libc++ do not set `failbit` for it (the standard's wording here is less clear than the implementations).
 
 After a failure, call `in.clear()` to reset the state and then deal with the offending characters, usually with `in.ignore(...)`. Note also that `str("...")` on a string stream replaces the contents but does not clear the state bits, so a stream that reached the end must be cleared as well as refilled.
 
 > **Pitfall.** `while (!in.eof())` processes the last item twice on input that ends in a newline, and loops forever on malformed input because `failbit` is set while `eofbit` never is. Test the read, not the bit.
+
+::quiz ios-failed-extraction-state
+
+::quiz ios-eofbit-on-success
 
 ## Formatted versus unformatted input, and mixing the two
 
@@ -119,6 +123,8 @@ Either call `in.ignore(std::numeric_limits<std::streamsize>::max(), '\n')` after
 
 Since C++20, extracting into a character array uses the array's size as the limit. Before that the unbounded `operator>>(char*)` was a buffer overflow waiting for a long word, and `std::setw` was the mitigation.
 
+::quiz ios-getline-after-extraction
+
 ## Sticky and one-shot formatting
 
 Most manipulators change the stream's formatting state permanently: `std::hex`, `std::fixed`, `std::setprecision`, `std::setfill`, `std::left`, `std::boolalpha`. One does not: **`std::setw` applies to the next formatted output and then resets to zero.** Width also never truncates; a string longer than the width prints in full.
@@ -135,6 +141,8 @@ int main() {
 ```
 
 Because the state sticks to the stream object, a function that sets `std::hex` on a stream it was given changes later output of unrelated code. Save `std::ios_base::flags()` and restore them, or format into a temporary `std::ostringstream`. This stickiness is one of the reasons the newer `std::format` is easier to reason about.
+
+::quiz ios-sticky-vs-oneshot
 
 ## Speed and synchronization
 
@@ -184,6 +192,8 @@ Add `binary` to avoid newline translation on platforms that have it. An `ofstrea
 Each stream holds a `std::locale` that is copied from the global locale when the stream is constructed and decides how numbers are printed and parsed: decimal point, digit grouping, `boolalpha` names. This is why changing the global locale after a stream was built does not affect that stream, and why `imbue` exists.
 
 Finally, a stream can be told to report failures by throwing. `in.exceptions(std::ios::failbit)` makes every transition to the failed state throw `std::ios_base::failure`, which turns the end of the `while (in >> x)` loop into an exception. That is rarely what you want for input, so the usual mask is `badbit` only, or nothing. An exception thrown from inside a library formatted operation, for example by the stream buffer, is caught by the stream, recorded as `badbit`, and rethrown only if `badbit` is in the mask. A user-written `operator<<` is an ordinary function and is not wrapped this way.
+
+::quiz ios-exceptions-mask
 
 ## What to remember
 

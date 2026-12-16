@@ -67,6 +67,8 @@ The automatic cleanup only covers the window inside the expression. Once the exp
 
 The allocation function signals failure by throwing `std::bad_alloc`. Before throwing, the standard versions call the installed `std::new_handler` in a loop, which gives a program the chance to release a cache and retry.
 
+::quiz dynamic-allocation-new-and-delete-ctor-throws
+
 ## Arrays and the array cookie
 
 `new T[n]` calls `operator new[]` and requests `n * sizeof(T)` bytes plus an unspecified overhead, which can differ from one call to the next. The pointer you receive is offset from the start of the allocated block by that overhead. If `n` is negative, or so large that the size overflows, the expression throws `std::bad_array_new_length` without calling the allocation function. `new T[0]` is valid and returns a distinct non-null pointer that you may not dereference.
@@ -84,6 +86,8 @@ delete[] reads the cookie just before this address
 That layout explains why mismatched forms fail so badly. When there is a cookie, `delete p` on an array pointer destroys one element and passes the wrong address to the deallocation function, while `delete[] p` on a single object reads whatever precedes it as the count. Both are undefined whether or not the type has a destructor.
 
 > **Pitfall.** "It worked for `int`" proves nothing. `int* p = new int[10]; delete p;` usually appears to work because there is no cookie and the allocator ignores the size, but the behavior is undefined, and sized deallocation or AddressSanitizer can expose it.
+
+::quiz dynamic-allocation-new-and-delete-array-mismatch
 
 ## Placement forms, matching delete and nothrow
 
@@ -112,6 +116,8 @@ int main() {
 
 A class-specific `operator new` hides every global form for that class, including the non-allocating placement form. After declaring one, `new (buf) T` no longer compiles; write `::new (buf) T`, which is also why generic code always spells placement new with the leading `::`.
 
+::quiz dynamic-allocation-new-and-delete-nothrow-ctor
+
 ## Sized, aligned and destroying deallocation
 
 C++14 added sized deallocation, `operator delete(void*, std::size_t)`, so an allocator can skip looking up the block size. C++17 added the `std::align_val_t` overloads for over-aligned types, described in the topic on object layout and alignment. The delete-expression chooses among these by a fixed procedure. Destroying deletes win if any are found. Then alignment-aware functions are preferred for over-aligned types. For class-specific functions the unsized one is preferred over the sized one. For the global functions the sized form is chosen when the type is complete, except that for `delete[]` it requires a class with a non-trivial destructor, since only then does the cookie record the count. In the remaining cases the choice is unspecified.
@@ -136,6 +142,8 @@ int main() { delete new S; }  // prints: destroying delete, ~S
 
 Class-specific allocation and deallocation functions are implicitly static members. A delete-expression looks up `operator delete` in the scope of the object's dynamic type when the destructor is virtual, because the lookup is done as part of the deleting destructor. So a derived class's `operator delete` is found even when you delete through a base pointer.
 
+::quiz dynamic-allocation-new-and-delete-destroying
+
 ## Mismatches that are undefined
 
 The pairing rules are strict, and the compiler usually cannot check them.
@@ -146,6 +154,8 @@ The pairing rules are strict, and the compiler usually cannot check them.
 - Deleting a pointer to an incomplete class type whose complete type has a non-trivial destructor or a class-specific deallocation function was undefined through C++23; C++26 makes it ill-formed.
 
 > **Standardese.** [expr.delete] says that in a single-object delete, if the static type of the object differs from its dynamic type, the static type must be a base class of the dynamic type and must have a virtual destructor, or the behavior is undefined. In an array delete, if the dynamic type differs from the static type, the behavior is undefined.
+
+::quiz dynamic-allocation-new-and-delete-nonvirtual-base
 
 ## Replacing the global operators, and elision
 

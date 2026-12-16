@@ -46,6 +46,8 @@ That embedded layout explains **object slicing**. If a function takes `Base b` b
 
 If a base class has no non-static data members and no virtual functions, the **empty base optimization** (EBO) lets the compiler give that base subobject zero size inside `Derived` (provided two bases of the same type do not share an address). Under multiple inheritance (`struct C : A, B`), `C` embeds both `A` and `B` sequentially. Converting a non-null `C*` to `B*` shifts the pointer address forward by `B`'s offset inside `C`, whereas converting a null `C*` preserves `nullptr`.
 
+::quiz inheritance-and-virtual-functions-slicing
+
 ## Dynamic dispatch, vtables, and override safety
 
 Every expression of class, pointer, or reference type has a **static type** fixed at compile time and—for polymorphic classes declaring or inheriting at least one `virtual` function—a **dynamic type** belonging to the most-derived object currently occupying that storage.
@@ -68,6 +70,8 @@ struct FastCodec final : Codec {
 ```
 
 Always mark overriding functions `override`. Without `override`, changing a parameter type, omitting `const`, or dropping a `&`/`&&` ref-qualifier silently creates a brand-new unrelated virtual or non-virtual function instead of overriding the base slot. Adding `final` on a class or virtual member seals further overriding and enables the optimizer to devirtualize calls through pointers of that static type. Notice also that a pure virtual function (`= 0`) prevents direct instantiation of `Codec` (`[class.abstract]`), yet may still provide a definition invoked explicitly via qualified syntax (`Codec::encode(1)`).
+
+::quiz inheritance-and-virtual-functions-q2
 
 ## Name hiding, using-declarations, and access traps
 
@@ -106,6 +110,8 @@ The static-versus-dynamic split across every rule of a virtual call is compactly
 | Default argument value | Static type | Substituted at compile time |
 | Target function body | Dynamic type | Dispatched via virtual override |
 
+::quiz inheritance-and-virtual-functions-name-hiding
+
 ## Virtual destructors and virtual dispatch in constructors
 
 Deleting a derived object through a `Base*` when `Base::~Base()` is non-virtual triggers **undefined behavior** (`[expr.delete]`), not merely an incomplete destructor call. A polymorphic base class designed for owning deletion through base pointers must declare a `public` `virtual` destructor (`virtual ~Base() = default;`). Conversely, a non-polymorphic mixin or base class that forbids deletion via `Base*` should make its destructor `protected` and non-virtual. Note that a pure virtual destructor (`virtual ~Base() = 0;`) still requires a body (`Base::~Base() {}`), because every derived destructor automatically invokes its base destructor during teardown.
@@ -115,6 +121,8 @@ Equally critical is what happens while a constructor or destructor runs.
 > **Standardese.** Under `[class.cdtor]`, during execution of `Base`'s constructor or destructor, the dynamic type of the object under construction or destruction is `Base`—not `Derived`.
 
 Because `Derived`'s members are not yet constructed during `Base::Base()` (and have already been destroyed before `Base::~Base()`), C++ locks the `vptr` to `Base` while `Base`'s constructor or destructor runs. Calling a virtual function from `Base::Base()` invokes `Base`'s own implementation rather than `Derived`'s override, and calling a pure virtual function without qualification during construction or destruction causes undefined behavior.
+
+::quiz inheritance-and-virtual-functions-q1
 
 ## Multiple inheritance, virtual bases, and RTTI
 
@@ -126,6 +134,8 @@ At runtime, two RTTI operators inspect polymorphic objects whose static type is 
 
 - `dynamic_cast<Target*>(ptr)` walks the dynamic object's RTTI graph safely across **downcasts** (`Base*` to `Derived*`) and **cross-casts** (`Left*` to sibling `Right*` inside `Join`), returning `nullptr` if the cast fails; `dynamic_cast<Target&>(ref)` throws `std::bad_cast` on failure (`[expr.dynamic.cast]`).
 - `typeid(*ptr)` evaluates the dynamic `std::type_info` only when `*ptr` is a glvalue of polymorphic class type (`[expr.typeid]`), throwing `std::bad_typeid` if `ptr` is null; for non-polymorphic expressions, `typeid` evaluates only the static type and does not evaluate its operand.
+
+::quiz inheritance-and-virtual-functions-q5
 
 ## What to remember
 

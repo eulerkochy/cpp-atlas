@@ -43,6 +43,7 @@ import type { MemoryMapKind, QuizQuestion } from "@/types/cpp";
 import {
   SIMULATOR_BY_TOPIC,
   slugifyHeading,
+  stripQuizDirectives,
   type Topic,
   type TopicMapNode,
 } from "@/types/topics";
@@ -358,7 +359,7 @@ function stripBoilerplateIncludes(code: string, maxLines: number): string {
 }
 
 function extractArticleCodeBlocks(topic: Topic): ExtractedCodeBlock[] {
-  const lines = topic.body.replace(/\r\n?/g, "\n").split("\n");
+  const lines = stripQuizDirectives(topic.body).replace(/\r\n?/g, "\n").split("\n");
   const blocks: ExtractedCodeBlock[] = [];
 
   let currentHeading = topic.title;
@@ -519,7 +520,7 @@ function buildConceptCard(
   topic: Topic,
   continent: { id: string; label: string }
 ): ScrollCard {
-  const pitfalls = extractPitfallsFromBody(topic.body);
+  const pitfalls = extractPitfallsFromBody(stripQuizDirectives(topic.body));
   const nodes: ConceptStageNode[] = [];
   const edges: ConceptStageEdge[] = [];
   const beats: ConceptStageBeat[] = [];

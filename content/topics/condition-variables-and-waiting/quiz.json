@@ -3,16 +3,16 @@
     {
       "id": "condition-variables-and-waiting-pred-already-true",
       "kind": "warmup",
-      "prompt": "What does this program do?",
-      "code": "#include <condition_variable>\n#include <cstdio>\n#include <mutex>\n\nstd::mutex m;\nstd::condition_variable cv;\nbool ready = true;\n\nint main() {\n  std::unique_lock lk(m);\n  cv.wait(lk, [] { return ready; });\n  std::puts(\"done\");\n}",
+      "prompt": "Reviewing this server's startup code, a colleague says it hangs: `load_config` notifies before anyone is waiting, and notifications are not stored. What does the program actually do?",
+      "code": "#include <condition_variable>\n#include <cstdio>\n#include <mutex>\n\nstd::mutex config_mtx;\nstd::condition_variable config_cv;\nbool config_loaded = false;\n\nvoid load_config() {\n  {\n    std::lock_guard lk(config_mtx);\n    config_loaded = true;\n  }\n  config_cv.notify_all();  // nobody is waiting yet\n}\n\nvoid wait_for_config() {\n  std::unique_lock lk(config_mtx);\n  config_cv.wait(lk, [] { return config_loaded; });\n}\n\nint main() {\n  load_config();\n  wait_for_config();\n  std::puts(\"serving\");\n}",
       "options": [
-        "Blocks forever, because nothing ever calls `notify_one`",
-        "Prints `done` unless a spurious wakeup is missed",
-        "Undefined behavior: `wait` requires a matching notification",
-        "Prints `done`"
+        "Blocks forever in `wait_for_config`, as the colleague says",
+        "Undefined behavior: `notify_all` was called with no thread waiting",
+        "Prints `serving`",
+        "Prints `serving` only if a spurious wakeup happens to occur"
       ],
-      "answer": 3,
-      "explanation": "`wait(lock, pred)` is specified as `while (!pred()) wait(lock);`, so the predicate is checked before the first sleep. It is already true, so `wait` returns at once without blocking. The first option is what the bare `wait(lock)` overload would do here, which is one more reason to always pass a predicate.",
+      "answer": 2,
+      "explanation": "The colleague is right that the notification is lost, but it does not matter: `wait(lock, pred)` is `while (!pred()) wait(lock);`, so it checks `config_loaded` before sleeping, finds it true and returns without blocking. Notifying with no waiter is well defined and simply does nothing. The hang would be real with the bare `wait(lk)` overload, which is why the predicate form is the one to use.",
       "refs": [
         "[thread.condition.condvar]"
       ]
@@ -20,33 +20,34 @@
     {
       "id": "condition-variables-and-waiting-lock-guard",
       "kind": "warmup",
-      "prompt": "Is this code well-formed?",
-      "code": "#include <condition_variable>\n#include <mutex>\n\nstd::mutex m;\nstd::condition_variable cv;\nbool ready = false;\n\nvoid waiter() {\n  std::lock_guard<std::mutex> lk(m);\n  cv.wait(lk, [] { return ready; });\n}",
+      "prompt": "To make the job queue \"cheaper\", a developer switched `pop` from `std::unique_lock` to `std::lock_guard`, and the build broke. Which fix is right?",
+      "code": "#include <condition_variable>\n#include <mutex>\n#include <queue>\n\nclass JobQueue {\n  std::mutex mtx_;\n  std::condition_variable cv_;\n  std::queue<int> jobs_;\npublic:\n  int pop() {\n    std::lock_guard<std::mutex> lk(mtx_);\n    cv_.wait(lk, [this] { return !jobs_.empty(); });  // error\n    int job = jobs_.front();\n    jobs_.pop();\n    return job;\n  }\n};",
       "options": [
-        "Well-formed: any lock that holds `m` can be passed",
-        "Ill-formed: `std::condition_variable::wait` takes only `std::unique_lock<std::mutex>`",
-        "Well-formed, but undefined behavior because `lock_guard` cannot be unlocked",
-        "Ill-formed: the predicate must be a function pointer"
+        "Switch `cv_` to `std::condition_variable_any`, which accepts any lock type",
+        "Go back to `std::unique_lock<std::mutex>`: `wait` takes only that type, since it must unlock and relock it",
+        "Write `std::lock_guard lk(mtx_);` and let CTAD pick the type `wait` expects",
+        "Capture `&` instead of `this` in the predicate; the lock type is not the problem"
       ],
       "answer": 1,
-      "explanation": "Every `wait` overload of `std::condition_variable` takes a `std::unique_lock<std::mutex>&`, because the wait must unlock and relock it, and `lock_guard` offers neither operation. There is no conversion, so overload resolution fails and the code does not compile. `std::condition_variable_any` accepts any lockable type, but a `lock_guard` still lacks `lock` and `unlock`, so it would not work there either.",
+      "explanation": "Every `wait` overload of `std::condition_variable` takes `std::unique_lock<std::mutex>&`, and there is no conversion from `lock_guard`, so the call is ill-formed. `condition_variable_any` is the tempting escape, but it needs a lock with `lock()` and `unlock()` members, because the wait releases the lock while sleeping, and `lock_guard` has neither. A `unique_lock` that is never moved or unlocked by hand costs essentially the same as a `lock_guard`.",
       "refs": [
-        "[thread.condition.condvar]"
+        "[thread.condition.condvar]",
+        "[thread.condition.condvarany]"
       ]
     },
     {
       "id": "condition-variables-and-waiting-semaphore-no-owner",
       "kind": "warmup",
-      "prompt": "In C++20, what does this program print?",
-      "code": "#include <cstdio>\n#include <semaphore>\n#include <thread>\n\nstd::binary_semaphore sem(0);\n\nint main() {\n  std::thread t([] {\n    std::puts(\"worker\");\n    sem.release();\n  });\n  sem.acquire();\n  std::puts(\"main\");\n  t.join();\n}",
+      "prompt": "In a video player, the decoder thread signals `main` that the first frame is ready. A reviewer objects that \"only the thread that acquired a semaphore may release it, like a mutex\". In C++20, what does the program print?",
+      "code": "#include <cstdio>\n#include <semaphore>\n#include <thread>\n\nstd::binary_semaphore first_frame_ready(0);\n\nint main() {\n  std::thread decoder([] {\n    std::puts(\"decoded frame 0\");\n    first_frame_ready.release();\n  });\n  first_frame_ready.acquire();\n  std::puts(\"presenting\");\n  decoder.join();\n}",
       "options": [
-        "`worker` then `main`",
-        "`main` then `worker`, or the other way round",
-        "Undefined behavior: only the thread that acquired a semaphore may release it",
-        "Nothing: `acquire` blocks forever because the count starts at 0"
+        "Either line may come first, because the two threads are not ordered",
+        "Nothing: `acquire` blocks forever, because the count starts at 0",
+        "Undefined behavior, as the reviewer says: `release` is called from a thread that never acquired",
+        "`decoded frame 0`, then `presenting`"
       ],
-      "answer": 0,
-      "explanation": "The semaphore starts at 0, so `acquire` blocks until the worker's `release` makes it 1. A release strongly happens before an acquire that observes its effect, so the worker's `puts` comes first. Semaphores have no notion of ownership, unlike mutexes, so releasing from a different thread is the normal use, not undefined behavior.",
+      "answer": 3,
+      "explanation": "The count starts at 0, so `acquire` blocks until the decoder's `release` makes it 1, and a `release` strongly happens before the `acquire` that observes it, so the decoder's output comes first. Semaphores have no owner: releasing from a thread that never acquired is exactly how they are meant to signal between threads. The reviewer is describing `std::mutex`, where unlocking from a non-owning thread is undefined.",
       "refs": [
         "[thread.sema.cnt]"
       ]
@@ -54,16 +55,16 @@
     {
       "id": "condition-variables-and-waiting-atomic-flag-lost-wakeup",
       "kind": "tricky",
-      "prompt": "`waiter` and `setter` run concurrently in two threads, once each. Which statement is correct?",
-      "code": "#include <atomic>\n#include <condition_variable>\n#include <mutex>\n\nstd::mutex m;\nstd::condition_variable cv;\nstd::atomic<bool> ready{false};\n\nvoid waiter() {\n  std::unique_lock lk(m);\n  cv.wait(lk, [] { return ready.load(); });\n}\n\nvoid setter() {\n  ready = true;\n  cv.notify_one();\n}",
+      "prompt": "Bug report: the log flusher occasionally never exits at shutdown. A recent change made `stop` atomic \"to fix the data race\" and removed the mutex from `request_stop`. Which diagnosis is right? (`flusher` and `request_stop` run in different threads.)",
+      "code": "#include <atomic>\n#include <condition_variable>\n#include <mutex>\n\nstd::mutex log_mtx;\nstd::condition_variable log_cv;\nstd::atomic<bool> stop{false};\n\nvoid flusher() {\n  std::unique_lock lk(log_mtx);\n  log_cv.wait(lk, [] { return stop.load(); });\n  // ... flush remaining entries and exit ...\n}\n\nvoid request_stop() {\n  stop = true;\n  log_cv.notify_one();\n}",
       "options": [
-        "Correct: the flag is atomic, so the waiter always wakes",
-        "Undefined behavior: data race on `ready`",
-        "No data race, but `waiter` can block forever",
-        "Correct, provided `notify_all` is used instead of `notify_one`"
+        "The code is correct: `stop` is atomic, so the flusher must see it; the hang is elsewhere",
+        "There is still a data race on `stop`, so the behavior is undefined",
+        "Use `notify_all`, so the notification cannot be missed",
+        "The store and notify can land between the flusher's check and its sleep, losing the wakeup; set `stop` while holding `log_mtx`"
       ],
-      "answer": 2,
-      "explanation": "All accesses to `ready` are atomic, so there is no data race. But the setter does not take `m`, so it can store and notify after the waiter has checked the predicate and before it blocks; that notification finds no waiter and is lost, and the waiter then sleeps forever. Locking `m` around the store closes the window, because the waiter holds `m` from its check until the atomic unlock-and-block. `notify_all` loses the same race.",
+      "answer": 3,
+      "explanation": "Every access to `stop` is atomic, so there is no data race. The flusher holds `log_mtx` from its predicate check until `wait` atomically unlocks and blocks, but `request_stop` does not take that mutex, so it can store and notify inside that window; the notification finds no waiter and the flusher then sleeps forever. Locking `log_mtx` around the store closes the window, and the notify may still happen after unlocking. `notify_all` loses the same race.",
       "refs": [
         "[thread.condition.condvar]",
         "[thread.condition]",
@@ -73,16 +74,16 @@
     {
       "id": "condition-variables-and-waiting-atomic-wait-value",
       "kind": "tricky",
-      "prompt": "In C++20, what does this program do?",
-      "code": "#include <atomic>\n#include <cstdio>\n\nint main() {\n  std::atomic<int> a{1};\n  a.wait(0);\n  std::puts(\"returned\");\n}",
+      "prompt": "Bug report: the request handler starts serving before the cache is warm. Its author meant `cache_warm.wait(true)` as \"sleep until `cache_warm` is true\". In C++20, what does `serve_requests()` do when it runs while `cache_warm` is still `false`?",
+      "code": "#include <atomic>\n#include <cstdio>\n\nstd::atomic<bool> cache_warm{false};\n\nvoid serve_requests() {\n  cache_warm.wait(true);  // intended: sleep until the cache is warm\n  std::puts(\"serving\");\n}\n\nint main() {\n  serve_requests();  // the cache warmer has not run yet\n}",
       "options": [
-        "Prints `returned`",
-        "Blocks forever, because nothing calls `notify_one`",
-        "Blocks until a spurious wakeup, then prints `returned`",
-        "Undefined behavior: `wait` needs a matching `notify`"
+        "Returns from `wait` at once and prints `serving`; the call should be `cache_warm.wait(false)`",
+        "Blocks until the warmer calls `notify_one`, as the author intended",
+        "Blocks forever here, because nothing ever notifies",
+        "Undefined behavior: `wait` is called with no thread that will notify"
       ],
       "answer": 0,
-      "explanation": "`a.wait(old)` blocks only while the value equals `old`: it loads, compares, and returns as soon as the values differ. The value is 1 and `old` is 0, so it returns at once. The tempting answer treats `wait` like a condition variable that sleeps until notified; the argument is the value you expect to change away from, not a value to wait for.",
+      "explanation": "`a.wait(old)` blocks only while the value equals `old`: it loads, compares and returns as soon as they differ. `cache_warm` is `false` and `old` is `true`, so it returns immediately, which is the bug in the report. The argument is the value to wait to change away from, so the fix is `cache_warm.wait(false)`, paired with `cache_warm = true; cache_warm.notify_all();` in the warmer.",
       "refs": [
         "[atomics.wait]",
         "[atomics.types.operations]"
@@ -91,16 +92,16 @@
     {
       "id": "condition-variables-and-waiting-notify-after-unlock",
       "kind": "tricky",
-      "prompt": "Which statement about `run` is correct?",
-      "code": "#include <condition_variable>\n#include <mutex>\n#include <thread>\n\nvoid run() {\n  std::mutex m;\n  std::condition_variable cv;\n  bool done = false;\n  std::thread([&] {\n    {\n      std::lock_guard lk(m);\n      done = true;\n    }\n    cv.notify_one();\n  }).detach();\n  std::unique_lock lk(m);\n  cv.wait(lk, [&] { return done; });\n}",
+      "prompt": "A performance refactor moved `notify_one` out of the locked scope in this helper, which runs a reload on a detached thread and waits for it, citing \"don't wake a thread just to block it on our mutex\". What did the change do?",
+      "code": "#include <condition_variable>\n#include <mutex>\n#include <thread>\n\nvoid reload_config_blocking() {\n  std::mutex m;\n  std::condition_variable cv;\n  bool done = false;\n  std::thread([&] {\n    // ... reload the config ...\n    {\n      std::lock_guard lk(m);\n      done = true;\n    }\n    cv.notify_one();  // was inside the block above\n  }).detach();\n  std::unique_lock lk(m);\n  cv.wait(lk, [&] { return done; });\n}",
       "options": [
-        "It is correct: `done` is changed under the mutex, so nothing can go wrong",
-        "It can deadlock, because the notification may be lost",
-        "It is ill-formed: a detached thread cannot capture locals by reference",
-        "It can have undefined behavior: `run` may return and destroy `cv` before the worker calls `notify_one`"
+        "Nothing harmful: `done` is still changed under the mutex, so both placements are correct",
+        "It can lose the wakeup, so `reload_config_blocking` may hang",
+        "It introduced possible undefined behavior: the function can see `done`, return and destroy `cv` before the worker calls `notify_one`",
+        "It made the code ill-formed: a detached thread may not capture locals by reference"
       ],
-      "answer": 3,
-      "explanation": "The predicate is changed under the mutex, so no wakeup is lost; the waiter either sees `done` or is already blocked when the notification arrives. The problem is lifetime: after the worker unlocks, `run` may see `done`, for instance through a spurious wakeup or before ever blocking, return, and destroy `cv` while the worker is still about to call `notify_one` on it. Calling `notify_one` before the lock is released prevents this, because `run` cannot return from `wait` until it reacquires `m`.",
+      "answer": 2,
+      "explanation": "Because `done` is changed under the mutex, no wakeup is lost, and in general notifying after unlocking is fine. The problem here is lifetime: once the worker unlocks, the waiter can observe `done` (before ever blocking, or on a spurious wakeup), return, and destroy `cv` and `m` while the worker is still about to call `notify_one` on `cv`. With the notify inside the locked scope, `wait` cannot return until it reacquires `m`, which is after the notification has finished.",
       "refs": [
         "[thread.condition.condvar]",
         "[basic.life]"
@@ -109,16 +110,16 @@
     {
       "id": "condition-variables-and-waiting-two-mutexes",
       "kind": "standardese",
-      "prompt": "Threads running `a` and `b` are both blocked on `cv` at the same time. What does the standard say?",
-      "code": "#include <atomic>\n#include <condition_variable>\n#include <mutex>\n\nstd::condition_variable cv;\nstd::mutex m1, m2;\nstd::atomic<bool> ready{false};\n\nvoid a() {\n  std::unique_lock lk(m1);\n  cv.wait(lk, [] { return ready.load(); });\n}\n\nvoid b() {\n  std::unique_lock lk(m2);\n  cv.wait(lk, [] { return ready.load(); });\n}",
+      "prompt": "To share one wakeup channel, the market-data feed and the audit logger wait on the same condition variable, each under its own mutex, and both can be blocked at once. A reviewer asks whether that is allowed. What does the standard say?",
+      "code": "#include <atomic>\n#include <condition_variable>\n#include <mutex>\n\nstd::condition_variable shutdown_cv;\nstd::mutex feed_mtx, audit_mtx;\nstd::atomic<bool> shutting_down{false};\n\nvoid market_data_feed() {\n  std::unique_lock lk(feed_mtx);\n  shutdown_cv.wait(lk, [] { return shutting_down.load(); });\n}\n\nvoid audit_logger() {\n  std::unique_lock lk(audit_mtx);\n  shutdown_cv.wait(lk, [] { return shutting_down.load(); });\n}",
       "options": [
-        "It is fine: each waiter reacquires its own mutex on wakeup",
-        "It is fine, but only `notify_all` is guaranteed to wake both",
-        "Undefined behavior: concurrent waiters must all use the same mutex",
-        "Ill-formed: a condition variable is bound to one mutex at construction"
+        "Undefined behavior: all threads waiting at the same time must supply the same mutex",
+        "Allowed: each waiter reacquires its own mutex when it wakes",
+        "Allowed, but only `notify_all` is guaranteed to wake both",
+        "Ill-formed: a condition variable is bound to one mutex when it is constructed"
       ],
-      "answer": 2,
-      "explanation": "A precondition of `std::condition_variable::wait` is that either no other thread is waiting on the object, or every concurrently waiting thread passed a lock on the same mutex. Two waiters with `m1` and `m2` violate it, so the behavior is undefined. Nothing binds the mutex at construction, which is why the code compiles; the constraint is on how waits overlap at run time. Using different mutexes at different, non-overlapping times is allowed.",
+      "answer": 0,
+      "explanation": "A precondition of `std::condition_variable::wait` is that either no other thread is waiting on the object, or every concurrently waiting thread passed a lock on the same mutex. Two overlapping waits under `feed_mtx` and `audit_mtx` violate it, so the behavior is undefined. Nothing ties the mutex to the object at construction, which is why it compiles; using different mutexes at different, non-overlapping times is allowed.",
       "refs": [
         "[thread.condition.condvar]"
       ]
@@ -126,16 +127,16 @@
     {
       "id": "condition-variables-and-waiting-stop-token-wait",
       "kind": "standardese",
-      "prompt": "In C++20, what does this program print?",
-      "code": "#include <condition_variable>\n#include <cstdio>\n#include <mutex>\n#include <stop_token>\n\nint main() {\n  std::mutex m;\n  std::condition_variable_any cv;\n  std::stop_source src;\n  src.request_stop();\n  std::unique_lock lk(m);\n  bool r = cv.wait(lk, src.get_token(), [] { return false; });\n  std::printf(\"%d\\n\", r);\n}",
+      "prompt": "A unit test for a worker's shutdown path requests stop before the worker reaches its wait, with the job queue empty. The test's author expects the wait to block until someone notifies. In C++20, what does it print?",
+      "code": "#include <condition_variable>\n#include <cstdio>\n#include <mutex>\n#include <queue>\n#include <stop_token>\n\nint main() {\n  std::mutex queue_mtx;\n  std::condition_variable_any queue_cv;\n  std::queue<int> jobs;\n  std::stop_source shutdown;\n  shutdown.request_stop();\n\n  std::unique_lock lk(queue_mtx);\n  bool got_job = queue_cv.wait(lk, shutdown.get_token(),\n                               [&] { return !jobs.empty(); });\n  std::printf(\"%d\\n\", got_job);\n}",
       "options": [
         "`1`, because the wait ended without a timeout",
         "`0`",
-        "Nothing: it blocks forever, because nobody notifies `cv`",
-        "Nothing: a stop request makes the wait throw"
+        "Nothing: it blocks forever, because nobody notifies `queue_cv`",
+        "Nothing: the wait throws because stop was requested"
       ],
       "answer": 1,
-      "explanation": "The stop-aware `wait` is specified as `while (!stoken.stop_requested()) { if (pred()) return true; wait(lock); } return pred();`. Stop was already requested, so the loop body never runs and the function returns `pred()`, which is `false`. The result always reports the predicate, so a `false` return means stop was requested while the condition still did not hold. Nothing is thrown, and no notification is needed.",
+      "explanation": "The stop-aware `wait` is specified as `while (!stoken.stop_requested()) { if (pred()) return true; wait(lock); } return pred();`. Stop is already requested, so the loop body never runs and it returns `pred()`, which is `false` for an empty queue. The result always reports the predicate, so `false` means \"stop requested and still no job\"; nothing throws and no notification is needed.",
       "refs": [
         "[thread.condvarany.intwait]"
       ]

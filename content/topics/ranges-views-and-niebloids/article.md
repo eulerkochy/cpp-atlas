@@ -39,7 +39,7 @@ C++20 Ranges rebuilds algorithms around three ideas: **iterator-sentinel pairs**
 
 Under `[range.range]`, a type `R` satisfies `std::ranges::range` when `std::ranges::begin(r)` yields an `input_or_output_iterator` and `std::ranges::end(r)` yields a `sentinel_for<iterator_t<R>>`. Because the sentinel type `S` need not match the iterator type `I`, loops terminate on abstract conditions—such as reaching `'\0'`, exhausting a finite count (`std::default_sentinel_t`), or never terminating (`std::unreachable_sentinel_t`)—without fabricating dummy end iterators.
 
-A `std::ranges::view` refines `range` by opting into `std::ranges::enable_view<T>` and promising **O(1) move construction, move assignment, and destruction** independent of element count. After defect report P2325R3, `view` no longer requires `default_initializable`—allowing closures with captureless or capturing non-default-constructible lambdas to model `view`.
+A `std::ranges::view` refines `range` by opting into `std::ranges::enable_view<T>` and promising **O(1) move construction, move assignment, and destruction** independent of element count. After defect report P2325R3, `view` no longer requires `default_initializable`—so a view type that can only be constructed from the range it adapts, or one that stores a capturing lambda or other non-default-constructible member, still models `view`.
 
 When you pipe a range into `std::views::all(r)`:
 
@@ -66,6 +66,12 @@ void inspect_const_and_ownership() {
 ```
 
 > **Pitfall.** `std::ranges::filter_view` and `drop_while_view` must locate the first matching element in amortized O(1) time, so they **cache the result of `begin()`** inside the view object. Because caching mutates internal state, `begin()` is non-`const`—meaning `const filter_view` does not even satisfy `std::ranges::range`. Accept views by forwarding reference `auto&&` or value, not `const auto&`.
+
+::quiz ranges-views-and-niebloids-lazy
+
+::quiz ranges-views-and-niebloids-q1
+
+::quiz ranges-views-and-niebloids-q2
 
 ## Borrowed ranges and std::ranges::dangling
 
@@ -96,6 +102,8 @@ Algorithms returning iterators into an input range return `std::ranges::borrowed
 
 > **Standardese.** Under `[range.dangling]`, `std::ranges::dangling` is an empty class type constructible from any arguments. Algorithms returning `borrowed_iterator_t<R>` still run and return `dangling` when `R` is a non-borrowed rvalue, allowing callers to ignore the result safely while blocking accidental dereferencing.
 
+::quiz ranges-views-and-niebloids-q4
+
 ## CPOs, niebloids, and pipeable adaptors
 
 Two distinct mechanisms power `std::ranges` syntax, and standardese keeps them sharply separated:
@@ -113,6 +121,8 @@ A **Customization Point Object (CPO)** such as `std::ranges::begin`, `std::range
 A **niebloid**—the community name for `std::ranges` algorithm entities such as `std::ranges::sort` and `std::ranges::find`—serves the opposite goal: **preventing ADL**. When a caller writes `using std::ranges::find; find(my_vec, 42);`, ordinary unqualified lookup finds a non-function entity (implemented as an `inline constexpr` function object in standard libraries), which inhibits Argument-Dependent Lookup into user namespaces. Unlike classic `std::sort`, niebloids also accept **projections** (`std::ranges::sort(users, {}, &User::id)`) because they are not restricted by function-template overload resolution quirks.
 
 Pipeability (`r | adaptor`) comes from **Range Adaptor Closure Objects**. Calling `std::views::filter(pred)` returns a closure object implementing `operator|`. Since C++23, user types can inherit from `std::ranges::range_adaptor_closure<Derived>` to participate identically in `|` pipelines and compose with standard views (`views::filter(p) | my_closure()`).
+
+::quiz ranges-views-and-niebloids-q5
 
 ## Materializing pipelines with std::ranges::to
 

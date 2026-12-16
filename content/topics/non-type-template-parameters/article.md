@@ -79,6 +79,8 @@ Scale<1.0> fine;
 
 For a class-type parameter, the argument copy-initializes the parameter, so a constexpr converting constructor works: given `struct Q { int v; constexpr Q(int x) : v(x) {} };`, writing `X<5>` for `template<Q P> struct X` is fine.
 
+::quiz non-type-template-parameters-int-to-double
+
 ## Pointer and reference arguments
 
 Before C++17, an argument for a pointer or reference parameter had to be spelled as the address of, or the name of, an object or function with linkage. C++17 relaxed that to any constant expression, then listed what the pointer or reference may not designate: a temporary, a string literal, the result of `typeid`, the predefined `__func__` variable, and, in C++17 only, any subobject. C++20 allows subobjects, so `&arr[1]` and `&obj.member` became valid arguments, while subobjects of the forbidden objects remain forbidden.
@@ -104,6 +106,8 @@ void f() {
 
 A reference parameter cannot bind to a temporary either, so `template<const int& R>` does not accept `X<42>`.
 
+::quiz non-type-template-parameters-string-literal
+
 ## auto parameters
 
 C++17 lets a parameter be declared with a placeholder. `template<auto V>` deduces the parameter's type from the argument, as if by `auto x = argument;`, and `template<decltype(auto) V>` deduces it as `decltype` would, which can make it a reference. A pack `template<auto... Vs>` may hold values of different types.
@@ -123,6 +127,8 @@ List<1, 'c', true> mixed;                       // int, char, bool
 
 Since C++20 a placeholder also accepts class values. `template<auto V>` given `Point{1, 2}` deduces `Point`, provided the deduced type is structural; if it is not, the program is ill-formed.
 
+::quiz non-type-template-parameters-auto-identity
+
 ## Template-argument equivalence
 
 [temp.type] decides when two specializations are the same. Two values of an NTTP are template-argument-equivalent when they have the same type and integral values compare equal, floating-point values are identical, pointers have the same pointer value, pointers to members refer to the same member or are both null, references refer to the same entity, and class values have equivalent subobjects and reference members, recursively.
@@ -139,6 +145,8 @@ static_assert(std::is_same_v<F<0.5>, F<1.0 / 2>>); // same value, same type
 ```
 
 Pointers compare by address, not by what they point to. Two distinct arrays holding the same characters give two different specializations, because the identity of the object is the value. Class-type parameters work the other way round and compare their contents, which is exactly why a wrapper that stores characters by value can do what a `const char*` parameter cannot.
+
+::quiz non-type-template-parameters-negative-zero
 
 ## Class-type parameters and template parameter objects
 
@@ -178,6 +186,8 @@ int main() { std::puts(Name<"hello">::get()); }  // prints hello
 ```
 
 Two `Name<"hello">` written in different files are the same type, because the arguments are compared character by character rather than by address.
+
+::quiz non-type-template-parameters-fixed-string
 
 ### Lambdas as arguments
 

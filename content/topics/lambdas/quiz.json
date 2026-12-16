@@ -3,51 +3,69 @@
     {
       "id": "lambdas-q1",
       "kind": "warmup",
-      "prompt": "Why does `[x]() { ++x; }` fail to compile when `x` is a local `int`, and how does `mutable` fix it?",
-      "code": "int x = 0;\nauto bad = [x]() { ++x; };\nauto ok  = [x]() mutable { ++x; };",
+      "prompt": "A teammate's retry helper failed to compile with \"increment of read-only variable `attempts`\". They added `mutable`, it compiled, and they shipped it. What does the log line print?",
+      "code": "#include <cstdio>\n\nint main() {\n    int attempts = 0;\n    auto retry_send = [attempts]() mutable {\n        ++attempts;\n        // ... resend the packet ...\n    };\n    retry_send();\n    retry_send();\n    retry_send();\n    std::printf(\"attempts=%d\\n\", attempts);\n}",
       "options": [
-        "`x` is captured by `const int&` unless `mutable` switches it to `int&`.",
-        "Capturing `x` by value always makes `x` `const` everywhere in the enclosing function.",
-        "Lambdas cannot store non-static integer members without `mutable`.",
-        "The synthesized `operator()` is `const`-qualified by default, so `mutable` removes `const` to allow modifying the closure's copy of `x`."
+        "`attempts=3`",
+        "`attempts=1`",
+        "`attempts=0`",
+        "It is still ill-formed: `mutable` cannot be used with a by-value capture"
       ],
-      "answer": 3,
-      "explanation": "A lambda lowers to a closure class whose `operator()` is `const` by default (`[expr.prim.lambda.closure]/5`), preventing modification of by-value captured data members. Adding `mutable` drops the `const` qualifier from `operator()`, letting the closure mutate its own copy of `x` without changing the caller's `x`.",
+      "answer": 2,
+      "explanation": "The closure's `operator()` is `const` by default, which is why `++attempts` on a by-value capture was rejected; `mutable` removes that `const`. But the closure still holds its own copy of `attempts`, so the three calls increment the copy to 3 while the local `attempts` in `main` stays 0. To count in the caller's variable, capture by reference with `[&attempts]`, which needs no `mutable`.",
       "refs": [
-        "[expr.prim.lambda.closure]"
+        "[expr.prim.lambda.closure]",
+        "[expr.prim.lambda.capture]"
       ]
     },
     {
       "id": "lambdas-q2",
       "kind": "warmup",
-      "prompt": "Why does `auto bump = [&x]() { ++x; };` compile without `mutable`, even though `operator()` is still `const`?",
-      "code": "int x = 0;\nauto bump = [&x]() { ++x; };\nbump();",
+      "prompt": "In review of a request logger, someone comments: \"`on_write` modifies `total_bytes` but isn't `mutable`, so this can't compile.\" What actually happens?",
+      "code": "#include <cstddef>\n#include <cstdio>\n#include <string_view>\n\nint main() {\n    std::size_t total_bytes = 0;\n    auto on_write = [&total_bytes](std::string_view chunk) {\n        total_bytes += chunk.size();\n    };\n    on_write(\"GET /index.html\\n\");\n    on_write(\"200 OK\\n\");\n    std::printf(\"%zu\\n\", total_bytes);\n}",
       "options": [
-        "The closure stores a reference member `int&`, and a `const` member function can mutate the object a reference member refers to.",
-        "Reference captures automatically add `mutable` to the lambda.",
-        "Inside a lambda, `operator()` becomes non-`const` whenever `&` appears in the capture list.",
-        "`++x` resolves to a global variable lookup instead of a closure member."
+        "It is ill-formed: the call operator is `const`, so any modification inside the body needs `mutable`",
+        "It compiles and prints `23`: the closure holds a reference, and a `const` call operator may modify what a reference member refers to",
+        "It compiles but prints `0`: without `mutable` the lambda updates a private copy of `total_bytes`",
+        "It compiles only because a capture with `&` makes the call operator non-`const`"
       ],
-      "answer": 0,
-      "explanation": "In C++, `const` on a member function applies to the closure object's direct members, not deeply through pointers or references. Because `[&x]` gives the closure an `int&` member, `const` prevents rebinding that reference (impossible anyway), while `++x` mutates the external `int` freely.",
+      "answer": 1,
+      "explanation": "`[&total_bytes]` gives the closure a reference to the caller's variable, and the call operator stays `const`. `const` on a member function protects the object's own members, not the objects that references or pointers lead to, so `total_bytes += ...` updates the variable in `main` and the program prints 23. `mutable` is only needed to modify by-value captures, which are the closure's own data.",
       "refs": [
         "[expr.prim.lambda.capture]",
         "[expr.prim.lambda.closure]"
       ]
     },
     {
+      "id": "lambdas-c-callback",
+      "kind": "warmup",
+      "prompt": "Wiring up a C logging library fails with \"cannot convert lambda to `void (*)(const char*)`\". Which change makes `install_logging` compile?",
+      "code": "#include <cstdio>\n#include <string>\n\n// From a C logging library:\nextern \"C\" void set_log_handler(void (*handler)(const char* msg));\n\nvoid install_logging(const std::string& prefix) {\n    set_log_handler([prefix](const char* msg) {\n        std::printf(\"%s %s\\n\", prefix.c_str(), msg);\n    });\n}",
+      "options": [
+        "Put a unary `+` in front of the lambda to force the conversion to a function pointer",
+        "Wrap the lambda in a `std::function<void(const char*)>` and pass that",
+        "Add `mutable` so the lambda can be called through a non-`const` pointer",
+        "Drop the capture: store the prefix in a namespace-scope variable that a captureless lambda reads"
+      ],
+      "answer": 3,
+      "explanation": "Only a lambda with no captures has a conversion to a function pointer, because a plain function pointer has nowhere to carry the captured `prefix`. A captureless lambda can read a namespace-scope (or static) variable without capturing it, so it converts. Unary `+` only triggers a conversion that already exists, so `+[prefix](...)` is still an error, and `std::function` has no conversion to a raw function pointer either. C APIs that take a `void*` user-data argument are the usual way to pass state.",
+      "refs": [
+        "[expr.prim.lambda.closure]"
+      ]
+    },
+    {
       "id": "lambdas-q3",
       "kind": "tricky",
-      "prompt": "Inside a member function of `Widget`, what happens if you return `[=]() { return id; }` and the `Widget` is destroyed before the returned lambda runs?",
-      "code": "struct Widget {\n    int id = 42;\n    auto make_reader() const {\n        return [=]() { return id; };\n    }\n};",
+      "prompt": "Bug report: the audit worker sometimes crashes or logs garbage after a `Session` is closed. GCC and Clang also warn about the lambda. Which change fixes the crash?",
+      "code": "#include <functional>\n#include <string>\n#include <utility>\n#include <vector>\n\nstd::vector<std::function<std::string()>> pending_jobs;  // drained later by a worker\n\nclass Session {\npublic:\n    explicit Session(std::string id) : session_id_(std::move(id)) {}\n    void schedule_audit() const {\n        pending_jobs.push_back([=] { return \"audit \" + session_id_; });\n    }\nprivate:\n    std::string session_id_;\n};",
       "options": [
-        "It returns `42` safely because `[=]` copies `id` by value into the closure.",
-        "It copies `*this` by value in C++17 and later.",
-        "It stores the `this` pointer by value, so invoking the returned lambda after `Widget` dies reads through a dangling pointer (UB).",
-        "It fails to compile in C++17 and C++23."
+        "Capture the value explicitly, `[id = session_id_]` (or `[*this]`), so the job no longer reads through the `Session`",
+        "Write `[=, this]` instead of `[=]`, which is the C++20 spelling of the same capture",
+        "Nothing in the lambda: `[=]` already copied `session_id_`, so the bug must be elsewhere",
+        "Mark the lambda `mutable` so it owns its copy of `session_id_`"
       ],
-      "answer": 2,
-      "explanation": "Inside a member function, `id` is `this->id`, so `[=]` implicitly captures the `this` pointer—not a copy of `id` or `*this`. Calling the closure after `Widget` is destroyed is undefined behavior. C++20 deprecated implicit `this` capture via `[=]` in favor of explicit `[=, this]` or by-value `[=, *this]`.",
+      "answer": 0,
+      "explanation": "`session_id_` inside a member function means `this->session_id_`, so `[=]` captures the `this` pointer, not the string, and a job that runs after the `Session` dies reads through a dangling pointer, which is undefined behaviour. C++20 deprecated this implicit `this` capture, which is the warning both compilers give. `[=, this]` silences the warning but keeps the same pointer and the same bug; `[id = session_id_]` or `[*this]` copies the data into the closure.",
       "refs": [
         "[expr.prim.lambda.capture]"
       ]
@@ -55,34 +73,52 @@
     {
       "id": "lambdas-q4",
       "kind": "tricky",
-      "prompt": "What is the value of `same` when comparing the types of two identical empty lambda expressions?",
-      "code": "constexpr bool same = std::is_same_v<decltype([]{}), decltype([]{})>;",
+      "prompt": "An order book keeps live bids and a snapshot, each in a `std::set` with a C++20 lambda comparator written inline. The two comparators are token-for-token identical. What does the compiler say about `take_snapshot`?",
+      "code": "#include <set>\n\nstruct Order { int id; double price; };\n\nstd::set<Order, decltype([](const Order& a, const Order& b) { return a.price < b.price; })> bids;\nstd::set<Order, decltype([](const Order& a, const Order& b) { return a.price < b.price; })> snapshot;\n\nvoid take_snapshot() {\n    snapshot = bids;\n}",
       "options": [
-        "`true`, because captureless lambdas have a canonical empty closure type.",
-        "`false`, because each lambda expression generates its own unique unnamed closure type.",
-        "`true` in C++20+, since captureless lambdas became default-constructible.",
-        "Ill-formed, because lambdas cannot appear inside `decltype`."
+        "Nothing: identical captureless lambdas have the same closure type, so both sets have the same type",
+        "Nothing: since C++20 captureless closures are assignable, so the sets can be assigned to each other",
+        "It is ill-formed: each lambda expression has its own closure type, so `bids` and `snapshot` have different set types",
+        "It is ill-formed: a lambda cannot appear inside `decltype`"
       ],
-      "answer": 1,
-      "explanation": "Under `[expr.prim.lambda.closure]/1`, every lambda expression introduces a unique unnamed class type distinct from all others—even with identical bodies and captures. Since C++20, lambdas are also valid in unevaluated operands like `decltype([]{})`.",
+      "answer": 2,
+      "explanation": "Every lambda expression creates a new, unique closure type, even when the text is identical, so the two `std::set` specializations are unrelated types and there is no `operator=` between them. The C++20 change that made captureless closures default-constructible and assignable is what lets each set work at all; it does not merge the types. The fix is a single alias, `using ByPrice = decltype([](...){...});`, used for both sets. Lambdas in `decltype` have been allowed since C++20.",
       "refs": [
         "[expr.prim.lambda.closure]",
         "[expr.prim.lambda.general]"
       ]
     },
     {
+      "id": "lambdas-mutable-copied",
+      "kind": "tricky",
+      "prompt": "A ticket dispenser fills a batch with `std::generate` and then hands out the next ticket from the same generator. A customer reports a duplicate ticket number. What does this print?",
+      "code": "#include <algorithm>\n#include <cstdio>\n#include <vector>\n\nint main() {\n    auto next_ticket = [n = 100]() mutable { return ++n; };\n    std::vector<int> batch(3);\n    std::generate(batch.begin(), batch.end(), next_ticket);\n    int last = batch.back();\n    int next = next_ticket();\n    std::printf(\"%d %d\\n\", last, next);\n}",
+      "options": [
+        "`103 104`",
+        "`103 101`",
+        "`101 101`",
+        "Unspecified: `std::generate` may copy the generator any number of times"
+      ],
+      "answer": 1,
+      "explanation": "`std::generate` takes the generator by value, so it advances its own copy of the closure, producing 101, 102 and 103. The `n` inside `next_ticket` is untouched, so the next call returns 101 again, which duplicates the first ticket. A `mutable` lambda's state lives in the closure object, and copying the closure copies the state. Pass `std::ref(next_ticket)` to make the algorithm advance the original. The algorithm calls one generator in turn for each element, so the batch itself is well defined.",
+      "refs": [
+        "[expr.prim.lambda.closure]",
+        "[alg.generate]"
+      ]
+    },
+    {
       "id": "lambdas-q5",
       "kind": "standardese",
-      "prompt": "When `N` is a local `constexpr int N = 10;` variable inside `main`, why does `auto f = []() { return N + 1; };` compile with an empty capture list `[]`?",
-      "code": "int main() {\n    constexpr int N = 10;\n    auto f = []() { return N + 1; };\n    return f();\n}",
+      "prompt": "In a game loop, `clamp_speed` used `if (v > kMaxSpeed) return kMaxSpeed; return v;` inside a `[]` lambda and compiled. A cleanup replaced the body with `std::min`, and now the build fails with \"`kMaxSpeed` is not captured\". Why?",
+      "code": "#include <algorithm>\nint clamp_speed(int requested) {\n    constexpr int kMaxSpeed = 120;\n    auto clamp = [](int v) { return std::min(v, kMaxSpeed); };\n    return clamp(requested);\n}",
       "options": [
-        "Reading `N` for its integral constant value does not odr-use `N`, so `[expr.prim.lambda.capture]` requires no capture.",
-        "All `constexpr` local variables are silently given static storage duration.",
-        "`[]` automatically captures local variables that fit in a CPU register.",
-        "It only compiles in C++23; C++20 required `[N]` here."
+        "`std::min` takes `const int&`, and binding a reference to `kMaxSpeed` odr-uses it, so it must now be captured",
+        "`std::min` is not `constexpr`, so `kMaxSpeed` loses its constant status inside the call",
+        "The old version only compiled through a compiler extension; any use of a local in a `[]` lambda needs a capture",
+        "Lambdas with an empty capture list cannot call functions from namespace `std`"
       ],
       "answer": 0,
-      "explanation": "A lambda may refer to a reaching local variable without capturing it if that variable is not odr-used (`[expr.prim.lambda.capture]/4`, `[basic.def.odr]`). Because `N + 1` reads `N`'s constant value immediately without taking `&N` or binding a reference to `N`, no capture is needed.",
+      "explanation": "A lambda only has to capture a local variable it odr-uses. Reading a `constexpr` local for its value (an lvalue-to-rvalue conversion) is not an odr-use, so the original body needed no capture. `std::min` takes its arguments by `const int&`, and binding a reference to `kMaxSpeed` needs the object itself, which is an odr-use, so `[]` is no longer enough. `std::min` has been `constexpr` since C++14, so constant evaluation is not the problem.",
       "refs": [
         "[expr.prim.lambda.capture]",
         "[basic.def.odr]"
@@ -91,16 +127,16 @@
     {
       "id": "lambdas-q6",
       "kind": "standardese",
-      "prompt": "Which restriction applies to C++23 lambdas declared with a `static` function call operator (`[](int x) static { ... }`)?",
-      "code": "auto scale = [](int x) static { return x * 2; };",
+      "prompt": "A performance-minded colleague adds the C++23 `static` specifier to an event-dispatch lambda \"to drop the hidden `this` pointer\". GCC and Clang both reject it. Which rule applies?",
+      "code": "#include <vector>\n\nstruct Event { int code; };\n\nclass Dispatcher {\npublic:\n    void handle(const Event& e) { handled_.push_back(e.code); }\n    auto make_sink() {\n        return [this](const Event& e) static { handle(e); };\n    }\nprivate:\n    std::vector<int> handled_;\n};",
       "options": [
-        "They cannot convert to a plain function pointer.",
-        "They cannot be `constexpr`.",
-        "They cannot have any captures and cannot be combined with `mutable` or an explicit object parameter.",
-        "They can only appear at namespace scope."
+        "`static` lambdas cannot take parameters by reference",
+        "`static` on a lambda is a C++26 feature, so C++23 compilers reject it",
+        "A `static` lambda cannot convert to a function pointer, and `make_sink`'s return type needs one",
+        "A lambda declared `static` must have no captures, so `[this]` is ill-formed"
       ],
-      "answer": 2,
-      "explanation": "In C++23 (`[expr.prim.lambda.general]` and `[expr.prim.lambda.closure]`), making `operator()` a `static` member function removes the implicit closure object parameter (`this`), so the closure cannot access captured members (`capture-default` or captures are ill-formed), nor can `static` be combined with `mutable` or `this auto`.",
+      "answer": 3,
+      "explanation": "A `static` call operator has no object parameter, so there is no closure object to hold captures, and the standard requires a `static` lambda to have an empty capture list; it also cannot be combined with `mutable` or an explicit object parameter. Here the lambda needs `this` to call `handle`, so `static` is the wrong tool. `static` lambdas are C++23, take any parameter types, and still convert to function pointers.",
       "refs": [
         "[expr.prim.lambda.general]",
         "[expr.prim.lambda.closure]"

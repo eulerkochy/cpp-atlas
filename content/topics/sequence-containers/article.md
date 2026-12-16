@@ -62,6 +62,8 @@ The block structure of `deque` is an implementation technique rather than a requ
 
 `forward_list` has no `size()` at all. The standard leaves it out so the container costs no more than a hand-written singly linked list. It also has no `push_back` and no `insert`, only `insert_after` and `erase_after`, because a node cannot reach its predecessor.
 
+::quiz sc-forward-list-size
+
 ## Growth, `reserve` and `shrink_to_fit`
 
 `vector::push_back` is amortized constant time because capacity grows geometrically. The standard does not say what the factor is, only that `capacity()` is at least `size()` and that reallocation happens only when a larger size would exceed the capacity. Do not assume doubling.
@@ -84,6 +86,8 @@ void demo() {
 `shrink_to_fit` is explicitly a non-binding request. An implementation may ignore it, and if it does reallocate, everything is invalidated. If you must release the storage, destroy the vector or swap it with an empty one.
 
 A `deque` has no `capacity`, `reserve` or `data`. `list` and `forward_list` have none of these either: there is nothing to reserve when every element is its own allocation.
+
+::quiz sc-reserve-is-not-resize
 
 ## Reallocation and `noexcept` moves
 
@@ -136,6 +140,8 @@ void f(std::vector<P>& v, std::vector<std::string>& s) {
 
 The argument may even alias an element: `v.push_back(v[0])` is required to work, even when it reallocates, so implementations construct the new element before destroying the old block.
 
+::quiz sc-explicit-ctor
+
 ## `deque` and `list`: what stays put
 
 `deque` keeps its element blocks where they are when you add at either end. The index of blocks may be rebuilt, so every iterator is invalidated, but no element moves, so references and pointers survive. Inserting or erasing in the middle shifts elements and invalidates everything.
@@ -170,6 +176,8 @@ Splicing a range `[first, last)` from a different list is linear in the length o
 
 `forward_list` has the matching operations with `_after` names: `splice_after`, `insert_after`, `erase_after`, and `before_begin()` to get a position before the first element. `merge`, `sort`, `reverse`, `remove` and `unique` are member functions on both list types, because the generic algorithms need random access or cannot relink nodes.
 
+::quiz sc-deque-reference
+
 ## Erasing and the C++20 and C++23 additions
 
 Removing elements by value or predicate used to mean the erase-remove idiom: `v.erase(std::remove_if(...), v.end())`. C++20 added non-member `std::erase(c, value)` and `std::erase_if(c, pred)` for `vector`, `deque`, `list` and `forward_list`, and `erase_if` for the associative containers too. They return the number of removed elements. For `list` and `forward_list` they call the member `remove_if`, which relinks nodes; for `vector` and `deque` they do the erase-remove idiom.
@@ -184,6 +192,8 @@ void demo() {
   (void)n;
 }
 ```
+
+::quiz sc-erase-if
 
 C++23 added range-aware members. `insert_range(pos, rg)` inserts a whole range and returns an iterator to the first inserted element. `append_range(rg)` adds at the end and returns `void`. `assign_range` replaces the contents. `forward_list` has `insert_range_after` and `prepend_range` instead. They avoid the temporary container and let `vector` allocate once when the range's size is known. The inserted range must not overlap the container itself.
 

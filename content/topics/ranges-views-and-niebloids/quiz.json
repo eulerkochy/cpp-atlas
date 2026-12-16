@@ -3,91 +3,146 @@
     {
       "id": "ranges-views-and-niebloids-q1",
       "kind": "warmup",
-      "prompt": "Why does const std::ranges::filter_view fail to satisfy std::ranges::range?",
-      "code": "std::vector<int> v{1, 2, 3, 4};\nconst auto evens = v | std::views::filter([](int x) { return x % 2 == 0; });",
+      "prompt": "A logging helper takes its range by `const auto&`. Passing a `std::vector` works, but passing the filtered view fails with \"passing `const filter_view` as `this` argument discards qualifiers\". What is the cause, and the fix?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <vector>\n\nvoid log_levels(const auto& levels) {\n    for (int lvl : levels)\n        std::printf(\"level %d\\n\", lvl);\n}\n\nvoid flush_warnings(const std::vector<int>& levels) {\n    auto warnings = levels | std::views::filter([](int lvl) { return lvl >= 3; });\n    log_levels(levels);       // fine\n    // log_levels(warnings);  // error: no matching begin() for const filter_view\n    (void)warnings;\n}",
       "options": [
-        "filter_view deletes its const copy constructor",
-        "filter_view caches the first matching position inside begin() to guarantee O(1) amortized begin(), so begin() must mutate internal state and cannot be const",
-        "All views in C++20 prohibit const qualification",
-        "filter_view stores elements inside a mutable std::vector"
+        "The lambda's call operator is not `const`; mark the lambda `mutable`",
+        "Views are move-only, so they cannot bind to `const&`; pass `std::move(warnings)`",
+        "`filter_view::begin()` caches the first match and so is non-`const`; take the parameter as `auto&&` (or by value)",
+        "The view still refers to `levels`; wrap it in `std::views::all` before passing it"
       ],
-      "answer": 1,
-      "explanation": "To satisfy the O(1) amortized begin() requirement of std::ranges::range, filter_view caches the iterator to the first element matching the predicate on its first begin() call. Because that mutates a member cache, filter_view only provides non-const begin().",
-      "refs": ["[range.filter.view]", "[range.view]"]
+      "answer": 2,
+      "explanation": "A range's `begin()` must be amortized O(1), so `filter_view` searches for the first match once and stores the result inside the view; that makes `begin()` a non-`const` member, and `const filter_view` does not model `range` at all. A forwarding reference or by-value parameter keeps the view non-`const`. Views are not move-only here (this one is copyable, and `const&` binds to anything), and the lambda is fine: the predicate is invoked through a `const` call operator already.",
+      "refs": [
+        "[range.filter.view]",
+        "[range.range]"
+      ]
     },
     {
       "id": "ranges-views-and-niebloids-q2",
       "kind": "warmup",
-      "prompt": "What does std::views::all(make_vec()) produce when given a non-view rvalue std::vector<int>?",
-      "code": "std::vector<int> make_vec();\nauto adapted = std::views::all(make_vec());",
+      "prompt": "In review, a colleague flags this pricing helper: \"`load_prices()` returns a temporary, so `with_fee` holds a dangling reference by the time the loop runs. Store the vector in a local first.\" Is the comment right (C++23)?",
+      "code": "#include <ranges>\n#include <vector>\n\nstd::vector<double> load_prices();\n\ndouble sum_with_fee() {\n    auto with_fee = load_prices()\n                  | std::views::transform([](double p) { return p * 1.002; });\n    double total = 0;\n    for (double p : with_fee)  // the vector from load_prices() is long gone... or is it?\n        total += p;\n    return total;\n}",
       "options": [
-        "A compilation error because temporary containers cannot become views",
-        "A std::ranges::ref_view holding a dangling pointer to the temporary vector",
-        "A std::ranges::dangling placeholder",
-        "A std::ranges::owning_view<std::vector<int>> that moves and owns the vector inside the view"
+        "No: `views::all` turns the rvalue vector into an `owning_view`, so the vector is moved into `with_fee` and lives as long as the view",
+        "Yes: the pipeline wraps the temporary in a `ref_view`, which dangles after the full-expression",
+        "No, but only because the temporary's lifetime is extended to match `with_fee`, as when binding to a `const&`",
+        "The code is ill-formed: rvalue containers cannot be piped into range adaptors"
       ],
-      "answer": 3,
-      "explanation": "Since P2415R2 (a C++20 DR), std::views::all wraps non-view rvalue ranges in std::ranges::owning_view, moving the temporary container into the view so pipe chains like make_vec() | views::transform(...) stay valid.",
-      "refs": ["[range.all]", "[range.owning.view]"]
+      "answer": 0,
+      "explanation": "Piping a range into an adaptor goes through `views::all`: lvalue containers become `ref_view`, and non-view rvalues become `owning_view`, which move-constructs the container into the view object (P2415R2, applied to C++20 as a defect report). `with_fee` therefore owns the prices. No lifetime extension is involved; the temporary itself still dies at the semicolon, its contents having been moved out. Before P2415, rvalue containers were rejected, which is where the 'ill-formed' memory comes from.",
+      "refs": [
+        "[range.all]",
+        "[range.owning.view]"
+      ]
+    },
+    {
+      "id": "ranges-views-and-niebloids-lazy",
+      "kind": "warmup",
+      "prompt": "Someone adds a counter to an access-log parser to see how often the parse step runs. What does this print?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <string_view>\n#include <vector>\n\nint main() {\n    std::vector<std::string_view> lines{\"GET /\", \"POST /login\", \"GET /health\", \"PUT /cfg\"};\n    int parses = 0;\n    auto parsed = lines | std::views::transform([&](std::string_view line) {\n        ++parses;\n        return line.size();\n    });\n    std::printf(\"%d\\n\", parses);\n    for (std::size_t len : parsed | std::views::take(2))\n        (void)len;\n    std::printf(\"%d\\n\", parses);\n}",
+      "options": [
+        "`4` then `4`",
+        "`0` then `2`",
+        "`4` then `6`",
+        "`0` then `4`"
+      ],
+      "answer": 1,
+      "explanation": "Building a pipeline only stores the source and the function; `transform_view` calls the lambda when an iterator is dereferenced. Nothing is read before the first `printf`, and `take(2)` stops the loop after dereferencing two elements, so the lambda has run exactly twice. Expecting `4` first is the eager, `std::transform`-into-a-vector mental model.",
+      "refs": [
+        "[range.transform.iterator]",
+        "[range.take.view]"
+      ]
     },
     {
       "id": "ranges-views-and-niebloids-q3",
       "kind": "tricky",
-      "prompt": "What is the exact return type of std::ranges::find(make_vec() | std::views::transform(fn), 4)?",
-      "code": "std::vector<int> make_vec();\nauto fn = [](int x) { return x * 2; };\nauto res = std::ranges::find(make_vec() | std::views::transform(fn), 4);",
+      "prompt": "An audit function compiles, but uncommenting the dereference gives \"no match for `operator*` (operand type is `std::ranges::dangling`)\". Which diagnosis and fix is right?",
+      "code": "#include <algorithm>\n#include <ranges>\n#include <vector>\n\nstd::vector<int> load_order_ids();\n\nvoid audit_order(int wanted) {\n    auto hit = std::ranges::find(\n        load_order_ids() | std::views::transform([](int id) { return id % 10000; }),\n        wanted);\n    // if (*hit == wanted) { ... }   // error: no match for 'operator*'\n    (void)hit;\n}",
       "options": [
-        "std::ranges::dangling, because a transform_view over an owning_view is not a borrowed_range",
-        "A valid iterator into the moved temporary vector",
-        "Compilation error inside std::ranges::find because rvalue pipelines are rejected",
-        "std::nullptr_t"
+        "Transform views produce prvalues, so their iterators cannot be dereferenced; use `views::all` instead",
+        "Wrap the vector in `std::ranges::owning_view` explicitly so the elements outlive the call and `find` returns a real iterator",
+        "Rvalue pipelines are rejected by `find`; the call itself is ill-formed and the error points at the wrong line",
+        "The pipeline is a non-borrowed rvalue that dies at the end of the statement, so `find` returns `dangling`; store the pipeline in a named variable and search that"
       ],
-      "answer": 0,
-      "explanation": "Even though owning_view keeps the temporary vector alive for the duration of the view object, the view itself dies at the semicolon of the find() call and owning_view does not opt into enable_borrowed_range. Hence borrowed_iterator_t<R> resolves to std::ranges::dangling.",
-      "refs": ["[range.dangling]", "[range.owning.view]"]
+      "answer": 3,
+      "explanation": "`find` returns `borrowed_iterator_t<R>`, which is `std::ranges::dangling` when `R` is an rvalue that is not a `borrowed_range`. The `owning_view` inside the pipeline keeps the vector alive only as long as the view object, and that object is a temporary destroyed at the semicolon, so any iterator into it would dangle. Spelling `owning_view` out explicitly changes nothing: it is not borrowed either. A named pipeline is an lvalue, and searching it yields a usable iterator.",
+      "refs": [
+        "[range.dangling]",
+        "[range.owning.view]"
+      ]
     },
     {
       "id": "ranges-views-and-niebloids-q4",
       "kind": "tricky",
-      "prompt": "Why does std::ranges::find(std::string_view{\"lucid\"}, 'c') return a real iterator instead of std::ranges::dangling, even though the argument is a prvalue?",
-      "code": "auto it = std::ranges::find(std::string_view{\"lucid\"}, 'c');",
+      "prompt": "A reviewer flags this telemetry helper: \"`std::span{samples}.subspan(1)` is a temporary, so `max_element` hands back an iterator into a dead object and `*peak` is undefined behavior.\" What is accurate?",
+      "code": "#include <algorithm>\n#include <span>\n#include <vector>\n\n// Precondition: samples.size() >= 2 (sample 0 is the sensor's warm-up reading)\ndouble peak_reading(const std::vector<double>& samples) {\n    auto peak = std::ranges::max_element(std::span{samples}.subspan(1));\n    return *peak;\n}",
       "options": [
-        "String literals trigger special compiler exemption inside std::ranges::find",
-        "std::string_view is a trivial type, and all trivial types return real iterators",
-        "std::string_view specializes std::ranges::enable_borrowed_range to true because its iterators refer to external storage independent of the view object",
-        "std::ranges::find takes string_view by const lvalue reference"
+        "The reviewer is right: the iterator refers to the destroyed span, so `*peak` is undefined behavior",
+        "It is fine: `span` is a borrowed range, so `peak` is a real iterator into the vector's storage, which is still alive",
+        "It does not compile: `max_element` returns `std::ranges::dangling` for the rvalue span",
+        "It is fine only because `max_element` returns the element by value for rvalue ranges"
+      ],
+      "answer": 1,
+      "explanation": "`std::span` specializes `enable_borrowed_range` to `true`: its iterators point into the underlying array, not into the span object, so destroying the span does not invalidate them. `max_element` therefore returns a genuine iterator, and it points into `samples`, which outlives the call. The `dangling` outcome is what an owning rvalue, such as a copy `std::vector<double>(samples)`, would produce.",
+      "refs": [
+        "[range.range]",
+        "[range.dangling]",
+        "[span.syn]"
+      ]
+    },
+    {
+      "id": "ranges-views-and-niebloids-filter-recompute",
+      "kind": "tricky",
+      "prompt": "Bug report from a packet pipeline: the profiler shows `decode` running more often than there are packets. What does this program print?",
+      "code": "#include <cstdio>\n#include <ranges>\n#include <string>\n#include <vector>\n\nint main() {\n    std::vector<std::string> packets{\"a1\", \"b22\", \"c333\", \"d4444\"};\n    int decodes = 0;\n    auto decode = [&](const std::string& p) { ++decodes; return p.size(); };\n\n    auto large = packets\n               | std::views::transform(decode)\n               | std::views::filter([](std::size_t n) { return n >= 3; });\n\n    std::size_t total = 0;\n    for (std::size_t n : large)\n        total += n;\n    std::printf(\"%zu bytes, %d decodes\\n\", total, decodes);\n}",
+      "options": [
+        "`12 bytes, 4 decodes`",
+        "`12 bytes, 3 decodes`",
+        "`12 bytes, 7 decodes`",
+        "`12 bytes, 8 decodes`"
       ],
       "answer": 2,
-      "explanation": "A range R models std::ranges::borrowed_range when it is an lvalue reference or when enable_borrowed_range<remove_cvref_t<R>> is true. std::string_view and std::span opt into enable_borrowed_range so rvalue views still return valid iterators.",
-      "refs": ["[range.range]", "[string.view.synop]"]
+      "explanation": "`filter_view` tests its predicate on `*it` of the underlying transform view, which calls `decode` once for each of the four packets. Dereferencing a filter iterator returns `*it` of the underlying iterator again, so each of the three packets that pass is decoded a second time in the loop: 4 + 3 = 7. Nothing is cached per element; to avoid the repeat, filter on the raw packets before transforming, or materialize the decoded values.",
+      "refs": [
+        "[range.filter.iterator]",
+        "[range.transform.iterator]"
+      ]
     },
     {
       "id": "ranges-views-and-niebloids-q5",
       "kind": "standardese",
-      "prompt": "How do niebloids such as std::ranges::sort differ in lookup behavior from unconstrained function templates like std::sort when brought into scope with a using-declaration?",
-      "code": "using std::ranges::sort;\nsort(user_range);",
+      "prompt": "A route planner has a legacy `geo::find` that takes a `Route` exactly. After someone adds `using std::ranges::find;` to `main`, what does the program print?",
+      "code": "#include <algorithm>\n#include <cstdio>\n#include <vector>\n\nnamespace geo {\nstruct Waypoint {\n    int id;\n    bool operator==(const Waypoint&) const = default;\n};\n\nstruct Route {\n    std::vector<Waypoint> stops;\n    auto begin() const { return stops.begin(); }\n    auto end() const { return stops.end(); }\n};\n\n// Legacy helper, an exact match for the call below\nstd::vector<Waypoint>::const_iterator find(const Route& r, const Waypoint& w) {\n    std::puts(\"geo::find\");\n    return std::find(r.stops.begin(), r.stops.end(), w);\n}\n}  // namespace geo\n\nint main() {\n    geo::Route route{{{1}, {7}, {9}}};\n    using std::ranges::find;\n    auto it = find(route, geo::Waypoint{7});\n    std::printf(\"stop index %d\\n\", static_cast<int>(it - route.begin()));\n}",
       "options": [
-        "Niebloids perform ADL in associated namespaces just like std::sort",
-        "Niebloids are designated function-like entities that inhibit ADL, so unqualified lookup resolves solely to std::ranges::sort without calling ADL overloads in user namespaces",
-        "Niebloids invoke member .sort() on the container if present",
-        "Niebloids require explicit template arguments to suppress ADL"
+        "`stop index 1` only: `std::ranges::find` is called, and argument-dependent lookup never considers `geo::find`",
+        "`geo::find` then `stop index 1`: ADL finds the non-template exact match, which beats the template",
+        "It is ill-formed: the call is ambiguous between `geo::find` and `std::ranges::find`",
+        "`geo::find` then `stop index 1`, because a block-scope using-declaration of a function does not suppress ADL"
       ],
-      "answer": 1,
-      "explanation": "Under [algorithms.requirements], std::ranges algorithms (niebloids) are not found by ADL and inhibit ADL when found by unqualified lookup (typically implemented as inline constexpr function objects). Unlike CPOs, they intentionally block customization via ADL.",
-      "refs": ["[algorithms.requirements]", "[basic.lookup.argdep]"]
+      "answer": 0,
+      "explanation": "The `std::ranges` algorithms are specified so that, when unqualified lookup finds one for a function call, argument-dependent lookup is inhibited ([algorithms.requirements]); implementations make them function objects, and lookup that finds an object never triggers ADL. So `geo::find` is never a candidate, and there is no overload resolution against it. The last option states the real rule for ordinary functions such as `std::find`, which is exactly what niebloids are designed to escape.",
+      "refs": [
+        "[algorithms.requirements]",
+        "[basic.lookup.argdep]"
+      ]
     },
     {
       "id": "ranges-views-and-niebloids-q6",
       "kind": "standardese",
-      "prompt": "After defect report P2325R3 (applied to C++20), which requirement was removed from the std::ranges::view concept?",
+      "prompt": "A code reviewer says this CSV column view \"can't be a `std::ranges::view`, because views must be default-constructible\". With a standard library implementing the C++20 defect reports (any current GCC or Clang/libc++), what is right about the `static_assert`?",
+      "code": "#include <ranges>\n#include <string>\n#include <vector>\n\n// Non-owning view over one column of parsed CSV rows; no default constructor.\nclass ColumnView : public std::ranges::view_interface<ColumnView> {\npublic:\n    explicit ColumnView(const std::vector<std::string>& cells) : cells_(&cells) {}\n    auto begin() const { return cells_->begin(); }\n    auto end() const { return cells_->end(); }\nprivate:\n    const std::vector<std::string>* cells_;\n};\n\nstatic_assert(std::ranges::view<ColumnView>);",
       "options": [
-        "std::movable<T>",
-        "std::ranges::range<T>",
-        "std::default_initializable<T>",
-        "std::ranges::enable_view<T>"
+        "It fails: `view` requires `semiregular`, which includes a default constructor",
+        "It fails unless `ColumnView` is also copyable, because `view` requires `copyable`",
+        "It passes only because `view_interface` supplies a default constructor",
+        "It passes: after P2325R3 `view` requires `range`, `movable` and `enable_view`, and no longer `default_initializable`"
       ],
-      "answer": 2,
-      "explanation": "Originally C++20 required std::ranges::view<T> to subsume std::semiregular<T>, which included default_initializable<T>. P2325R3 relaxed view to require movable<T> instead of semiregular<T> so views wrapping non-default-constructible lambdas or references (ref_view) remain valid views.",
-      "refs": ["[range.view]"]
+      "answer": 3,
+      "explanation": "C++20 as first published defined `view` in terms of `semiregular`, which is what the reviewer remembers. P2325R3, adopted as a defect report against C++20, replaced that with `movable`, so a view needs no default constructor; deriving from `view_interface` is what makes `enable_view` true here. Copyability was never required: move-only views are allowed, and `view_interface` adds no constructors.",
+      "refs": [
+        "[range.view]"
+      ]
     }
   ]
 }

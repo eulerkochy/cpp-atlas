@@ -101,9 +101,13 @@ A `catch (...)` handler must be the last one in its `try` block, or the program 
 
 > **Pitfall.** GCC 16 and Clang 21 both let a handler of type `void*&` catch a thrown `int*`, which the standard does not allow: pointer conversions apply only to by-value and `const&` handlers, because a non-const reference to `void*` cannot refer to an `int*` object. Write pointer handlers by value if you ever need them.
 
+::quiz exceptions-and-stack-unwinding-no-promotion
+
 ### By value or by reference
 
 A handler parameter is initialized from the exception object, which is an lvalue. Catching by value therefore copies, slices polymorphic exceptions to the handler's type, and runs a copy constructor that, if it throws, calls `std::terminate`. Catching by reference binds directly to the exception object, so virtual calls see the dynamic type and modifications are visible if the exception is rethrown. Catch class types by `const&`, or by `&` if you intend to modify them.
+
+::quiz exceptions-and-stack-unwinding-catch-by-value
 
 ## Rethrowing: `throw;` versus `throw e;`
 
@@ -128,6 +132,8 @@ int main() {
 ```
 
 A bare `throw;` evaluated when no exception is being handled calls `std::terminate`. It may appear in any function called from a handler, not only lexically inside one, which makes the "Lippincott function" idiom possible: a single function that rethrows and translates every exception type into an error code.
+
+::quiz exceptions-and-stack-unwinding-throw-e-slices
 
 ## Stack unwinding and function-try-blocks
 
@@ -160,6 +166,8 @@ int main() {
 
 For an ordinary function, flowing off the end of a function-try-block handler is like flowing off the end of the body: fine for `void`, undefined behavior for a function that should return a value, and an implicit `return 0;` in `main`.
 
+::quiz exceptions-and-stack-unwinding-ctor-function-try
+
 ## When `std::terminate` is called
 
 The standard lists the situations in [except.terminate]. The ones you meet in practice are:
@@ -182,6 +190,8 @@ int main() {
   throw 1;   // std::terminate; with GCC and Clang, "flushed" is never printed
 }
 ```
+
+::quiz exceptions-and-stack-unwinding-uncaught-unwind
 
 ## Carrying exceptions across boundaries
 

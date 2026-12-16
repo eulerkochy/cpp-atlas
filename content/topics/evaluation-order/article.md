@@ -57,6 +57,10 @@ void demo(int i) {
 }
 ```
 
+::quiz evaluation-order-q1
+
+::quiz evaluation-order-unsequenced-checksum
+
 ## What C++17 guaranteed—and what it did not
 
 Before C++17, idioms as ordinary as `std::cout << a() << b()` or `map[key] = build()` carried subtle traps because almost every binary operator left its operands unsequenced. C++17 (via P0145R3) tightened the abstract machine so postfix chains, shifts, and assignments have predictable order, while intentionally leaving arithmetic and comparison operators unsequenced so optimizers can keep scheduling registers freely.
@@ -106,6 +110,8 @@ void sequencing_demo() {
 }
 ```
 
+::quiz evaluation-order-q2
+
 ## Function arguments and the smart-pointer classic
 
 Function-call syntax `f(a1, a2, ...)` obeys two distinct rules. First, the postfix expression `f` itself—which might compute a function pointer or callable object—is sequenced before every argument expression and before every default argument (`[expr.call]/7`). Second, the argument expressions `a1`, `a2`, and so on are **indeterminately sequenced** relative to one another, rather than unsequenced.
@@ -130,7 +136,9 @@ void call_site() {
 }
 ```
 
-Notice what C++17 did *not* change: `compute_or_throw()` is still allowed to run before `new Widget{1}`, or after `std::shared_ptr<Widget>(new Widget{1})` finishes constructing. Only interleaving the steps inside one argument with the steps of another argument was outlawed. Also remember that parameter initialization completes for every argument before the function body begins executing, and parameter destruction order at the end of the call is implementation-defined (though commonly right-to-left on the Itanium ABI and left-to-right on MSVC).
+Notice what C++17 did *not* change: `compute_or_throw()` is still allowed to run before `new Widget{1}`, or after `std::shared_ptr<Widget>(new Widget{1})` finishes constructing. Only interleaving the steps inside one argument with the steps of another argument was outlawed. Also remember that parameter initialization completes for every argument before the function body begins executing, and it is implementation-defined whether a parameter's lifetime ends when the function returns or at the end of the enclosing full-expression ([expr.call]); the Itanium ABI destroys parameters in the caller at the end of the full-expression, while MSVC destroys them in the callee.
+
+::quiz evaluation-order-q4
 
 ## Short-circuiting, commas, and overloaded operators
 
@@ -139,6 +147,8 @@ Four built-in operators enforce strict left-to-right control flow: logical AND (
 > **Pitfall.** Overloading `operator&&`, `operator||`, or `operator,` breaks short-circuiting. While C++17 preserves left-before-right operand sequencing in `[over.match.oper]/2`, user-defined `operator&&` is still a function call whose parameters must both be initialized before entry—so the right-hand operand always evaluates, even when the left-hand operand is logically false.
 
 Finally, keep the **comma operator** separate from **comma separators**. The commas inside `foo(a(), b())` separate function arguments and leave their order unspecified (indeterminately sequenced). The commas inside `{a(), b()}` separate braced-initializer clauses, which *are* guaranteed left-to-right (`[dcl.init.list]/4`). Only `(a(), b())`—wrapped in parentheses as a single expression—invokes the comma operator itself.
+
+::quiz evaluation-order-q3
 
 ## What to remember
 

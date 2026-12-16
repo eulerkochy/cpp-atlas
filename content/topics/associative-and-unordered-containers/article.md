@@ -72,6 +72,8 @@ Because the sort order is the structure, the stored key must never change. That 
 
 Ordered containers also give you range queries that hash tables cannot. `lower_bound(k)` returns the first element not less than `k`, `upper_bound(k)` the first greater, and `equal_range(k)` the pair of them: the elements equivalent to `k`. Iteration visits elements in comparator order.
 
+::quiz aou-const-key
+
 ## Unordered containers: buckets, load factor and rehash
 
 A hash table has an array of **buckets**. The hash of a key picks a bucket, and the equality predicate finds the key within it. The **load factor** is the average number of elements per bucket, `size() / bucket_count()`, and `max_load_factor()` is the limit, 1.0 by default. When an insertion would push the load factor above the limit, the container grows its bucket count and redistributes every element. That redistribution is a **rehash**.
@@ -162,11 +164,17 @@ void demo() {
 
 `insert` and `emplace` return a pair of an iterator and a `bool` and never overwrite. They differ in that `emplace` may allocate a node and construct the element before it checks for the key, so with an existing key it can still move out of your arguments, whereas `try_emplace` (C++17) checks first and leaves its arguments alone. `try_emplace` also takes the key separately from the mapped value's constructor arguments, which makes it the right tool when the mapped value is expensive or move-only. `insert_or_assign` (C++17) is the one that overwrites, and, unlike `operator[]`, does not need a default constructor.
 
+::quiz aou-subscript-inserts
+
+::quiz aou-insert-no-overwrite
+
 ## Multi containers and `equal_range`
 
 `multiset` and `multimap` allow equivalent keys. They have no `operator[]` or `at`, since a key may map to several values, and `insert` always succeeds, returning just an iterator. The standard guarantees that a new element goes at the upper end of its equivalent range, so equivalent elements stay in insertion order. `erase(key)` removes all of them and returns the count; to remove one, erase by iterator. `equal_range(k)` is the way to visit them all, and for the unordered multi containers it returns a range whose elements are guaranteed to be adjacent in iteration order.
 
 > **Standardese.** [associative.reqmts] requires `Compare` to induce a strict weak ordering and defines equivalence in terms of it. [unord.req] says that if the equality predicate holds for two keys, the hash function must return the same value for both. Violating either requirement is undefined behavior, not an error the compiler can detect.
+
+::quiz aou-multiset-erase-key
 
 ## Choosing between them
 

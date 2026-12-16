@@ -73,6 +73,8 @@ Phase 3 forms tokens and replaces each comment with a single space, which is why
 
 Because `#include` reruns phases 1 to 4 on the included file, and phase 4 ends by deleting all directives, a header's macros are part of the including file's phase 4 state. That is the property modules deliberately remove; the modules topic covers what `import` does instead.
 
+::quiz pp-comment-splice
+
 ## Tokenization: maximal munch
 
 Phase 3 cuts the text greedily: the next preprocessing token is the longest sequence of characters that could form one, even if a shorter choice would have let the program compile.
@@ -89,6 +91,8 @@ The last line is the subtle one. A *pp-number* may contain `e+` or `E+` because 
 There are a few deliberate exceptions to greed. Header names such as `<vector>` are only formed after `#include`, after `import`, and inside `__has_include`, so `a<b>c` stays three tokens in ordinary code. The sequence `<::` is not read as the digraph `<:` followed by `:` unless the next character is `:` or `>`, which is why `std::vector<::std::string>` works since C++11. And when `>>` closes two template argument lists, the parser splits it, so `std::vector<std::vector<int>>` is fine since C++11 while `X<(6>>1)>` still needs its parentheses.
 
 The *digraphs* `<:` `:>` `<%` `%>` `%:` and `%:%:` are full tokens spelling `[` `]` `{` `}` `#` and `##`, so `%:define` is a directive. The alternative tokens `and`, `or`, `not`, `bitand`, `xor_eq` and the rest are also tokens in their own right, not macros, so `#define and &&` is ill-formed.
+
+::quiz pp-maximal-munch
 
 ## How macros expand
 
@@ -128,6 +132,8 @@ int main() {
 }
 ```
 
+::quiz pp-stringize-two-level
+
 ## `#include` and conditional inclusion
 
 `#include <h>` searches implementation-defined places for a header, which need not be a file. `#include "h"` searches in another implementation-defined way, usually starting beside the current file, and falls back to the `<h>` search. A third form, `#include TOKENS`, macro-expands its tokens first and then must match one of the other two.
@@ -142,6 +148,8 @@ int main() {
 ```
 
 `__has_include(<optional>)` (C++17) reports only whether a header can be found, not whether including it in the current mode works. `__has_cpp_attribute(nodiscard)` (C++20) yields a nonzero date when the attribute is supported. C++23 added `#elifdef`, `#elifndef` and `#warning`.
+
+::quiz pp-if-arithmetic
 
 ## `#embed` (C++26)
 
@@ -172,6 +180,8 @@ Feature-test macros describe what the implementation supports. Language features
 ```
 
 > **Pitfall.** Feature-test macros say what the compiler claims, per translation unit and per mode. A library compiled in C++17 and a client compiled in C++23 can see different answers in the same header, which is a quick route to an ODR violation.
+
+::quiz pp-func-not-macro
 
 ## What to remember
 

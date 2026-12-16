@@ -80,6 +80,10 @@ int main() {
 
 The value of `alignof(std::max_align_t)` is a reminder of how platform-specific this is. Homebrew GCC 16 and Clang 21 on the same Apple arm64 machine report 16 and 8 respectively.
 
+::quiz layout-member-order-padding
+
+::quiz layout-sizeof-guarantee
+
 ## The class-property vocabulary
 
 Several class properties decide what you may do with an object's bytes. They are easy to mix up.
@@ -102,6 +106,8 @@ static_assert(!std::is_standard_layout_v<Mixed>);    // mixed access control
 
 > **Pitfall.** Trivially copyable does not mean "has no padding", and it does not mean "safe to compare with `memcmp`". Those are questions about the object representation, covered at the end of this page.
 
+::quiz layout-trivially-copyable
+
 ## Empty classes, the empty base optimization and no_unique_address
 
 An empty class still has a size of at least 1 as a complete object, because two distinct objects of the same type must have distinct addresses. A base class subobject, however, may occupy zero bytes. That is the empty base optimization, and it is why policy classes and empty allocators are traditionally inherited from rather than stored as members.
@@ -119,6 +125,8 @@ static_assert(sizeof(Two) == 4);   // a at 0, b at 1, both overlapping x
 ```
 
 The MSVC ABI is different. MSVC accepts `[[no_unique_address]]` but ignores it, for ABI compatibility. Code that needs the effect there uses `[[msvc::no_unique_address]]`, so portable libraries usually hide the choice behind a macro.
+
+::quiz layout-no-unique-address
 
 ## Bit-fields
 
@@ -154,6 +162,8 @@ offset: 0   1   2   3   4   5   6   7
 Two `P` objects with equal members can therefore differ in bytes 1 to 3, so `memcmp` and byte-wise hashing are unreliable for them. The C++17 trait `std::has_unique_object_representations_v<T>` is true only when equal values are guaranteed to have identical bytes. It is false for `P` on common ABIs because of the padding. It is also typically false for floating-point types, where `+0.0` and `-0.0` compare equal with different bits. Use it as a `static_assert` guard before hashing or comparing raw bytes.
 
 > **Standardese.** [basic.types.general] promises that for a trivially copyable `T`, outside of potentially-overlapping subobjects, copying an object's underlying bytes into another `T` object makes it hold the same value. It promises nothing about comparing those bytes, because padding bits are outside the value representation.
+
+::quiz layout-memcmp-padding
 
 ## What to remember
 

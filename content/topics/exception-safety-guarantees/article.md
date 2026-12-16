@@ -51,11 +51,15 @@ The **basic guarantee** is the mandatory baseline for almost all production C++ 
 
 > **Mental model.** Strong exception safety is simply a two-phase transaction: perform every allocation or copy that might throw on isolated side state, then commit the result to `this` using exclusively `noexcept` operations.
 
+::quiz exception-safety-guarantees-q1
+
 ## Stack unwinding and the exception object
 
 When a `throw expr;` expression executes, the runtime first initializes an **exception object** in unspecified memory (never on the stack frame about to be torn down) by copy- or move-initializing from `expr`, potentially applying copy elision. Control then walks outward through enclosing scopes until a matching `catch` handler is found.
 
 During this **stack unwinding**, automatic objects whose initialization has already completed are destroyed in exact reverse order of construction completion. Partially constructed aggregates and classes receive selective cleanup: if a constructor body or member initializer throws midway through constructing member `b` after member `a` succeeded, the destructor of `a` runs automatically, while the class's own destructor `~Class()` does **not** run because the object never finished beginning its lifetime.
+
+::quiz exception-safety-guarantees-q3
 
 > **Standardese.** Under `[except.throw]` and `[except.terminate]`, if no matching handler exists anywhere on the call stack, or if unwinding encounters a function marked `noexcept(true)`, the implementation calls `std::terminate()`—and it is implementation-defined whether stack unwinding even runs destructors before termination.
 
@@ -116,6 +120,8 @@ Here `rhs` acts as a temporary staging buffer. If copying throws `std::bad_alloc
 
 When full copy-and-swap would duplicate megabytes across multiple containers, split work into **prepare** and **commit** phases: build new nodes or buffers in local state first, then commit via `noexcept` swaps or pointer transfers.
 
+::quiz exception-safety-guarantees-commit-swap
+
 ## Why noexcept controls vector reallocation
 
 Marking a move constructor `noexcept` directly governs standard container performance. During `std::vector::push_back` reallocation, preserving the strong guarantee requires keeping old elements intact until all elements land in the new buffer. If `T`'s move constructor might throw, moving element #3 irreversibly alters the source buffer before element #5 throws.
@@ -147,11 +153,13 @@ static_assert(std::is_nothrow_move_constructible_v<FastMove>);
 
 For generic wrappers, write **conditional `noexcept`** expressions rather than guessing: `Wrapper(Wrapper&& other) noexcept(std::is_nothrow_move_constructible_v<T>)`. Meanwhile, move-only types (`std::unique_ptr`, or custom non-copyable handles) still get moved during `std::vector` growth because copying is unavailable, though leaving their move constructors non-`noexcept` downgrades `push_back` from the strong guarantee to the basic guarantee.
 
+::quiz exception-safety-guarantees-q2
+
 ## Destructors, function-try-blocks, and uncaught_exceptions
 
 Since C++11, every destructor is **implicitly `noexcept(true)`** unless a non-static member or base subobject has a potentially throwing destructor or the destructor explicitly declares `noexcept(false)` (`[class.dtor]`). Throwing an exception out of an implicitly `noexcept` destructor—whether during normal scope exit or during stack unwinding—immediately triggers `std::terminate()`.
 
-Even if a destructor explicitly specifies `noexcept(false)`, letting an exception escape while another exception is already unwinding (`std::uncaught_exceptions() > 0`) still invokes `std::terminate()`. Destructors must therefore swallow, log, or assert on internal failures rather than emitting exceptions.
+Even if a destructor explicitly specifies `noexcept(false)`, letting an exception escape it while that destructor is being called by stack unwinding still invokes `std::terminate()` (`[except.terminate]`). Destructors must therefore swallow, log, or assert on internal failures rather than emitting exceptions.
 
 Two specialized language features interact closely with unwinding:
 
@@ -183,6 +191,8 @@ public:
 Comparing the exit count against the entry snapshot lets transaction guards distinguish new failures from pre-existing outer unwinds cleanly.
 
 > **Pitfall.** Placing a `try { ... } catch (...) {}` function-try-block on a constructor does not prevent the caller from receiving an exception; if execution reaches the end of the handler, C++ automatically rethrows.
+
+::quiz exception-safety-guarantees-dtor-terminate
 
 ## What to remember
 

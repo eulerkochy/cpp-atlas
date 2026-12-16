@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { CppCodeBlock } from "@/components/CppCodeBlock";
-import { createHeadingSlugger, stripMarkdownInline } from "@/types/topics";
+import { InlineQuiz } from "@/components/InlineQuiz";
+import {
+  createHeadingSlugger,
+  QUIZ_DIRECTIVE_RE,
+  stripMarkdownInline,
+  type TopicQuizQuestion,
+} from "@/types/topics";
 import { cn } from "@/lib/utils";
 
 type Block =
@@ -16,6 +22,7 @@ type Block =
   | { type: "table"; headers: string[]; alignments: ("left" | "center" | "right")[]; rows: string[][] }
   | { type: "list"; ordered: boolean; items: ListItem[] }
   | { type: "hr" }
+  | { type: "quiz"; id: string }
   | { type: "paragraph"; text: string };
 
 interface ListItem {
@@ -222,6 +229,14 @@ function parseBlocks(markdown: string): Block[] {
       continue;
     }
 
+    // Inline knowledge check: `::quiz <question-id>` on a line of its own
+    const quizMatch = trimmed.match(QUIZ_DIRECTIVE_RE);
+    if (quizMatch) {
+      blocks.push({ type: "quiz", id: quizMatch[1] });
+      i++;
+      continue;
+    }
+
     // Horizontal rule
     if (/^(?:---+|===+|\*\*\*+)\s*$/.test(trimmed) && !trimmed.startsWith("|")) {
       blocks.push({ type: "hr" });
@@ -298,6 +313,7 @@ function parseBlocks(markdown: string): Block[] {
       if (!pTrim) break;
       if (
         isFenceStart(pLine) ||
+        QUIZ_DIRECTIVE_RE.test(pTrim) ||
         /^(#{1,4})\s+/.test(pLine) ||
         pTrim.startsWith(">") ||
         /^(?:---+|===+|\*\*\*+)\s*$/.test(pTrim) ||
@@ -718,8 +734,20 @@ function renderBlockquote(lines: string[], key: string): ReactNode {
 
 const CPP_FENCE_LANGS = new Set(["cpp", "c++", "cc", "cxx", "c", "h", "hpp"]);
 
-export function TopicMarkdown({ content }: { content: string }) {
+export function TopicMarkdown({
+  content,
+  questions,
+  topicSlug = "",
+  topicTitle = "",
+}: {
+  content: string;
+  /** The topic's questions; `::quiz <id>` lines render the matching one inline. */
+  questions?: TopicQuizQuestion[];
+  topicSlug?: string;
+  topicTitle?: string;
+}) {
   const blocks = parseBlocks(content);
+  const questionById = new Map((questions ?? []).map((q) => [q.id, q]));
   const nextSlug = createHeadingSlugger();
 
   return (
@@ -812,6 +840,20 @@ export function TopicMarkdown({ content }: { content: string }) {
 
           case "list":
             return renderListNode(block.ordered, block.items, key);
+
+          case "quiz": {
+            const question = questionById.get(block.id);
+            if (!question) return <Fragment key={key} />;
+            return (
+              <InlineQuiz
+                key={key}
+                question={question}
+                prompt={renderInline(question.prompt, `${key}-prompt`)}
+                topicSlug={topicSlug}
+                topicTitle={topicTitle}
+              />
+            );
+          }
 
           case "hr":
             return (

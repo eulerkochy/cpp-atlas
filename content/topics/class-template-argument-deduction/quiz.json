@@ -3,16 +3,16 @@
     {
       "id": "class-template-argument-deduction-copy-not-wrap",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <vector>\n\nint main() {\n  std::vector<int> other{1, 2, 3};\n  std::vector v{other};\n  std::printf(\"%zu\\n\", v.size());\n}",
+      "prompt": "An order-book service takes a snapshot of its pending orders before matching. A reviewer comments: \"`std::vector snapshot{pending};` builds a vector holding *one* vector, so `snapshot.size()` is always 1.\" What does this program actually print?",
+      "code": "#include <cstdio>\n#include <vector>\n\nstruct Order { int id; long qty; };\n\nint main() {\n  std::vector<Order> pending{{1, 100}, {2, 50}, {3, 75}};\n  std::vector snapshot{pending};\n  std::printf(\"%zu\\n\", snapshot.size());\n}",
       "options": [
-        "`1`, because `v` is a `std::vector<std::vector<int>>`",
-        "`3`",
-        "Nothing: ill-formed, the deduction is ambiguous",
-        "`0`"
+        "`1`, as the reviewer says: `snapshot` is a `std::vector<std::vector<Order>>`",
+        "Nothing: the deduction is ambiguous between the copy and the initializer-list candidates",
+        "`3`: `snapshot` is a `std::vector<Order>` copy of `pending`",
+        "`0`: the braces value-initialize an empty vector"
       ],
-      "answer": 1,
-      "explanation": "When a braced list has a single element whose type is a specialization of the class template being deduced, the initializer-list phase is skipped, so the copy deduction candidate `vector(vector<T>) -> vector<T>` wins with `T = int`. `v` is a copy of `other` with three elements. Wrapping was the result before P0702 fixed it for C++17, and it is what you get with two elements, `std::vector v{other, other}`.",
+      "answer": 2,
+      "explanation": "When a braced list has a single element whose type is a specialization of the class template being deduced, the initializer-list phase is skipped, so the copy deduction candidate `vector(vector<T>) -> vector<T>` wins with `T = Order`. `snapshot` is a copy with three elements. The reviewer's reading was the behaviour before P0702 fixed it for C++17, and it is still what you get with two elements, `std::vector both{pending, pending};`.",
       "refs": [
         "[over.match.class.deduct]",
         "[over.match.list]"
@@ -21,16 +21,16 @@
     {
       "id": "class-template-argument-deduction-pair-decays",
       "kind": "warmup",
-      "prompt": "What is the type of `p.second`?",
-      "code": "#include <utility>\n\nstd::pair p{1, \"hi\"};",
+      "prompt": "A config parser's unit test builds a default entry with CTAD, and both GCC and Clang warn that the comparison with a string literal has an unspecified result. What type did CTAD give `entry.first`?",
+      "code": "#include <utility>\n\nbool is_timeout_default() {\n  std::pair entry{\"timeout\", 30};\n  return entry.first == \"timeout\";  // -Waddress / -Wstring-compare\n}",
       "options": [
-        "`const char[3]`",
-        "`std::string`",
-        "`const char (&)[3]`",
-        "`const char*`"
+        "`const char*`, so `==` compares two pointers",
+        "`std::string`, and the warning is a false positive",
+        "`const char[8]`, so `==` compares two arrays",
+        "`const char (&)[8]`, a reference to the literal"
       ],
-      "answer": 3,
-      "explanation": "`std::pair` has the deduction guide `pair(T1, T2) -> pair<T1, T2>`, which takes its parameters by value. Deducing a by-value parameter from an array argument decays it, so `T2` is `const char*` and `p` is `std::pair<int, const char*>`. An array type is tempting because the constructor taking `const T2&` would preserve it, but the guide is what decides the type here.",
+      "answer": 0,
+      "explanation": "`std::pair` has the deduction guide `pair(T1, T2) -> pair<T1, T2>`, which takes its parameters by value, and deducing a by-value parameter from an array argument decays it. So `entry` is `std::pair<const char*, int>`, and `==` compares the address stored in `entry.first` with the address of a second literal, which may or may not be the same object. An array type is tempting because `pair`'s `const T1&` constructor would preserve it, but the guide decides the type; nothing converts to `std::string` unless you spell `std::pair<std::string, int>` or use `\"timeout\"s`.",
       "refs": [
         "[pairs.pair]",
         "[temp.deduct.call]",
@@ -40,16 +40,16 @@
     {
       "id": "class-template-argument-deduction-no-partial",
       "kind": "warmup",
-      "prompt": "Is this declaration well-formed?",
-      "code": "#include <utility>\n\nstd::pair<int> p{1, 2.0};",
+      "prompt": "In a market-data feed, a colleague writes the line below and explains: \"I pin the key to `std::string` and let CTAD deduce the price type.\" What does the compiler do with it?",
+      "code": "#include <string>\n#include <utility>\n\nstd::pair<std::string> last_trade{\"AAPL\", 189.5};",
       "options": [
-        "Ill-formed: `std::pair` needs two template arguments, and CTAD is all or nothing",
-        "Well-formed: `p` is `std::pair<int, double>`",
-        "Well-formed: `p` is `std::pair<int, int>`, and 2.0 is narrowed",
-        "Ill-formed only because of narrowing"
+        "Accepts it: `last_trade` is `std::pair<std::string, double>`",
+        "Accepts it: `last_trade` is `std::pair<std::string, std::string>`, built from `189.5` by conversion",
+        "Rejects it only because `189.5` would be a narrowing conversion",
+        "Rejects it: `std::pair<std::string>` is an invalid template-id, because CTAD never deduces the remaining arguments of a partial list"
       ],
-      "answer": 0,
-      "explanation": "Class template argument deduction happens only when the template name appears with no argument list at all. Once `<int>` is written, the name refers to `std::pair<int>`, which is an invalid template-id because the second parameter has no default. There is no partial deduction; use `std::pair<int, double>`, `std::pair p{1, 2.0}`, or a factory function.",
+      "answer": 3,
+      "explanation": "Class template argument deduction happens only when the template name appears with no argument list at all. Once `<std::string>` is written, the name is the template-id `std::pair<std::string>`, which is invalid because the second parameter has no default, so nothing is deduced. Fix it with `std::pair<std::string, double>`, plain `std::pair last_trade{std::string(\"AAPL\"), 189.5};`, or an alias or factory that fixes the key type.",
       "refs": [
         "[dcl.type.class.deduct]",
         "[temp.arg]"
@@ -58,16 +58,16 @@
     {
       "id": "class-template-argument-deduction-iterator-braces",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <string>\n#include <vector>\n\nint main() {\n  std::string s = \"hello\";\n  std::vector v{s.begin(), s.end()};\n  std::vector w(s.begin(), s.end());\n  std::printf(\"%zu %zu\\n\", v.size(), w.size());\n}",
+      "prompt": "A logger's byte-buffer code was converted to brace initialization to follow a \"uniform initialization everywhere\" style rule. Afterwards a test that checks buffer sizes fails. What does this reduced version print?",
+      "code": "#include <cstdio>\n#include <string>\n#include <vector>\n\nint main() {\n  std::string line = \"hello\";\n  std::vector after{line.begin(), line.end()};   // new style\n  std::vector before(line.begin(), line.end());  // old style\n  std::printf(\"%zu %zu\\n\", after.size(), before.size());\n}",
       "options": [
-        "`5 5`",
-        "`2 2`",
+        "`5 5`: both use the iterator-pair guide",
         "`2 5`",
-        "Nothing: `v` is ill-formed because iterators are not characters"
+        "`2 2`: both deduce a vector of iterators",
+        "Nothing: `after` is ill-formed because iterators are not characters"
       ],
-      "answer": 2,
-      "explanation": "With braces, initializer-list constructors are tried first, so `std::vector(std::initializer_list<T>)` deduces `T = std::string::iterator`, and `v` holds the two iterators. The single-element copy rule does not apply because there are two elements. With parentheses there is no initializer-list phase, and the iterator-pair guide deduces `std::vector<char>` with five characters.",
+      "answer": 1,
+      "explanation": "With braces, initializer-list constructors are tried first, so `vector(std::initializer_list<T>)` deduces `T = std::string::iterator` and `after` holds the two iterators. The single-element copy rule does not apply, since there are two elements. With parentheses there is no initializer-list phase, and the iterator-pair guide deduces `std::vector<char>` with five characters, which is what the old code had.",
       "refs": [
         "[over.match.class.deduct]",
         "[over.match.list]",
@@ -77,16 +77,16 @@
     {
       "id": "class-template-argument-deduction-class-param-rvalue-ref",
       "kind": "tricky",
-      "prompt": "Is this program well-formed?",
-      "code": "template <class T>\nstruct Holder {\n  Holder(T&&) {}\n};\n\nint main() {\n  int i = 0;\n  Holder h(i);\n}",
+      "prompt": "A job scheduler wraps work items in `Owned`. `Owned job(task);` fails to compile, and a colleague insists it should work: \"`T&&` is a forwarding reference, so CTAD gives `Owned<Task&>`.\" Who is right?",
+      "code": "#include <string>\n\nstruct Task { std::string name; };\n\ntemplate <class T>\nstruct Owned {\n  T value;\n  Owned(T&& v) : value(static_cast<T&&>(v)) {}\n};\n\nvoid schedule() {\n  Task task{\"flush-logs\"};\n  Owned job(task);\n}",
       "options": [
-        "Well-formed: `T&&` is a forwarding reference, so `h` is `Holder<int&>`",
-        "Ill-formed: `T&&` names a class template parameter, so it is not a forwarding reference and cannot bind `i`",
-        "Well-formed: `h` is `Holder<int>`, initialized from a copy of `i`",
-        "Ill-formed: a class template cannot be deduced from a reference parameter"
+        "The colleague: `job` is `Owned<Task&>`, and the error must come from somewhere else",
+        "Neither: `job` is `Owned<Task>` and `value` is copied from `task`",
+        "The compiler: during CTAD, `T&&` on a class template parameter is not a forwarding reference, so `T = Task` and `Task&&` cannot bind the lvalue `task`",
+        "The compiler: a class template parameter can never be deduced from a reference parameter"
       ],
-      "answer": 1,
-      "explanation": "The implicit guide is `template <class T> Holder(T&&) -> Holder<T>`, but [temp.deduct.call] excludes a class template parameter from being a forwarding reference during CTAD. So `T` deduces as `int` from the lvalue, the guide's parameter is `int&&`, and it cannot bind to `i`. Without this rule `Holder<int&>` would be deduced, which is the tempting answer and would usually not be what the class author meant. A user-defined guide with its own `template <class U> Holder(U&&)` parameter does forward.",
+      "answer": 2,
+      "explanation": "The implicit guide is `template <class T> Owned(T&&) -> Owned<T>`, but [temp.deduct.call] says an rvalue reference to a class template parameter is not a forwarding reference when deducing from such a guide. So `T` deduces as `Task` from the lvalue, the parameter is `Task&&`, and it cannot bind `task`. The rule exists precisely to stop the colleague's `Owned<Task&>`, which would silently store a reference. A user-defined guide such as `template <class U> Owned(U&&) -> Owned<std::remove_cvref_t<U>>;` does forward, but the class then also needs a constructor that accepts an lvalue.",
       "refs": [
         "[temp.deduct.call]",
         "[over.match.class.deduct]"
@@ -95,16 +95,16 @@
     {
       "id": "class-template-argument-deduction-explicit-guide-copy-init",
       "kind": "tricky",
-      "prompt": "What is the type of `b`?",
-      "code": "#include <string>\n\ntemplate <class T> struct Box { Box(T) {} };\nexplicit Box(const char*) -> Box<std::string>;\n\nBox a(\"hi\");\nBox b = \"hi\";",
+      "prompt": "A structured logger has a `Field` wrapper with an `explicit` guide so that string literals are stored as `std::string`. A cleanup commit rewrites `Field user(\"alice\");` as `Field user = \"alice\";`. What is the type of `user` after the refactor?",
+      "code": "#include <string>\n\ntemplate <class T>\nstruct Field {\n  T value;\n  Field(T v) : value(v) {}\n};\nexplicit Field(const char*) -> Field<std::string>;\n\nField before(\"alice\");  // Field<std::string>\nField user = \"alice\";   // after the refactor",
       "options": [
-        "`Box<std::string>`, the same as `a`",
-        "`Box<const char*>`",
-        "`Box<const char[3]>`",
-        "Ill-formed: an explicit guide cannot be used in copy-initialization"
+        "`Field<std::string>`, the same as before",
+        "Ill-formed: an explicit guide cannot be used with `=`",
+        "`Field<const char[6]>`",
+        "`Field<const char*>`"
       ],
-      "answer": 1,
-      "explanation": "In copy-initialization that is not list-initialization, explicit candidates are not considered, so the guide is ignored for `b`. That leaves the implicit guide from `Box(T)`, which takes `T` by value and decays the array: `Box<const char*>`. For the direct-initialization of `a`, the guide and the constructor's implicit guide match equally well, and the tie goes to the guide, which is both user-defined and a non-template, so `a` is `Box<std::string>`. Only copy-list-initialization, `Box c = {\"hi\"};`, would be ill-formed, because there an explicit candidate is considered and then rejected.",
+      "answer": 3,
+      "explanation": "In copy-initialization that is not list-initialization, explicit candidates are not considered at all, so the guide is silently skipped for `user`. That leaves the implicit guide from `Field(T)`, which takes `T` by value and decays the array, giving `Field<const char*>`. For `before`, the guide and the constructor's implicit guide match equally well and the tie goes to the user-defined guide. Only copy-list-initialization, `Field c = {\"alice\"};`, is ill-formed, because there the explicit guide is considered, wins, and is then rejected.",
       "refs": [
         "[over.match.class.deduct]",
         "[temp.deduct.guide]",
@@ -114,16 +114,16 @@
     {
       "id": "class-template-argument-deduction-aggregate-deduction",
       "kind": "standardese",
-      "prompt": "In C++20, which of these declarations are well-formed?",
-      "code": "template <class T> struct Agg { T a; T b; };\n\nAgg x{1, 2};     // #1\nAgg y(1, 2);     // #2\nAgg z{1, 2.0};   // #3",
+      "prompt": "A game engine's math header declares `Vec2` as an aggregate with no constructors and no deduction guides. The project builds as C++20. Which of the marked declarations compile?",
+      "code": "template <class T>\nstruct Vec2 { T x; T y; };\n\nVec2 velocity{3, 4};       // #1\nVec2 position(10, 20);     // #2\nVec2 heading{1, 0.5};      // #3",
       "options": [
-        "None: an aggregate needs a user-defined deduction guide",
-        "Only #1",
-        "All three, with `z` deduced as `Agg<double>`",
-        "#1 and #2"
+        "None: an aggregate class template needs a user-defined deduction guide",
+        "#1 and #2, both `Vec2<int>`",
+        "Only #1: parenthesized initialization cannot use aggregate deduction",
+        "All three, with `heading` deduced as `Vec2<double>`"
       ],
-      "answer": 3,
-      "explanation": "C++20 adds an aggregate deduction candidate formed from the aggregate's element types and the initializer's elements, used for braced and for parenthesized aggregate initialization, so #1 and #2 deduce `Agg<int>`. In #3 the candidate is `template <class T> Agg(T, T)`, and deducing `T` from `int` and `double` conflicts, so deduction fails and #3 is ill-formed; no common type is computed. \"None\" is the C++17 answer, when aggregates needed explicit guides.",
+      "answer": 1,
+      "explanation": "C++20 adds an aggregate deduction candidate, `template <class T> Vec2(T, T) -> Vec2<T>`, formed from the element types and used for braced and for parenthesized aggregate initialization, so #1 and #2 deduce `Vec2<int>`. In #3, deducing `T` from `int` and `double` conflicts, so deduction fails and #3 is ill-formed; no common type is computed. \"None\" is the C++17 answer, when aggregates needed explicit guides.",
       "refs": [
         "[over.match.class.deduct]",
         "[dcl.init.aggr]"
@@ -132,16 +132,16 @@
     {
       "id": "class-template-argument-deduction-data-member",
       "kind": "standardese",
-      "prompt": "Is this class definition well-formed?",
-      "code": "#include <vector>\n\nstruct S {\n  std::vector v{1, 2};\n};",
+      "prompt": "A pull request on an order book adds the member below with the note \"CTAD works for locals, so it works here too\". What happens when it compiles?",
+      "code": "#include <vector>\n\nclass OrderBook {\n  std::vector tick_sizes{1, 5, 10};\npublic:\n  // ...\n};",
       "options": [
-        "Well-formed: `v` is `std::vector<int>`",
-        "Well-formed: `v` is `std::vector<std::initializer_list<int>>`",
-        "Ill-formed: a deduced class type cannot be the type of a non-static data member",
-        "Ill-formed: a default member initializer cannot use braces with CTAD, but `= {1, 2}` would work"
+        "It compiles: `tick_sizes` is `std::vector<int>`",
+        "It is rejected: a deduced class type cannot be the type of a non-static data member",
+        "It compiles: `tick_sizes` is `std::vector<std::initializer_list<int>>`",
+        "It is rejected only because of the braces; `std::vector tick_sizes = {1, 5, 10};` would compile"
       ],
-      "answer": 2,
-      "explanation": "[dcl.type.class.deduct] allows a placeholder for a deduced class type only in an initializing declaration of a variable, a functional cast, a `new` expression, and the type of a non-type template parameter. A non-static data member is none of these, whatever form its default member initializer takes, so you must write `std::vector<int>`. A `static inline` data member is a variable, so CTAD would work there.",
+      "answer": 1,
+      "explanation": "[dcl.type.class.deduct] allows a placeholder for a deduced class type only in an initializing declaration of a variable, a functional cast, a `new` expression, and the type of a non-type template parameter. A non-static data member is none of these, whatever form its default member initializer takes, so the member must be spelled `std::vector<int>`. A `static inline` data member is a variable, so CTAD would work there.",
       "refs": [
         "[dcl.type.class.deduct]"
       ]

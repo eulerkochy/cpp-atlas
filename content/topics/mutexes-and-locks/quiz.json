@@ -3,16 +3,16 @@
     {
       "id": "mutexes-and-locks-relock",
       "kind": "warmup",
-      "prompt": "What does the standard say about calling `f()`?",
-      "code": "#include <mutex>\n\nstd::mutex m;\n\nvoid g() { std::lock_guard lk(m); }\nvoid f() { std::lock_guard lk(m); g(); }\n\nint main() { f(); }",
+      "prompt": "A bug report says the audit service hangs whenever `flush_all` runs. A colleague replies that the standard guarantees a deadlock here, so the fix is a timed mutex with a timeout. What does the standard actually say about calling `flush_all()`?",
+      "code": "#include <mutex>\n#include <string>\n#include <vector>\n\nclass AuditLog {\n  std::mutex m_;\n  std::vector<std::string> pending_;\npublic:\n  void write_entry(const std::string& e) {\n    std::lock_guard lk(m_);\n    pending_.push_back(e);\n  }\n  void flush_all() {\n    std::lock_guard lk(m_);\n    write_entry(\"flush marker\");   // locks m_ again\n    pending_.clear();\n  }\n};\n\nint main() {\n  AuditLog log;\n  log.flush_all();\n}",
       "options": [
-        "It deadlocks, guaranteed",
-        "It works: a thread may relock a mutex it already owns",
-        "`g` throws `std::system_error` with `resource_deadlock_would_occur`",
-        "Undefined behavior"
+        "It is guaranteed to deadlock, so the colleague is right",
+        "It is fine: a thread may lock a mutex it already owns, so the hang has another cause",
+        "Undefined behavior: the thread already owns `m_`, so the second `lock` breaks its precondition",
+        "The second `lock_guard` throws `std::system_error` with `resource_deadlock_would_occur`"
       ],
-      "answer": 3,
-      "explanation": "For `std::mutex`, the calling thread not owning the mutex is a precondition of `lock`, so the second lock in `g` is undefined behavior. Deadlock is the common outcome and a note allows an implementation that detects it to report `resource_deadlock_would_occur`, but neither is guaranteed, which is why the first and third options are wrong. Only the recursive mutex types allow the owner to lock again.",
+      "answer": 2,
+      "explanation": "For `std::mutex`, \"the calling thread does not own the mutex\" is a precondition of `lock`, so the nested lock in `write_entry` is undefined behavior. A hang is the common outcome and a note permits an implementation that detects the case to report `resource_deadlock_would_occur`, but neither is promised, so the colleague's \"guaranteed\" is wrong. A timeout would only hide the bug; the fix is a private `write_entry_locked` that assumes the lock is held.",
       "refs": [
         "[thread.mutex.requirements.mutex]",
         "[thread.mutex.class]"
@@ -21,16 +21,16 @@
     {
       "id": "mutexes-and-locks-defer-lock",
       "kind": "warmup",
-      "prompt": "In C++17 or later, what does this program print?",
-      "code": "#include <iostream>\n#include <mutex>\n\nstd::mutex m;\n\nint main() {\n  std::unique_lock lk(m, std::defer_lock);\n  std::cout << lk.owns_lock();\n  lk.lock();\n  std::cout << lk.owns_lock() << '\\n';\n}",
+      "prompt": "While debugging an inventory service, a developer adds prints to see when the stock lock is actually held. In C++17 or later, what does this print?",
+      "code": "#include <iostream>\n#include <mutex>\n\nstd::mutex stock_mutex;\n\nint main() {\n  std::unique_lock lk(stock_mutex, std::defer_lock);\n  std::cout << lk.owns_lock();\n  lk.lock();\n  std::cout << lk.owns_lock() << '\\n';\n}",
       "options": [
-        "`11`",
         "`01`",
+        "`11`",
         "`00`",
-        "Nothing; `lk.lock()` deadlocks because the constructor already locked `m`"
+        "Nothing: `lk.lock()` deadlocks because the constructor already locked `stock_mutex`"
       ],
-      "answer": 1,
-      "explanation": "`std::defer_lock` associates the `unique_lock` with the mutex without locking it, so `owns_lock()` is false at first. The explicit `lk.lock()` then acquires `m`, and the destructor unlocks it at the end of `main`. The deadlock option assumes every `unique_lock` constructor locks, which is only true for the untagged one.",
+      "answer": 0,
+      "explanation": "`std::defer_lock` associates the `unique_lock` with the mutex without locking it, so `owns_lock()` is false at first. The explicit `lk.lock()` then acquires the mutex, and the destructor unlocks it at the end of `main`. The deadlock option assumes every `unique_lock` constructor locks, which is true only of the untagged one.",
       "refs": [
         "[thread.lock.unique]"
       ]
@@ -38,16 +38,16 @@
     {
       "id": "mutexes-and-locks-scoped-lock-order",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <mutex>\n#include <thread>\n\nstd::mutex a, b;\nlong n = 0;\n\nvoid forward() {\n  for (int i = 0; i < 100000; ++i) {\n    std::scoped_lock lk(a, b);\n    ++n;\n  }\n}\n\nvoid backward() {\n  for (int i = 0; i < 100000; ++i) {\n    std::scoped_lock lk(b, a);\n    ++n;\n  }\n}\n\nint main() {\n  std::thread t1(forward), t2(backward);\n  t1.join();\n  t2.join();\n  std::printf(\"%ld\\n\", n);\n}",
+      "prompt": "In an order-matching engine, the buy path locks the bid book then the ask book, and the sell path names them the other way round. A reviewer asks for a fixed order \"or this will deadlock\". What does this stress test print?",
+      "code": "#include <cstdio>\n#include <mutex>\n#include <thread>\n\nstd::mutex bids_mutex, asks_mutex;\nlong matched = 0;\n\nvoid match_buys() {\n  for (int i = 0; i < 100000; ++i) {\n    std::scoped_lock lk(bids_mutex, asks_mutex);\n    ++matched;\n  }\n}\n\nvoid match_sells() {\n  for (int i = 0; i < 100000; ++i) {\n    std::scoped_lock lk(asks_mutex, bids_mutex);\n    ++matched;\n  }\n}\n\nint main() {\n  std::thread buyer(match_buys), seller(match_sells);\n  buyer.join();\n  seller.join();\n  std::printf(\"%ld\\n\", matched);\n}",
       "options": [
         "It may deadlock, because the two threads take the mutexes in opposite orders",
-        "Some value up to 200000, because `++n` is not atomic",
-        "`200000`",
-        "Ill-formed: `scoped_lock` arguments must be listed in a consistent order"
+        "Some value up to 200000, because `++matched` is not atomic",
+        "Ill-formed: `scoped_lock` arguments must be listed in a consistent order",
+        "`200000`"
       ],
-      "answer": 2,
-      "explanation": "With more than one mutex, `scoped_lock` acquires them using the `std::lock` algorithm, which avoids deadlock whatever order the arguments are given in. Every `++n` happens while holding both mutexes, so the increments are serialized and ordered by unlock-to-lock synchronization, and no update is lost. Opposite-order deadlock is exactly the problem `std::lock` exists to solve; it would be the right answer with two nested `lock_guard`s.",
+      "answer": 3,
+      "explanation": "With more than one mutex, `scoped_lock` acquires them with the `std::lock` algorithm, which avoids deadlock whatever order the arguments are given in. Every `++matched` runs while holding both mutexes, so the increments are serialized and ordered by unlock-to-lock synchronization, and none is lost. The reviewer's worry would be right for two nested `lock_guard`s; it is exactly the problem `std::lock` exists to solve.",
       "refs": [
         "[thread.lock.scoped]",
         "[thread.lock.algorithm]"
@@ -56,16 +56,16 @@
     {
       "id": "mutexes-and-locks-vexing-unique-lock",
       "kind": "tricky",
-      "prompt": "What does the first statement of `bump` do?",
-      "code": "#include <mutex>\n\nstd::mutex m;\nint counter = 0;\n\nvoid bump() {\n  std::unique_lock<std::mutex>(m);\n  ++counter;\n}",
+      "prompt": "A metrics module loses request counts under load, and GCC warns about \"unnecessary parentheses in declaration\" on the first line of `record_request`. What does that line actually do?",
+      "code": "#include <mutex>\n\nstd::mutex stats_mutex;\nlong requests = 0;\n\nvoid record_request() {\n  std::unique_lock<std::mutex>(stats_mutex);\n  ++requests;\n}",
       "options": [
-        "Locks `m` until the end of `bump`",
-        "Declares a default-constructed `unique_lock` named `m`, so nothing is locked",
-        "Locks `m` and unlocks it again at the end of the statement",
+        "Locks `stats_mutex` until the end of `record_request`; the warning is only about style",
+        "Declares a new, default-constructed `unique_lock` named `stats_mutex`, so nothing is locked",
+        "Locks `stats_mutex` and unlocks it again at the end of the statement",
         "Nothing: it is ill-formed because `unique_lock` has no default constructor"
       ],
       "answer": 1,
-      "explanation": "A statement that can be read as a declaration is a declaration, and `T(m);` declares a variable `m` of type `T` with redundant parentheses. So it declares a new local `unique_lock` named `m` that shadows the mutex and owns nothing, and `++counter` runs unprotected. The third option describes `std::unique_lock<std::mutex>{m};`, which creates a temporary. `unique_lock` does have a default constructor; `lock_guard` does not, which is why the compiler rejects the same mistake with `lock_guard`.",
+      "explanation": "A statement that can be read as a declaration is a declaration, and `T(name);` declares a variable `name` of type `T` with redundant parentheses. So it declares a local `unique_lock` called `stats_mutex` that shadows the global, owns nothing, and leaves `++requests` unprotected. The third option describes `std::unique_lock<std::mutex>{stats_mutex};`, a temporary. `unique_lock` does have a default constructor; `lock_guard` does not, which is why the same slip with `lock_guard` fails to compile.",
       "refs": [
         "[stmt.ambig]",
         "[dcl.ambig.res]",
@@ -75,16 +75,16 @@
     {
       "id": "mutexes-and-locks-try-lock-spurious",
       "kind": "tricky",
-      "prompt": "No other thread exists. What does the standard guarantee this program prints?",
-      "code": "#include <cstdio>\n#include <mutex>\n\nstd::mutex m;\n\nint main() {\n  if (m.try_lock()) {\n    std::puts(\"locked\");\n    m.unlock();\n  } else {\n    std::puts(\"not locked\");\n  }\n}",
+      "prompt": "A unit test for a cache's health probe runs on one thread and asserts that the probe prints `idle`. A reviewer says the test is flaky in principle even though no other thread exists. What does the standard guarantee this program prints?",
+      "code": "#include <cstdio>\n#include <mutex>\n\nstd::mutex cache_mutex;\n\nvoid health_probe() {\n  if (cache_mutex.try_lock()) {\n    std::puts(\"idle\");\n    cache_mutex.unlock();\n  } else {\n    std::puts(\"busy: cache is being rebuilt\");\n  }\n}\n\nint main() { health_probe(); }",
       "options": [
-        "`locked`, because the mutex is free",
-        "`not locked`, because `try_lock` on a static mutex fails before `main`",
-        "Undefined behavior, because `try_lock` needs a `unique_lock`",
-        "Either `locked` or `not locked`"
+        "`idle`, because nobody owns the mutex, so the reviewer is wrong",
+        "Undefined behavior, because `try_lock` must be called through a `unique_lock`",
+        "Either line: `try_lock` may fail even when no thread owns the mutex",
+        "`busy: cache is being rebuilt`, because a static mutex cannot be locked from a non-member function"
       ],
-      "answer": 3,
-      "explanation": "[thread.mutex.requirements.mutex] allows `try_lock` to fail to obtain the lock even when no thread owns the mutex. Implementations do this rarely, and on a quiet mutex you will practically always see `locked`, but the standard does not promise it. That is the reason a failed `try_lock` must never be read as evidence that another thread holds the lock.",
+      "answer": 2,
+      "explanation": "[thread.mutex.requirements.mutex] allows `try_lock` to fail to obtain the lock even if no thread owns it. In practice a quiet mutex almost always yields `idle`, but the standard does not promise it, so the reviewer is technically right. The same rule means the `busy` message is a lie in principle: a failed `try_lock` is not evidence that another thread holds the lock.",
       "refs": [
         "[thread.mutex.requirements.mutex]"
       ]
@@ -92,16 +92,16 @@
     {
       "id": "mutexes-and-locks-call-once-throw",
       "kind": "tricky",
-      "prompt": "According to the standard, what does this program print?",
-      "code": "#include <iostream>\n#include <mutex>\n\nstd::once_flag flag;\nint calls = 0;\n\nvoid init() {\n  ++calls;\n  if (calls == 1) throw 1;\n}\n\nint main() {\n  for (int i = 0; i < 3; ++i) {\n    try {\n      std::call_once(flag, init);\n    } catch (int) {\n    }\n  }\n  std::cout << calls << '\\n';\n}",
+      "prompt": "A plugin loader uses `std::call_once` so the plugin directory is scanned once. On the first attempt the network share is not mounted and the scan throws; the caller retries up to three times. According to the standard, what does this print?",
+      "code": "#include <iostream>\n#include <mutex>\n#include <stdexcept>\n\nstd::once_flag plugins_loaded;\nint scan_attempts = 0;\n\nvoid scan_plugin_dir() {\n  ++scan_attempts;\n  if (scan_attempts == 1) throw std::runtime_error(\"share not mounted\");\n}\n\nint main() {\n  for (int i = 0; i < 3; ++i) {\n    try {\n      std::call_once(plugins_loaded, scan_plugin_dir);\n    } catch (const std::runtime_error&) {\n    }\n  }\n  std::cout << scan_attempts << '\\n';\n}",
       "options": [
-        "`1`: the flag is set once `init` has been called, even if it threw",
+        "`1`: the flag is set once the scan has been called, even though it threw",
         "`2`",
-        "`3`: an exception makes the flag unusable, so every call runs `init`",
-        "Undefined behavior: the callable of `call_once` must not throw"
+        "`3`: after an exception the flag is unusable, so every call runs the scan",
+        "Undefined behavior: the callable passed to `call_once` must not throw"
       ],
       "answer": 1,
-      "explanation": "The first call is an exceptional execution: the exception propagates and the flag is not set. The second call is then an active execution that returns normally, which makes it the returning execution and sets the flag, so the third call is passive and does not run `init`. Throwing is explicitly allowed. Be aware that libstdc++ on targets that implement `call_once` with `pthread_once` has a long-standing bug here: on this page's macOS test machine the GCC build was killed instead of printing, while the Clang build with libc++ printed `2`.",
+      "explanation": "The first call is an exceptional execution: the exception propagates and the flag stays unset. The second call runs the scan again, returns normally, and becomes the returning execution that sets the flag, so the third call is passive and does nothing. Throwing is explicitly allowed, which rules out the last option. Beware that libstdc++ on targets where `call_once` is built on `pthread_once` has a long-standing bug here: on this page's macOS test machine the GCC 16 build was killed instead of printing, while Clang with libc++ printed `2`.",
       "refs": [
         "[thread.once.callonce]"
       ]
@@ -109,16 +109,16 @@
     {
       "id": "mutexes-and-locks-recursive-static",
       "kind": "standardese",
-      "prompt": "What does the standard say about calling `f(0)`?",
-      "code": "int f(int n) {\n  static int cached = f(n + 1);\n  return cached + n;\n}\n\nint main() { return f(0); }",
+      "prompt": "The settings singleton below is built by `load_settings`, which logs its progress, and the logger reads the verbosity from the singleton. What does the standard say about the first call to `settings()`?",
+      "code": "#include <cstdio>\n\nstruct Settings { int verbosity = 1; };\n\nSettings& settings();\n\nvoid log_line(const char* msg) {\n  if (settings().verbosity > 0) std::puts(msg);\n}\n\nSettings load_settings() {\n  log_line(\"loading settings\");\n  return Settings{2};\n}\n\nSettings& settings() {\n  static Settings s = load_settings();\n  return s;\n}\n\nint main() { return settings().verbosity; }",
       "options": [
-        "Undefined behavior",
-        "It returns 1, because `cached` is zero-initialized when the recursive call reads it",
+        "Undefined behavior: control re-enters the declaration of `s` while it is being initialized",
+        "It returns 2 without printing: the nested call sees `s` zero-initialized, so `verbosity` is 0 and the log line is skipped",
         "It is guaranteed to deadlock, because the static's guard waits for itself",
         "It throws an exception reporting recursive initialization"
       ],
       "answer": 0,
-      "explanation": "[stmt.dcl] says that if control re-enters the declaration recursively while the variable is being initialized, the behavior is undefined. Deadlocking and throwing are both things real implementations do, but neither is required. The zero-initialized reading would be the answer only if recursion simply skipped the initializer, which the standard does not say.",
+      "explanation": "[stmt.dcl] says that if control re-enters the declaration recursively while the variable is being initialized, the behavior is undefined; here `load_settings` reaches `settings()` again through `log_line`. Reading the zero-initialized `s` is what would happen if re-entry simply skipped the initializer, but the standard does not say that. Hanging and aborting are what real implementations do (GCC 16 hung and Clang with libc++ aborted when this page was tested), yet neither is required. The fix is to keep the logger from depending on the object it is helping to build.",
       "refs": [
         "[stmt.dcl]"
       ]
@@ -126,16 +126,16 @@
     {
       "id": "mutexes-and-locks-thread-exits-owning",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <mutex>\n#include <thread>\n\nstd::mutex m;\n\nint main() {\n  std::thread t([] { m.lock(); });\n  t.join();\n}",
+      "prompt": "A batch worker locks the job mutex by hand and returns early when the queue is empty, skipping the `unlock`. In review, its author says this is harmless because \"the mutex is released when the thread exits, and nothing else locks it in this run\". What does the standard say?",
+      "code": "#include <mutex>\n#include <thread>\n\nstd::mutex job_mutex;\nbool queue_empty = true;\n\nvoid worker() {\n  job_mutex.lock();\n  if (queue_empty) return;   // early exit: no unlock\n  // ... pop and run a job ...\n  job_mutex.unlock();\n}\n\nint main() {\n  std::thread t(worker);\n  t.join();\n}",
       "options": [
-        "It is fine: the mutex is unlocked automatically when its owner exits",
-        "It is fine as long as no other thread tries to lock `m`",
-        "Undefined behavior",
-        "It is ill-formed, because `m.lock()` without a lock wrapper is not allowed"
+        "It is fine: a mutex is unlocked automatically when its owning thread ends",
+        "It is fine as long as no other thread later tries to lock `job_mutex`",
+        "Undefined behavior: a thread must not end while it owns a mutex",
+        "It is ill-formed, because calling `lock` without a lock wrapper is not allowed"
       ],
       "answer": 2,
-      "explanation": "[thread.mutex.class] says the behavior is undefined if a thread terminates while owning a mutex, and also if a mutex owned by any thread is destroyed, which would happen later when `m` is destroyed at program exit. Nothing unlocks a mutex when its owner ends, which rules out the first option, and the undefined behavior does not depend on whether anyone else contends. Calling `lock` directly is legal; the wrappers are a convenience.",
+      "explanation": "[thread.mutex.class] says the behavior is undefined if a thread terminates while owning a mutex, and also if a mutex owned by any thread is destroyed, which would happen when `job_mutex` is destroyed at program exit. Nothing unlocks a mutex when its owner ends, and the undefined behavior does not depend on whether anyone else contends, which rules out the author's two claims. Calling `lock` directly is legal; the fix is a `std::unique_lock` or `lock_guard` so every exit path unlocks.",
       "refs": [
         "[thread.mutex.class]"
       ]

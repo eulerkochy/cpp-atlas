@@ -86,6 +86,8 @@ void dump(const Config& c) {
 
 Static members are not reached through pointers to members. `&S::static_member` is an ordinary object or function pointer. Members of reference type and bit-fields cannot be pointed to at all. A C++23 explicit object member function behaves like a static one here: `&S::f` for `int f(this const S&)` has the type `int (*)(const S&)`, a topic covered in crtp-and-deducing-this.
 
+::quiz pointers-to-members-call-precedence
+
 ## Conversions run the other way
 
 [conv.mem] allows an implicit conversion from `T Base::*` to `T Derived::*`. Whatever `Base` member the pointer names, a `Derived` object contains it. The reverse direction needs `static_cast`, because the pointer might name a member that only some derived classes have.
@@ -117,6 +119,8 @@ static_assert(std::is_same_v<decltype(&D::f), void (B::*)()>);
 
 > **Pitfall.** Because `&D::f` has type `void (B::*)()`, template argument deduction sees `B`, not `D`. A template that deduces the class from a member pointer, such as `template<class C> void bind(void (C::*)())`, deduces `C = B` for `&D::f`.
 
+::quiz pointers-to-members-conversion-direction
+
 ## Virtual functions through member pointers
 
 A pointer to a virtual member function keeps the virtual behaviour. Calling it through an object dispatches to the final overrider of the dynamic type, exactly like a call by name. There is no member pointer equivalent of the qualified call `b.B::f()`, which suppresses dispatch.
@@ -134,6 +138,8 @@ int main() {
   bp->B::f();    // B::f: only a qualified name turns dispatch off
 }
 ```
+
+::quiz pointers-to-members-virtual-dispatch
 
 ## What they look like in memory
 
@@ -189,6 +195,8 @@ void by_age(std::vector<Person>& v) {
 }
 ```
 
+::quiz pointers-to-members-invoke-category
+
 ## Taking the address of an overloaded member
 
 `&S::f` names an overload set if `f` is overloaded, and an overload set has no type. [over.over] resolves it from the target: the type of the variable being initialized, a parameter, or a cast. With `auto` or a deduced template parameter there is no target, and the expression is ill-formed.
@@ -205,6 +213,8 @@ auto q = static_cast<void (S::*)(double)>(&S::f);  // picks f(double)
 ```
 
 Standard library members are a special case. [namespace.std] says forming a pointer to a non-static member function of a standard library class, such as `&std::string::size`, has unspecified behavior and may be ill-formed. Implementations are allowed to add overloads, default arguments, or extra template parameters to those members. Wrap the call in a lambda instead.
+
+::quiz pointers-to-members-std-member-address
 
 ## What to remember
 

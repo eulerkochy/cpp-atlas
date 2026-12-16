@@ -40,6 +40,10 @@ Every overloaded function call, constructor call, or operator expression passes 
 
 Notice what happens *after* Phase 3 picks the winner: access control (`private`/`protected`) and `= delete` checks! Because deleted functions stay in the viable set, `void f(double) = delete;` intercepts `f(1.5)` and stops compilation rather than silently letting `void f(int)` convert `1.5` to `1`.
 
+::quiz overload-resolution-q1
+
+::quiz overload-resolution-q2
+
 ## The three-tier conversion hierarchy
 
 To compare how well a viable candidate fits an argument, the compiler assigns an **Implicit Conversion Sequence (ICS)** to each parameter (`[over.best.ics]`) and ranks sequences across three top-level tiers, then three sub-ranks inside Standard Conversions.
@@ -72,6 +76,10 @@ void conversion_trap() {
 }
 ```
 
+::quiz overload-resolution-promotion
+
+::quiz overload-resolution-q3
+
 ## Reference binding, const, and value-category tie-breakers
 
 Inside the **Exact Match** tier, reference parameters follow specialized sub-rules (`[over.ics.rank]/3`) so value categories and `const`-ness dispatch cleanly without extra conversions:
@@ -82,13 +90,15 @@ Inside the **Exact Match** tier, reference parameters follow specialized sub-rul
 
 Be careful combining by-value overloads (`void f(T)`) with reference overloads (`void f(const T&)` or `void f(T&&)`). Passing `42` to `f(int)` vs `f(const int&)` is **ambiguous** because both parameter forms achieve Exact Match with no meaningful distinction in conversion rank (`[over.ics.rank]/3`).
 
+::quiz overload-resolution-q5
+
 ## Tie-breakers: templates, specializations, and constraints
 
 Suppose two viable candidates tie across every parameter's conversion sequence. Only then does `[over.match.best]/2` consult structural tie-breakers in strict sequence:
 
 1. **Non-template beats template.** Between `void f(int)` and `template <class T> void f(T)`, `f(42)` selects the non-template `f(int)`.
-2. **More constrained C++20 concept beats less constrained.** When two templates share identical conversion ranks, constraint **subsumption** (`[temp.constr.order]`) picks the tighter concept (for example, `std::signed_integral<T>` subsumes `std::integral<T>`).
-3. **More specialized template wins.** Partial ordering (`[temp.func.order]`) prefers `template <class T> void f(T*)` over `template <class T> void f(T)` for pointers.
+2. **More specialized template wins.** Partial ordering (`[temp.func.order]`) prefers `template <class T> void f(T*)` over `template <class T> void f(T)` for pointers.
+3. **More constrained C++20 concept beats less constrained.** When partial ordering cannot separate two templates because their signatures are equivalent, constraint **subsumption** (`[temp.constr.order]`) picks the tighter concept (for example, `std::signed_integral<T>` subsumes `std::integral<T>`).
 
 > **Standardese.** "Given these definitions, a viable function `F1` is defined to be a better function than another viable function `F2` if for all arguments `i`, `ICSi(F1)` is not a worse conversion sequence than `ICSi(F2)`, and then ... for some argument `j`, `ICSj(F1)` is a better conversion sequence than `ICSj(F2)`, or, if not that, ... `F1` is not a function template specialization and `F2` is a function template specialization..." — `[over.match.best]`
 
@@ -128,6 +138,8 @@ One other specialized rule governs braced initialization (`[over.match.list]`): 
 For non-static member functions (without C++23 explicit object parameters), the compiler treats `*this` as an extra implicit object parameter during overload resolution (`[over.match.funcs]/4`). Marking a member function `const`, `&`, or `&&` lets `*this` compete cleanly on value category and `const`-qualification—for instance, moving out of a buffer only when invoked on an rvalue (`buf.take() &&`).
 
 Finally, C++20 streamlined comparison overloads (`[over.match.oper]`): defining a single `operator==` lets overload resolution synthesize reversed (`b == a`) and negated (`a != b`, `b != a`) candidates automatically, placing rewritten candidates just below direct non-rewritten matches in tie-breaking.
+
+::quiz overload-resolution-q6
 
 ## What to remember
 

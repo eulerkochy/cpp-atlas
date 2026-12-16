@@ -3,16 +3,16 @@
     {
       "id": "exceptions-and-stack-unwinding-no-promotion",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nint main() {\n  try { throw 42; }\n  catch (long)   { std::puts(\"long\"); }\n  catch (double) { std::puts(\"double\"); }\n  catch (...)    { std::puts(\"other\"); }\n}",
+      "prompt": "Bug report: when the legacy config parser rejects a port, the startup code logs \"unknown failure\" instead of the error code. The parser throws a plain `int`. What does `load_settings` print?",
+      "code": "#include <cstdio>\n\nint parse_port(const char* text) {\n  if (text[0] == '\\0') throw 42;  // legacy error code: empty port\n  return 8080;\n}\n\nvoid load_settings() {\n  try { parse_port(\"\"); }\n  catch (long code)   { std::printf(\"config error %ld\\n\", code); }\n  catch (double code) { std::printf(\"config error %f\\n\", code); }\n  catch (...)         { std::puts(\"unknown failure\"); }\n}\n\nint main() { load_settings(); }",
       "options": [
-        "`long`",
-        "`double`",
-        "`other`",
-        "Ill-formed: `42` is ambiguous between the `long` and `double` handlers"
+        "`config error 42`, because `int` promotes to `long` like a function argument",
+        "`config error 42.000000`, because the `double` handler is the better conversion",
+        "`unknown failure`",
+        "It does not compile: `42` is ambiguous between the `long` and `double` handlers"
       ],
       "answer": 2,
-      "explanation": "Handler matching does not use integral or floating conversions. An `int` exception object only matches a handler for `int`, a base class (not applicable here), or a pointer type through pointer conversions. Neither `long` nor `double` matches, so `catch (...)` is taken. The tempting `long` answer applies function-call conversion rules, which handlers do not use.",
+      "explanation": "Handler matching does not use integral or floating conversions: an `int` exception object matches only an `int` handler (or `catch (...)`). Neither `long` nor `double` matches, so the catch-all runs, which is exactly the reported bug; the fix is `catch (int code)`. The first option applies function-call conversion rules, which [except.handle] does not use, and since handlers are never compared against each other there is nothing to be ambiguous.",
       "refs": [
         "[except.handle]"
       ]
@@ -20,16 +20,16 @@
     {
       "id": "exceptions-and-stack-unwinding-throw-e-slices",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <stdexcept>\n\nint main() {\n  try {\n    try { throw std::out_of_range(\"index\"); }\n    catch (const std::exception& e) { throw e; }\n  }\n  catch (const std::out_of_range&) { std::puts(\"out_of_range\"); }\n  catch (const std::exception&)    { std::puts(\"exception\"); }\n}",
+      "prompt": "After a logging middleware was added around `fetch_quote`, the retry loop stopped retrying timeouts: every timeout now aborts the request. What does `request_with_retry` print?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct TimeoutError : std::runtime_error {\n  using std::runtime_error::runtime_error;\n};\n\nvoid fetch_quote() { throw TimeoutError(\"quote service timed out\"); }\n\nvoid logged_fetch() {\n  try { fetch_quote(); }\n  catch (const std::exception& e) {\n    std::printf(\"log: %s\\n\", e.what());\n    throw e;\n  }\n}\n\nvoid request_with_retry() {\n  try { logged_fetch(); }\n  catch (const TimeoutError&)   { std::puts(\"retrying\"); }\n  catch (const std::exception&) { std::puts(\"aborting\"); }\n}\n\nint main() { request_with_retry(); }",
       "options": [
-        "`exception`",
-        "`out_of_range`",
-        "Both lines",
-        "Nothing; `std::terminate` is called"
+        "`log: quote service timed out`, then `retrying`",
+        "`log: quote service timed out`, then `aborting`",
+        "`log: quote service timed out`, then `std::terminate` is called",
+        "`retrying` only; the middleware's handler does not see a `TimeoutError`"
       ],
-      "answer": 0,
-      "explanation": "`throw e;` creates a new exception object copy-initialized from `e`, and the type of that object is the static type of `e`, which is `std::exception`. The `out_of_range` part is sliced away, so only the second handler matches. A bare `throw;` would have rethrown the original `out_of_range` object and printed `out_of_range`.",
+      "answer": 1,
+      "explanation": "`throw e;` creates a new exception object copy-initialized from `e`, and its type is the static type of `e`, which is `std::exception`. The `TimeoutError` part is sliced away, so the `TimeoutError` handler does not match and the generic one prints `aborting`. Changing the middleware to a bare `throw;` rethrows the original object and restores the retry.",
       "refs": [
         "[except.throw]"
       ]
@@ -37,16 +37,16 @@
     {
       "id": "exceptions-and-stack-unwinding-catch-by-value",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct Base { virtual const char* name() const { return \"Base\"; } virtual ~Base() = default; };\nstruct Derived : Base { const char* name() const override { return \"Derived\"; } };\n\nint main() {\n  try { throw Derived{}; }\n  catch (Base b) { std::puts(b.name()); }\n}",
+      "prompt": "The order gateway's alerting shows every rejection as code 500, even when the exchange rejected an order (code 409). A reviewer points at the handler. What does this print?",
+      "code": "#include <cstdio>\n\nstruct GatewayError {\n  virtual int code() const { return 500; }\n  virtual ~GatewayError() = default;\n};\n\nstruct RejectError : GatewayError {\n  int code() const override { return 409; }\n};\n\nvoid submit_order() { throw RejectError{}; }\n\nint main() {\n  try { submit_order(); }\n  catch (GatewayError err) { std::printf(\"alert %d\\n\", err.code()); }\n}",
       "options": [
-        "`Derived`, because the exception object is a `Derived`",
-        "`Base`",
-        "Nothing: a `Base` handler does not match a `Derived` exception",
-        "Undefined behavior"
+        "`alert 409`, because the exception object is a `RejectError`",
+        "Nothing: a `GatewayError` handler does not match a `RejectError`, so `std::terminate` is called",
+        "Undefined behavior: the handler calls a virtual function on a sliced object",
+        "`alert 500`"
       ],
-      "answer": 1,
-      "explanation": "The handler matches because `Base` is an unambiguous public base of `Derived`. But a by-value handler parameter is copy-initialized from the exception object, so `b` is a separate `Base` object, sliced, and the virtual call sees its dynamic type `Base`. Catching by `const Base&` would bind to the `Derived` exception object and print `Derived`.",
+      "answer": 3,
+      "explanation": "The handler matches because `GatewayError` is an unambiguous public base of `RejectError`. But a by-value handler parameter is copy-initialized from the exception object, so `err` is a separate, sliced `GatewayError` whose dynamic type is `GatewayError`, and the virtual call returns 500. Catching by `const GatewayError&` binds to the `RejectError` exception object and prints `alert 409`.",
       "refs": [
         "[except.handle]",
         "[dcl.init.general]"
@@ -55,16 +55,16 @@
     {
       "id": "exceptions-and-stack-unwinding-string-literal",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <string>\n\nint main() {\n  try { throw \"disk full\"; }\n  catch (const std::string& s) { std::puts(\"string\"); }\n  catch (const char* p)        { std::puts(\"pointer\"); }\n}",
+      "prompt": "An old log rotator throws string literals. A teammate adds a `std::string` handler first, \"so the message is easier to work with\". What does `rotate_logs` print?",
+      "code": "#include <cstdio>\n#include <string>\n\nvoid open_next_segment() { throw \"disk full\"; }\n\nvoid rotate_logs() {\n  try { open_next_segment(); }\n  catch (const std::string& msg) { std::printf(\"string: %s\\n\", msg.c_str()); }\n  catch (const char* msg)        { std::printf(\"pointer: %s\\n\", msg); }\n}\n\nint main() { rotate_logs(); }",
       "options": [
-        "`string`, because the first handler that can accept the value wins",
-        "Nothing; `std::terminate` is called because no handler has array type",
-        "Ill-formed: an array cannot be thrown",
-        "`pointer`"
+        "`pointer: disk full`",
+        "`string: disk full`, because the first handler that can accept the value wins",
+        "Nothing; `std::terminate` is called because no handler has type `const char[10]`",
+        "It does not compile: an array cannot be thrown"
       ],
-      "answer": 3,
-      "explanation": "The exception object's type is the operand's type with arrays decayed to pointers, so it is `const char*`. Handlers are tried in order, but a handler only matches through the narrow rules of [except.handle], which exclude user-defined conversions such as `std::string`'s converting constructor. The first handler is skipped and the pointer handler is taken.",
+      "answer": 0,
+      "explanation": "The exception object's type is the operand's type with the array decayed to a pointer, so it is `const char*`. Handlers are tried in order, but a handler matches only under the narrow rules of [except.handle], which exclude user-defined conversions such as `std::string`'s converting constructor. The `std::string` handler is skipped and the pointer handler runs; \"first that can accept the value\" would be true only with function-call conversion rules.",
       "refs": [
         "[except.throw]",
         "[except.handle]"
@@ -73,16 +73,16 @@
     {
       "id": "exceptions-and-stack-unwinding-ctor-function-try",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct Member { Member() { throw std::runtime_error(\"m\"); } };\n\nstruct Holder {\n  Member m;\n  Holder() try : m() {\n  } catch (const std::exception&) {\n    std::puts(\"handler\");\n  }\n};\n\nint main() {\n  try { Holder h; std::puts(\"built\"); }\n  catch (const std::exception&) { std::puts(\"outer\"); }\n}",
+      "prompt": "A colleague wraps `DbClient`'s constructor in a function-try-block, saying \"if the pool fails, the handler logs it and we start in offline mode\". What does this program print?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct ConnectionPool {\n  ConnectionPool() { throw std::runtime_error(\"db unreachable\"); }\n};\n\nstruct DbClient {\n  ConnectionPool pool;\n  DbClient() try : pool() {\n  } catch (const std::exception& e) {\n    std::printf(\"offline mode: %s\\n\", e.what());\n  }\n};\n\nint main() {\n  try { DbClient client; std::puts(\"serving\"); }\n  catch (const std::exception&) { std::puts(\"startup failed\"); }\n}",
       "options": [
-        "`handler` then `outer`",
-        "`handler` then `built`",
-        "`outer` only; a function-try-block cannot catch initializer exceptions",
-        "`handler`, then `std::terminate` is called"
+        "`offline mode: db unreachable`, then `serving`",
+        "`startup failed` only; a function-try-block cannot see exceptions from member initializers",
+        "`offline mode: db unreachable`, then `startup failed`",
+        "`offline mode: db unreachable`, then `std::terminate` is called"
       ],
-      "answer": 0,
-      "explanation": "A constructor's function-try-block does see exceptions from member initializers, so `handler` is printed. When control reaches the end of such a handler, the exception is implicitly rethrown, because the object cannot exist with a member that was never constructed. The outer handler catches it and prints `outer`; `built` is never reached. Swallowing the exception, as the first option assumes, is impossible here.",
+      "answer": 2,
+      "explanation": "A constructor's function-try-block does see exceptions thrown by member initializers, so the handler prints its line. When control reaches the end of that handler, the exception is implicitly rethrown, because a `DbClient` whose `pool` member was never constructed cannot exist. The outer handler prints `startup failed` and `serving` is never reached; offline mode needs the pool to be optional (for example created in the body under a normal `try`).",
       "refs": [
         "[except.handle]",
         "[except.ctor]"
@@ -91,16 +91,16 @@
     {
       "id": "exceptions-and-stack-unwinding-dtor-during-unwind",
       "kind": "tricky",
-      "prompt": "What happens when this program runs?",
-      "code": "#include <cstdio>\n\nstruct Bad {\n  ~Bad() noexcept(false) { throw 2; }\n};\n\nint main() {\n  try {\n    Bad b;\n    throw 1;\n  } catch (int i) {\n    std::printf(\"caught %d\\n\", i);\n  }\n}",
+      "prompt": "A `Transaction` guard commits in its destructor and is marked `noexcept(false)` \"so commit failures can propagate\". A crash report shows this code path. What happens?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct Transaction {\n  ~Transaction() noexcept(false) {\n    throw std::runtime_error(\"commit failed\");  // database went away\n  }\n};\n\nvoid transfer_funds() {\n  Transaction tx;\n  throw std::invalid_argument(\"negative amount\");\n}\n\nint main() {\n  try { transfer_funds(); }\n  catch (const std::exception& e) { std::printf(\"caught: %s\\n\", e.what()); }\n}",
       "options": [
-        "Prints `caught 1`",
-        "Prints `caught 2`; the newer exception replaces the older one",
-        "`std::terminate` is called",
-        "Undefined behavior"
+        "Prints `caught: negative amount`; the destructor's exception is discarded",
+        "Prints `caught: commit failed`; the newer exception replaces the older one",
+        "Undefined behavior",
+        "`std::terminate` is called"
       ],
-      "answer": 2,
-      "explanation": "Throwing `1` finds the handler and starts unwinding, which destroys `b`. The destructor is called directly by the unwinding mechanism and exits via an exception, which is one of the listed cases where `std::terminate` is called. `noexcept(false)` only allows the destructor to throw when no unwinding is in progress; there is no rule that lets one exception replace another.",
+      "answer": 3,
+      "explanation": "Throwing `invalid_argument` finds the handler in `main` and starts unwinding, which destroys `tx`. That destructor is invoked directly by the unwinding mechanism and exits via an exception, one of the cases [except.terminate] lists, so `std::terminate` is called. `noexcept(false)` only lets the destructor throw when it is not running during unwinding; no rule lets one exception replace or discard another, and the behavior is fully defined.",
       "refs": [
         "[except.ctor]",
         "[except.terminate]"
@@ -109,33 +109,33 @@
     {
       "id": "exceptions-and-stack-unwinding-uncaught-unwind",
       "kind": "standardese",
-      "prompt": "What does the standard say about whether `flushed` is printed?",
-      "code": "#include <cstdio>\n\nstruct Flush { ~Flush() { std::puts(\"flushed\"); } };\n\nint main() {\n  Flush f;\n  throw 1;\n}",
+      "prompt": "A colleague argues there is no need for a `catch (...)` in `main` of this batch job: \"`LogFlusher` is RAII, so the buffered log is flushed even if an exception escapes.\" What does the standard say about whether `flushed` is printed?",
+      "code": "#include <cstdio>\n\nstruct LogFlusher { ~LogFlusher() { std::puts(\"flushed\"); } };\n\nvoid run_batch() { throw 1; }  // nothing catches this\n\nint main() {\n  LogFlusher flusher;\n  run_batch();\n}",
       "options": [
-        "It is always printed: unwinding precedes `std::terminate`",
-        "It is never printed: `std::terminate` is called before any destructor",
+        "It is always printed: the stack is unwound before `std::terminate` is called",
         "It is implementation-defined whether the stack is unwound, so it may or may not be printed",
-        "The program has undefined behavior"
+        "It is never printed: the standard forbids unwinding when no handler exists",
+        "The program has undefined behavior, so nothing can be said"
       ],
-      "answer": 2,
-      "explanation": "No handler matches, so `std::terminate` is called, and [except.terminate] makes it implementation-defined whether the stack is unwound first. GCC and Clang search for a handler before unwinding and do not run `~Flush`, which makes \"never printed\" tempting, but that is a property of those implementations, not a guarantee. The behavior is defined: the program terminates.",
+      "answer": 1,
+      "explanation": "No handler matches, so `std::terminate` is called, and [except.handle] makes it implementation-defined whether the stack is unwound first. GCC and Clang on the Itanium ABI search for a handler before unwinding and never run `~LogFlusher`, which makes \"never printed\" tempting, but that is their choice, not a rule. The behavior is defined: the program terminates. A `catch (...)` in `main` is what guarantees the flush.",
       "refs": [
-        "[except.terminate]",
-        "[except.handle]"
+        "[except.handle]",
+        "[except.terminate]"
       ]
     },
     {
       "id": "exceptions-and-stack-unwinding-object-storage",
       "kind": "standardese",
-      "prompt": "Which statement about the storage of an exception object does the C++23 standard guarantee?",
+      "prompt": "A memory profiler replaces the global `operator new` to count allocations, and a teammate wants it to also count the exception objects thrown by the JSON parser. What does the C++23 standard guarantee about where an exception object lives?",
       "options": [
-        "It is obtained from `operator new`, so replacing `operator new` intercepts it",
+        "It is obtained from the global `operator new`, so the replacement already counts it",
+        "It is allocated in an unspecified way, but never by the global allocation functions",
         "It lives in the stack frame of the function that executed the `throw`",
-        "It has static storage duration, so only one exception can exist at a time",
-        "It is allocated in an unspecified way, but never by the global allocation functions"
+        "It has static storage duration, so only one exception object can exist at a time"
       ],
-      "answer": 3,
-      "explanation": "[except.throw] says the memory is allocated in an unspecified way, and [basic.stc.dynamic.allocation] adds that the global allocation functions are not used for it. Implementations typically use a runtime function with an emergency pool so `std::bad_alloc` can still be thrown. The stack-frame answer cannot be right, because the thrower's frame is destroyed during unwinding while the object must survive into the handler, and several exceptions can be alive at once.",
+      "answer": 1,
+      "explanation": "[except.throw] says the memory for the exception object is allocated in an unspecified way, and [basic.stc.dynamic.allocation] adds that the global allocation functions are not used for it, so a replaced `operator new` never sees it (memory the object itself allocates, such as a message string, is another matter). Itanium-ABI runtimes use their own allocator with an emergency pool. The stack-frame answer cannot be right: the thrower's frame is destroyed during unwinding while the object must survive into the handler, and several exceptions can be alive at once.",
       "refs": [
         "[except.throw]",
         "[basic.stc.dynamic.allocation]"

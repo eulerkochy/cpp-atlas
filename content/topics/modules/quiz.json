@@ -3,87 +3,121 @@
     {
       "id": "modules-q1",
       "kind": "warmup",
-      "prompt": "Where must legacy `#include <vector>` directives appear inside a module interface file?",
+      "prompt": "A pull request adds a `logger` module, with the standard headers included right after the module declaration. What should the reviewer ask for?",
+      "code": "// logger.cppm\nexport module logger;\n#include <string>\n#include <utility>\n#include <vector>\n\nexport class Logger {\npublic:\n    void log(std::string line) { lines_.push_back(std::move(line)); }\n    std::size_t size() const { return lines_.size(); }\nprivate:\n    std::vector<std::string> lines_;\n};",
       "options": [
-        "Between `module;` and `export module M;` inside the global module fragment.",
-        "Immediately after `export module M;` inside the module purview.",
-        "Inside `export { #include <vector> }` so callers receive `std::vector`.",
-        "Inside `module :private;` at the end of the file."
+        "Nothing: an `#include` anywhere in a module unit is fine, because nothing from the headers is exported unless it is wrapped in `export { }`",
+        "Wrap the three `#include` lines in `export { ... }` so importers of `logger` also get `std::string` and `std::vector`",
+        "Start the file with `module;`, put the `#include` lines there, then write `export module logger;`",
+        "Move the `#include` lines below a `module :private;` line so they stay out of the interface"
       ],
-      "answer": 0,
-      "explanation": "Including a header after `export module M;` attaches all of its declarations to module M, conflicting with other units that include `<vector>` in the global module. Placing `#include` in the global module fragment (`module;`) keeps those declarations in the global module.",
-      "refs": ["[module.global.frag]"]
+      "answer": 2,
+      "explanation": "Everything after `export module logger;` is in the module purview, so the headers' declarations become attached to module `logger`: a `std::string` owned by `logger` that conflicts with the one every other translation unit gets from the global module (GCC 16 rejects this file outright, Clang warns with `-Winclude-angled-in-module-purview`). The global module fragment, between `module;` and the module declaration, exists for exactly this. The first option is tempting because nothing is exported, but attachment, not export, is the problem; a private module fragment is a tail of the file and would still attach the headers to `logger`, after `Logger` needed them.",
+      "refs": ["[module.global.frag]", "[module.unit]"]
     },
     {
       "id": "modules-q2",
       "kind": "warmup",
-      "prompt": "What happens to a `#define DEBUG_TAG 1` macro written inside a named module interface unit `export module app;`?",
+      "prompt": "Bug report after converting the config parser to a module: `loader.cpp` no longer compiles. Which fix is right?",
+      "code": "// config.cppm\nexport module config;\n#define CONFIG_MAX_KEYS 64\nexport int parse_config(const char* text);\n\n// loader.cpp\nimport config;\nint key_slots[CONFIG_MAX_KEYS];  // error: 'CONFIG_MAX_KEYS' was not declared",
       "options": [
-        "It leaks to importers if placed after `export module app;`.",
-        "It is exported only if written as `export #define DEBUG_TAG 1`.",
-        "It never leaks to importers of `app`, because named modules do not export preprocessor macros.",
-        "It causes a compile error because `#define` is forbidden inside any module unit."
+        "Replace the macro with `export constexpr int config_max_keys = 64;` and use that name in `loader.cpp`",
+        "Move the `#define` into a global module fragment (`module;` before `export module config;`) so it reaches importers",
+        "Write `export #define CONFIG_MAX_KEYS 64` in `config.cppm`",
+        "Change `import config;` to `export import config;` so the module's macros are re-exported to `loader.cpp`"
       ],
-      "answer": 2,
-      "explanation": "Named modules expose semantic declarations, never preprocessor state. Unlike `#include` or header units (`import <h>;`), macros defined in a named module never affect importing translation units.",
+      "answer": 0,
+      "explanation": "Importing a named module brings in declarations, never preprocessor state, so no macro defined anywhere in `config.cppm`, global module fragment included, is visible in `loader.cpp`. An exported `constexpr` variable is an ordinary declaration and crosses the import. There is no `export #define`, and `export import` only re-exports a module's declarations from another module unit; it does not carry macros either.",
       "refs": ["[module.import]", "[cpp.import]"]
+    },
+    {
+      "id": "modules-impl-unit-helpers",
+      "kind": "warmup",
+      "prompt": "Reviewing the order book module, a colleague says `round_to_tick` must be exported, \"or the implementation unit can't call it.\" What is the right reply?",
+      "code": "// order_book.cppm\nexport module order_book;\n\nlong round_to_tick(long price) { return price - price % 5; }  // not exported\n\nexport long best_bid();\n\n// order_book_impl.cpp\nmodule order_book;\n\nlong best_bid() { return round_to_tick(10'003); }",
+      "options": [
+        "They are right: without `export`, `round_to_tick` is invisible outside `order_book.cppm`",
+        "Add `import order_book;` to the implementation unit so it can see the module's non-exported names",
+        "It works only if `round_to_tick` is also marked `static`, so that each unit gets its own copy",
+        "No change needed: `module order_book;` implicitly imports the primary interface, and units of the same module see its non-exported declarations"
+      ],
+      "answer": 3,
+      "explanation": "A module implementation unit implicitly imports its module's primary interface, and declarations in the purview of the same module are visible to it whether or not they are exported. `round_to_tick` has module linkage, so the implementation unit links to the very same function. An explicit `import order_book;` inside a unit of `order_book` is ill-formed, and `static` would make the helper TU-local, hiding it from other units.",
+      "refs": ["[module.unit]", "[module.import]", "[basic.link]"]
     },
     {
       "id": "modules-q3",
       "kind": "tricky",
-      "prompt": "Given module `demo` below, which statement in `main.cpp` compiles cleanly?",
-      "code": "// demo.cppm\nexport module demo;\nstruct Box { int x = 9; };\nexport Box make_box() { return {}; }\n\n// main.cpp\nimport demo;",
+      "prompt": "The physics module returns a `Contact` but does not export the struct. In `game_loop.cpp`, which body for `step()` compiles?",
+      "code": "// physics.cppm\nexport module physics;\n\nstruct Contact {            // not exported\n    float depth = 0.25f;\n    float normal_y = 1.0f;\n};\n\nexport Contact first_contact() { return {}; }\n\n// game_loop.cpp\nimport physics;\n\nvoid step() {\n    // body goes here\n}",
       "options": [
-        "Box b = make_box();",
-        "auto b = make_box(); int y = b.x;",
-        "export Box b = make_box();",
-        "Neither `Box` nor `b.x` can be used because `Box` is not exported."
+        "`Contact c = first_contact();`",
+        "`auto c = first_contact(); float d = c.depth;`",
+        "`physics::Contact c = first_contact();`",
+        "None: a non-exported return type makes `first_contact` unusable outside the module"
       ],
       "answer": 1,
-      "explanation": "Although `Box` is not exported—making its name invisible to unqualified lookup (`Box b` fails)—`Box` is reachable because exported `make_box()` returns it ([module.reach]). Therefore `auto b = make_box();` and accessing `b.x` are well-formed.",
+      "explanation": "Without `export`, the name `Contact` is not visible to lookup in `game_loop.cpp`, so spelling it fails. The definition of `Contact` is still reachable, because it sits in the imported interface unit, so the type is complete there: `auto` deduces it and member access to `depth` works. A module name is not a namespace, so `physics::Contact` names nothing.",
       "refs": ["[module.interface]", "[module.reach]"]
     },
     {
       "id": "modules-q4",
       "kind": "tricky",
-      "prompt": "Why does writing `import math:core;` directly inside `main.cpp` (a non-module consumer file) fail to compile?",
+      "prompt": "A risk-report tool only needs the matching engine, so its author imports that partition directly \"to pull in less\". The build fails. What is the fix?",
+      "code": "// order_book-matching.cppm\nexport module order_book:matching;\nexport int match_orders(int bids, int asks) { return bids < asks ? bids : asks; }\n\n// order_book.cppm\nexport module order_book;\nexport import :matching;\n\n// risk_report.cpp\nimport order_book:matching;  // error\nint main() { return match_orders(3, 5); }",
       "options": [
-        "Because module partitions must be named with `::` instead of `:`.",
-        "Because module partitions can only be imported by translation units belonging to the same module `math`.",
-        "Because partitions cannot contain exported functions.",
-        "Because `main.cpp` must declare `module math;` before importing any module."
+        "Write `import :matching;`, the form the primary interface uses",
+        "Put `module order_book;` at the top of `risk_report.cpp` so it may import the partition",
+        "Write `import order_book;`: a partition can be imported only by units of its own module, and the primary interface already re-exports `:matching`",
+        "Add `export import order_book:matching;` to the primary interface so the partition becomes importable by name"
       ],
-      "answer": 1,
-      "explanation": "Under [module.import], a module-partition import (`import :core;`) has no module name prefix and is valid only inside translation units of the owning module. External consumers import the primary module (`import math;`), which uses `export import :core;` to expose interface partitions.",
+      "answer": 2,
+      "explanation": "A partition is part of one module, not a module of its own: only units of `order_book` can import it, and only with the `import :matching;` form. Outside the module the only thing to import is `order_book`, which exposes `match_orders` through `export import :matching;`. `import :matching;` in a non-module file is rejected, and turning `risk_report.cpp` into a unit of `order_book` is wrong too, since `main` may not be attached to a named module.",
       "refs": ["[module.import]", "[module.unit]"]
+    },
+    {
+      "id": "modules-header-unit-macros",
+      "kind": "tricky",
+      "prompt": "Migrating a game to modules, two teammates propose different changes for the logging header that every file includes. Which change keeps `LOG_DEBUG(\"tick\")` compiling in `game_loop.cpp`?",
+      "code": "// log_macros.hpp\n#pragma once\n#include <cstdio>\n#define LOG_DEBUG(msg) std::fprintf(stderr, \"[debug] %s\\n\", msg)\n\n// Proposal A, game_loop.cpp: turn the header into a header unit\nimport \"log_macros.hpp\";  // was: #include \"log_macros.hpp\"\nvoid tick() { LOG_DEBUG(\"tick\"); }\n\n// Proposal B: move the #define into a named module `log`\n// (after `export module log;`) and write `import log;` in game_loop.cpp",
+      "options": [
+        "Only proposal A: importing a header unit makes the header's macros available after the import, a named module never exports macros",
+        "Only proposal B, because the macro is defined in the module purview and therefore exported",
+        "Both, because an import makes everything defined in the imported unit available",
+        "Neither: macros never cross any `import`, so the call sites must switch to a function"
+      ],
+      "answer": 0,
+      "explanation": "Header units are the migration bridge: the macros defined at the end of the header are made available to the importer right after the `import` directive, so proposal A behaves like the old `#include` for `LOG_DEBUG`. A named module carries only declarations, so after proposal B `LOG_DEBUG` is undeclared in `game_loop.cpp`. The last option is the named-module rule wrongly extended to header units.",
+      "refs": ["[cpp.import]", "[module.import]"]
     },
     {
       "id": "modules-q5",
       "kind": "standardese",
-      "prompt": "Why is an `export inline` function inside module `M` ill-formed if it calls a `static` helper function declared in `M`'s purview?",
-      "code": "export module M;\nstatic int secret() { return 1; }\nexport inline int api() { return secret(); }",
+      "prompt": "GCC rejects this telemetry module interface: \"`samples_per_minute()` exposes TU-local entity `sample_rate_hz()`\". Which explanation is right?",
+      "code": "// telemetry.cppm\nexport module telemetry;\n\nstatic int sample_rate_hz() { return 100; }\n\nexport inline int samples_per_minute() { return sample_rate_hz() * 60; }",
       "options": [
-        "Because `static` gives `secret` internal linkage (making it TU-local), and an exported inline entity cannot expose TU-local entities.",
-        "Because `inline` functions are forbidden inside C++20 module interfaces.",
-        "Because `static` functions in a module purview automatically receive external linkage and clash across units.",
-        "Because `api()` must be declared `constexpr` to call non-exported helpers."
+        "`inline` functions cannot be exported from a module interface unit",
+        "A namespace-scope `static` function is ill-formed anywhere in a module purview",
+        "An exported function may call only other exported functions",
+        "`static` gives `sample_rate_hz` internal linkage, which makes it TU-local, and naming it in the body of an inline function in a module interface is an exposure, which is ill-formed"
       ],
-      "answer": 0,
-      "explanation": "In [basic.link], entities with internal linkage (such as namespace-scope `static` functions or unnamed-namespace declarations) are translation-unit-local. Exposing a TU-local entity from a non-TU-local inline function or template is ill-formed; dropping `static` gives `secret()` module linkage instead.",
+      "answer": 3,
+      "explanation": "Internal-linkage entities are TU-local, and an inline function's body is part of what importers may need, so referencing a TU-local entity there is an exposure; [basic.link] makes such an exposure in a module interface unit ill-formed. Dropping `static` gives the helper module linkage and fixes it; so would making `samples_per_minute` non-inline, because an ordinary function body is not an exposure. The third option is the tempting myth: exported functions call non-exported module-linkage helpers all the time.",
       "refs": ["[basic.link]", "[module.interface]"]
     },
     {
       "id": "modules-q6",
       "kind": "standardese",
-      "prompt": "In `int module = 3; int import = module + 1;` inside a regular function body, how does the lexer classify `module` and `import`?",
+      "prompt": "Before switching a build tool to `-std=c++20`, a teammate warns that this dependency scanner will stop compiling \"because C++20 added modules\". What does the standard say?",
+      "code": "#include <string>\n#include <vector>\n\nstruct Dependency {\n    std::string module;\n    bool import = false;\n};\n\nint count_imports(const std::vector<Dependency>& deps) {\n    int import = 0;\n    for (const auto& d : deps)\n        if (d.import && !d.module.empty())\n            ++import;\n    return import;\n}",
       "options": [
-        "Syntax error, because `module` and `import` became hard keywords in C++20.",
-        "Valid only when compiled without `-std=c++20`.",
-        "Valid only if placed inside `module :private;`.",
-        "Valid identifiers, because `module` and `import` are identifiers with special meaning only in module/import directive positions."
+        "It stops compiling: `module` and `import` became reserved keywords in C++20",
+        "It compiles: `module` and `import` are identifiers with special meaning, treated specially only where a module or import declaration can begin",
+        "It compiles only as long as the file is not itself part of a named module",
+        "Only `import` became a keyword, so the `import` names must be renamed"
       ],
-      "answer": 3,
-      "explanation": "To preserve backward compatibility with existing C++ codebases using `module` or `import` as variable, parameter, or field names, C++20 made them identifiers with special meaning ([lex.name]) recognized only at the start of module-declarations and import-declarations.",
+      "answer": 1,
+      "explanation": "C++20 lists `module` and `import` (with `final` and `override`) as identifiers with special meaning rather than keywords, so they remain usable as names of members, variables and parameters. They take on their module meaning only at the start of a module or import declaration (and of the matching preprocessor lines), which none of these uses is. `export`, by contrast, was already a keyword before C++20.",
       "refs": ["[lex.name]", "[module.unit]"]
     }
   ]

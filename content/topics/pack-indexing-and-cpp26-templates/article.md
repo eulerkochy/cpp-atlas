@@ -90,6 +90,8 @@ Only type packs and value packs can be indexed. The operand must name a pack, so
 
 Annex C records one breaking change. In C++23, `void f(T... [1]);` declared an unnamed pack of array parameters. In C++26 the same tokens are a pack index. Giving the parameter a name, as in `T... p[1]`, keeps the old meaning.
 
+::quiz pack-indexing-and-cpp26-templates-decltype-index
+
 ## Structured binding packs
 
 P1061 lets one identifier in a structured binding carry an ellipsis. That identifier becomes a **structured binding pack**, holding however many elements are left after the named ones. It may appear first, last or in the middle. The pack may be empty, but the named bindings must not outnumber the elements.
@@ -126,6 +128,10 @@ struct C { int x, y, z; };
 
 C++26 also allows `constexpr` on a structured binding declaration (P2686R5). GCC 16 accepts `constexpr auto [a, b, c] = C{1, 2, 3};` in a function, but Clang 21 does not. GCC 16 still rejects the tuple-like case at block scope, because it would need a constexpr reference to an automatic variable, which is the part of P2686 that GCC has not yet implemented. The constexpr-in-cpp26 topic covers this in depth.
 
+::quiz pack-indexing-and-cpp26-templates-sb-pack-count
+
+::quiz pack-indexing-and-cpp26-templates-sb-pack-outside-template
+
 ## Variadic friends
 
 A `friend` declaration that names a type now takes a comma-separated list, and each element may be a pack expansion. That makes the passkey idiom generic.
@@ -144,6 +150,8 @@ int demo() { Locked<K, int> l; return K::peek(l); }  // "friend int" is ignored
 ```
 
 As before, a friend-type-specifier that does not designate a class type is ignored, so `Locked<K, int>` is fine. The form must be `friend Ts...;`. Writing `friend class Ts...;` is ill-formed, because [dcl.type.elab] forbids an elaborated-type-specifier whose identifier resolves to a template parameter, and that was already true of `friend class T;`.
+
+::quiz pack-indexing-and-cpp26-templates-friend-class-pack
 
 ## Ordering constraints written as folds
 
@@ -195,6 +203,8 @@ concept all_of = (CTs<T> && ...);
 Inside the template, a concept template parameter's name is a concept-name, so it can be used in a type-constraint such as `Pred auto x`. A concept template parameter may not have associated constraints of its own. In a fold over a pack of concepts, the fold may not also expand a pack of another kind.
 
 Subsumption has a limit here. A constraint that uses a concept template parameter whose argument is still unknown is a **concept-dependent constraint**, and a declaration whose associated constraints contain one is not eligible for subsumption. Once the concept argument is known, as in `all_of<T, A, C>`, normalization substitutes it and expands the fold into a plain conjunction, so ordering works again.
+
+::quiz pack-indexing-and-cpp26-templates-variable-tt-argument
 
 ## Expansion statements
 

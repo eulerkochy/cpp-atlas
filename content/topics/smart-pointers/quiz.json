@@ -3,16 +3,16 @@
     {
       "id": "smart-pointers-copy-unique",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <memory>\n\nint main() {\n  auto a = std::make_unique<int>(1);\n  auto b = a;\n  (void)b;\n}",
+      "prompt": "An order book keeps the best bid in a `std::unique_ptr<Order>`. A teammate adds a snapshot helper and the build breaks at the marked line. What is the diagnosis?",
+      "code": "#include <memory>\n#include <string>\n#include <utility>\n\nstruct Order { std::string symbol; long qty; double price; };\n\nclass OrderBook {\npublic:\n  void set_best_bid(std::unique_ptr<Order> o) { best_bid_ = std::move(o); }\n  std::unique_ptr<Order> snapshot_best_bid() const {\n    auto copy = best_bid_;   // error here\n    return copy;\n  }\nprivate:\n  std::unique_ptr<Order> best_bid_;\n};",
       "options": [
-        "Well-formed: `b` shares ownership with `a`",
-        "Well-formed: `a` is moved into `b` and left null",
-        "Ill-formed: the copy constructor of `std::unique_ptr` is deleted",
-        "Undefined behavior: the `int` is deleted twice"
+        "`best_bid_` is a `const` member inside a `const` function, so it cannot be moved; dropping `const` from `snapshot_best_bid` fixes it",
+        "The copy constructor of `std::unique_ptr` is deleted; a real snapshot needs `std::make_unique<Order>(*best_bid_)`",
+        "`auto` deduces `const std::unique_ptr<Order>`, which cannot be returned; spelling the type out fixes it",
+        "Copying a `unique_ptr` needs a copyable deleter; `default_delete<Order>` is not one, so a custom deleter type fixes it"
       ],
-      "answer": 2,
-      "explanation": "`a` is an lvalue, so `auto b = a;` selects the copy constructor, which `std::unique_ptr` declares as deleted. Ownership only moves when you ask for it with `std::move(a)`, after which `a` is guaranteed to be null. The second option describes the removed `std::auto_ptr`, whose copy constructor silently transferred ownership.",
+      "answer": 1,
+      "explanation": "`best_bid_` is an lvalue, so `auto copy = best_bid_;` selects `unique_ptr`'s copy constructor, which is deleted: single ownership is a property of the type. Dropping `const` and writing `std::move(best_bid_)` would compile, but it would empty the order book, which is not a snapshot. Copying the `Order` itself into a new `unique_ptr` is what the helper means. The deleter has nothing to do with it: `default_delete` is copyable, and the copy constructor is deleted for every deleter.",
       "refs": [
         "[unique.ptr.single]"
       ]
@@ -20,16 +20,16 @@
     {
       "id": "smart-pointers-counts",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <memory>\n\nint main() {\n  auto p = std::make_shared<int>(1);\n  auto q = p;\n  std::weak_ptr<int> w = p;\n  p.reset();\n  std::printf(\"%ld %ld %d\\n\", q.use_count(), w.use_count(), w.expired());\n}",
+      "prompt": "A texture cache logs three numbers after evicting an entry, and a colleague reads the middle one as \"the cache still holds one weak reference\". What does this program actually print, and what does the middle number mean?",
+      "code": "#include <cstdio>\n#include <memory>\n#include <string>\n\nstruct Texture { std::string name; };\n\nint main() {\n  auto loaded = std::make_shared<Texture>(Texture{\"grass.png\"});\n  auto in_use = loaded;                      // a sprite holds it\n  std::weak_ptr<Texture> cache_entry = loaded;\n  loaded.reset();                            // loader is done with it\n  std::printf(\"%ld %ld %d\\n\", in_use.use_count(), cache_entry.use_count(),\n              cache_entry.expired());\n}",
       "options": [
-        "`1 0 0`",
-        "`2 1 0`",
-        "`1 1 1`",
-        "`1 1 0`"
+        "`1 0 0`: the weak count excludes the cache's own reference",
+        "`2 1 0`: `reset()` only takes effect when `loaded` goes out of scope",
+        "`1 1 1`: the cache entry expired once the loader released it",
+        "`1 1 0`: the middle number is the count of `shared_ptr` owners, which is the sprite"
       ],
       "answer": 3,
-      "explanation": "After `p.reset()`, `q` is the only owner, so the strong count is 1. `weak_ptr::use_count()` reports the number of `shared_ptr` owners of the shared object, not the number of weak references, so it is also 1. Since an owner remains, `expired()` is false. Reading `w.use_count()` as the weak count is the usual mistake behind the first option.",
+      "explanation": "After `loaded.reset()`, `in_use` is the only owner, so its `use_count()` is 1. `weak_ptr::use_count()` reports the number of `shared_ptr` owners of the object, not the number of weak references, so it is also 1, and the colleague's reading is wrong. An owner remains, so `expired()` is false. No standard function exposes the weak count.",
       "refs": [
         "[util.smartptr.weak.obs]",
         "[util.smartptr.shared.obs]"
@@ -38,16 +38,16 @@
     {
       "id": "smart-pointers-shared-from-this-unowned",
       "kind": "warmup",
-      "prompt": "In C++17 and later, what does this program print?",
-      "code": "#include <cstdio>\n#include <memory>\n\nstruct Node : std::enable_shared_from_this<Node> {};\n\nint main() {\n  Node n;\n  try {\n    auto p = n.shared_from_this();\n    std::puts(p ? \"owner\" : \"empty\");\n  } catch (const std::bad_weak_ptr&) {\n    std::puts(\"bad_weak_ptr\");\n  }\n}",
+      "prompt": "A unit test constructs a network `Session` on the stack and calls `start()`, which registers the session with a timer through `shared_from_this()`. The project builds as C++17. What does the test print?",
+      "code": "#include <cstdio>\n#include <memory>\n\nstruct Session : std::enable_shared_from_this<Session> {\n  void start() {\n    auto self = shared_from_this();   // timer keeps the session alive\n    std::puts(self ? \"registered\" : \"empty\");\n  }\n};\n\nint main() {\n  Session s;\n  try {\n    s.start();\n  } catch (const std::bad_weak_ptr&) {\n    std::puts(\"bad_weak_ptr\");\n  }\n}",
       "options": [
+        "`registered`, because `enable_shared_from_this` creates an owner on first use",
         "`bad_weak_ptr`",
         "`empty`",
-        "`owner`",
         "Nothing predictable: the behavior is undefined"
       ],
-      "answer": 0,
-      "explanation": "`shared_from_this()` locks the `weak_ptr` stored in the `enable_shared_from_this` base. No `shared_ptr` ever owned `n`, so that `weak_ptr` is empty, and since C++17 the call is specified as `shared_ptr<T>(weak_this)`, whose constructor throws `std::bad_weak_ptr`. Before C++17 the call had a precondition that an owner existed, so the last option was correct in C++14. Use `weak_from_this()` if an empty result is preferable to an exception.",
+      "answer": 1,
+      "explanation": "`shared_from_this()` locks the `weak_ptr` stored in the `enable_shared_from_this` base, which only a `shared_ptr` constructor fills in. No `shared_ptr` ever owned `s`, so that `weak_ptr` is empty, and since C++17 the call is specified as constructing `shared_ptr<T>` from it, which throws `std::bad_weak_ptr`. The undefined-behavior option was correct in C++14, when an existing owner was a precondition. `weak_from_this()` returns an empty `weak_ptr` instead of throwing.",
       "refs": [
         "[util.smartptr.enab]",
         "[util.smartptr.shared.const]"
@@ -56,16 +56,16 @@
     {
       "id": "smart-pointers-nonvirtual-base",
       "kind": "tricky",
-      "prompt": "`Base` has no virtual destructor. What does this program print?",
-      "code": "#include <cstdio>\n#include <memory>\n\nstruct Base { ~Base() { std::puts(\"~Base\"); } };\nstruct Derived : Base { ~Derived() { std::puts(\"~Derived\"); } };\n\nint main() {\n  std::shared_ptr<Base> p(new Derived);\n  p.reset();\n}",
+      "prompt": "In a plugin host, `Plugin` has no virtual destructor. A reviewer flags the registration line as undefined behavior. What does this program print?",
+      "code": "#include <cstdio>\n#include <memory>\n\nstruct Plugin      { ~Plugin()      { std::puts(\"~Plugin\"); } };   // not virtual\nstruct AudioPlugin : Plugin { ~AudioPlugin() { std::puts(\"~AudioPlugin\"); } };\n\nint main() {\n  std::shared_ptr<Plugin> loaded(new AudioPlugin);\n  loaded.reset();   // unload\n}",
       "options": [
-        "`~Base` only, because the destructor is not virtual",
-        "`~Derived` then `~Base`",
-        "Nothing predictable: deleting through a base without a virtual destructor is undefined",
-        "Ill-formed: `shared_ptr<Base>` cannot be constructed from `Derived*`"
+        "`~Plugin` only, because the destructor is not virtual",
+        "Nothing predictable: the reviewer is right, deleting through a base without a virtual destructor is undefined",
+        "Ill-formed: `shared_ptr<Plugin>` cannot be constructed from `AudioPlugin*`",
+        "`~AudioPlugin` then `~Plugin`"
       ],
-      "answer": 1,
-      "explanation": "The constructor `template<class Y> shared_ptr(Y* p)` records a deleter that performs `delete p` on the `Y*` it received, here `Derived*`. The control block keeps that deleter, so the eventual deletion has static type `Derived` and runs both destructors in the right order. With `std::unique_ptr<Base>` the default deleter is `default_delete<Base>`, and the third option would be correct.",
+      "answer": 3,
+      "explanation": "The constructor `template<class Y> shared_ptr(Y* p)` records a deleter that performs `delete p` on the `Y*` it received, here `AudioPlugin*`. The control block keeps that deleter, so the deletion has static type `AudioPlugin` and runs both destructors in order. The reviewer's concern is correct for `std::unique_ptr<Plugin>`, whose `default_delete<Plugin>` deletes a `Plugin*`. It also returns if someone converts to a raw `Plugin*` first and builds the `shared_ptr` from that.",
       "refs": [
         "[util.smartptr.shared.const]",
         "[util.smartptr.shared.dest]",
@@ -75,16 +75,16 @@
     {
       "id": "smart-pointers-pimpl-incomplete",
       "kind": "tricky",
-      "prompt": "This is the whole translation unit; `Impl` is defined in another one. Is it well-formed?",
-      "code": "#include <memory>\n\nstruct Impl;\n\nstruct Widget {\n  std::unique_ptr<Impl> p;\n};\n\nint main() { Widget w; }",
+      "prompt": "A cleanup commit deletes `~Renderer();` from `renderer.h` as \"redundant, the compiler generates it\". `RendererImpl` is defined only in `renderer.cpp`. What happens when `main.cpp`, shown whole here with the header inlined, is compiled?",
+      "code": "#include <memory>\n\n// renderer.h after the cleanup\nstruct RendererImpl;\nstruct Renderer {\n  Renderer();\n  std::unique_ptr<RendererImpl> impl;\n};\n\n// main.cpp\nint main() { Renderer r; }",
       "options": [
-        "Well-formed: `unique_ptr` is designed to hold incomplete types",
-        "Well-formed, but the `Impl` destructor is not called",
-        "Undefined behavior: deleting an incomplete type skips the destructor",
-        "Ill-formed: destroying `w` instantiates `default_delete<Impl>::operator()` with `Impl` incomplete"
+        "It compiles: `unique_ptr` is designed to hold incomplete types",
+        "It compiles, but `RendererImpl`'s destructor never runs",
+        "Undefined behavior: deleting an incomplete type skips its destructor",
+        "Ill-formed: the implicit `~Renderer` in `main.cpp` instantiates `default_delete<RendererImpl>::operator()` with an incomplete type"
       ],
       "answer": 3,
-      "explanation": "Declaring a `unique_ptr<Impl>` member with `Impl` incomplete is fine, which is why the first option is tempting. But `Widget`'s implicit destructor is defined in this translation unit, it calls `~unique_ptr`, and that calls `default_delete<Impl>::operator()`, which requires a complete type; both libstdc++ and libc++ reject it. A raw `delete` of an incomplete type would be the undefined case in the third option, and `default_delete` exists precisely to turn that into a compile error. Declare `~Widget()` here and define it as `= default` where `Impl` is complete.",
+      "explanation": "Declaring a `unique_ptr<RendererImpl>` member with an incomplete type is fine, which is why the first option is tempting. But the implicit destructor is defined in every translation unit that destroys a `Renderer`, it calls `~unique_ptr`, and that calls `default_delete<RendererImpl>::operator()`, which requires a complete type; GCC and Clang both reject it. A raw `delete` of an incomplete type is the undefined case in the third option, and `default_delete` exists to turn that into a compile error. Restore `~Renderer();` and define it as `= default` in `renderer.cpp`.",
       "refs": [
         "[unique.ptr.dltr.dflt]",
         "[unique.ptr.single.dtor]"
@@ -93,16 +93,16 @@
     {
       "id": "smart-pointers-aliasing",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <memory>\n#include <utility>\n\nint main() {\n  auto owner = std::make_shared<std::pair<int, int>>(1, 2);\n  std::shared_ptr<int> second(owner, &owner->second);\n  owner.reset();\n  std::printf(\"%d %ld\\n\", *second, second.use_count());\n}",
+      "prompt": "A settings service hands callers a `shared_ptr` to one field of its parsed config, then drops its own reference on reload. A reviewer worries the field pointer dangles. What does this program print?",
+      "code": "#include <cstdio>\n#include <memory>\n#include <string>\n\nstruct Settings { std::string host; int port; };\n\nint main() {\n  auto current = std::make_shared<Settings>(Settings{\"db.internal\", 5432});\n  std::shared_ptr<int> port(current, &current->port);   // handed to a caller\n  current.reset();                                      // reload drops the old config\n  std::printf(\"%d %ld\\n\", *port, port.use_count());\n}",
       "options": [
-        "`2 1`",
-        "`2 2`",
-        "Nothing predictable: `second` dangles once `owner` is reset",
-        "`2 0`"
+        "`5432 1`",
+        "Nothing predictable: `port` dangles once `current` is reset",
+        "`5432 2`",
+        "`5432 0`"
       ],
       "answer": 0,
-      "explanation": "The aliasing constructor makes `second` share ownership with `owner`, using the same control block, while storing a pointer to the `second` member. Resetting `owner` drops one of the two owners, so the pair stays alive and `use_count()` is 1. The dangling answer assumes `second` owns only an `int`, which it does not; a use count of 0 only happens when the aliasing source was empty.",
+      "explanation": "The aliasing constructor makes `port` share ownership with `current`, using the same control block, while storing a pointer to the `port` member. Resetting `current` drops one of the two owners, so the whole `Settings` stays alive and `use_count()` is 1. The reviewer's worry assumes `port` owns only an `int`, which it does not. A use count of 0 only happens when the aliasing source was empty.",
       "refs": [
         "[util.smartptr.shared.const]"
       ]
@@ -110,16 +110,16 @@
     {
       "id": "smart-pointers-race-on-object",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <memory>\n#include <thread>\n\nstd::shared_ptr<int> g = std::make_shared<int>(0);\n\nvoid reader() { std::shared_ptr<int> local = g; (void)local; }\nvoid writer() { g = std::make_shared<int>(1); }\n\nint main() {\n  std::thread a(reader), b(writer);\n  a.join();\n  b.join();\n}",
+      "prompt": "A server hot-reloads its config: a reload thread assigns a new `shared_ptr` to a global while request threads copy it. A colleague says no lock is needed \"because shared_ptr's reference count is atomic\". What does the standard say?",
+      "code": "#include <memory>\n#include <string>\n#include <thread>\n\nstruct Config { std::string log_level; };\n\nstd::shared_ptr<const Config> g_config = std::make_shared<Config>(Config{\"info\"});\n\nvoid handle_request() { std::shared_ptr<const Config> cfg = g_config; (void)cfg; }\nvoid reload()         { g_config = std::make_shared<Config>(Config{\"debug\"}); }\n\nint main() {\n  std::thread request(handle_request), reloader(reload);\n  request.join();\n  reloader.join();\n}",
       "options": [
-        "Well-defined: reference count updates are atomic",
+        "Well-defined: the reference count updates are atomic, as the colleague says",
         "Well-defined only where atomic operations on two pointers are lock-free",
-        "Data race on the `int` objects, but not on `g`",
-        "Data race on `g`: undefined behavior"
+        "A data race on `g_config` itself, so undefined behavior",
+        "A data race on the `Config` objects, but not on `g_config`"
       ],
-      "answer": 3,
-      "explanation": "[util.smartptr.shared] says that, for determining data races, `shared_ptr` member functions access and modify only the `shared_ptr` and `weak_ptr` objects themselves. Copying `g` reads `g`, and assigning to `g` modifies it, from two threads without synchronization, so the program has a data race on the single object `g`. The atomic count only makes it safe for different `shared_ptr` objects that share a control block to be used concurrently. Use a mutex or `std::atomic<std::shared_ptr<int>>`.",
+      "answer": 2,
+      "explanation": "[util.smartptr.shared] says that, for determining data races, `shared_ptr` member functions access and modify only the `shared_ptr` and `weak_ptr` objects themselves. Copying `g_config` reads it and assigning to it modifies it, from two threads without synchronization, so there is a data race on that single object. The atomic count only makes it safe for different `shared_ptr` objects sharing a control block to be used concurrently. Use a mutex or `std::atomic<std::shared_ptr<const Config>>` (C++20).",
       "refs": [
         "[util.smartptr.shared]",
         "[intro.races]",
@@ -129,16 +129,16 @@
     {
       "id": "smart-pointers-out-ptr-order",
       "kind": "standardese",
-      "prompt": "In C++23, what does this program print, one token per line?",
-      "code": "#include <cstdio>\n#include <cstdlib>\n#include <memory>\n\nint c_make(int** out) {\n  std::puts(\"c_make\");\n  *out = static_cast<int*>(std::malloc(sizeof(int)));\n  **out = 7;\n  return 0;\n}\n\nstruct Free {\n  void operator()(int* p) const { std::puts(\"free\"); std::free(p); }\n};\n\nint main() {\n  std::unique_ptr<int, Free> p(static_cast<int*>(std::malloc(sizeof(int))));\n  c_make(std::out_ptr(p));\n  std::printf(\"%d\\n\", *p);\n}",
+      "prompt": "A C++23 wrapper around a C codec library passes a `unique_ptr` that already holds a buffer to `codec_open` through `std::out_ptr`. With tracing in the deleter, what does it print, one token per line?",
+      "code": "#include <cstdio>\n#include <cstdlib>\n#include <memory>\n\nextern \"C\" int codec_open(int** out) {\n  std::puts(\"codec_open\");\n  *out = static_cast<int*>(std::malloc(sizeof(int)));\n  **out = 7;\n  return 0;\n}\n\nstruct Free {\n  void operator()(int* p) const { std::puts(\"free\"); std::free(p); }\n};\n\nint main() {\n  std::unique_ptr<int, Free> handle(static_cast<int*>(std::malloc(sizeof(int))));\n  codec_open(std::out_ptr(handle));\n  std::printf(\"%d\\n\", *handle);\n}",
       "options": [
-        "`c_make`, `free`, `7`, `free`",
-        "`c_make`, `7`, `free`, because the original allocation leaks",
-        "`free`, `c_make`, `7`, `free`",
+        "`codec_open`, `free`, `7`, `free`",
+        "`free`, `codec_open`, `7`, `free`",
+        "`codec_open`, `7`, `free`, because the original buffer leaks",
         "Ill-formed: `std::out_ptr` requires an empty smart pointer"
       ],
-      "answer": 2,
-      "explanation": "The `out_ptr_t` constructor calls `p.reset()` immediately, so the original allocation is freed before `c_make` runs. The function writes into the adapter's own pointer, and the adapter's destructor, at the end of the full-expression, calls `p.reset(new_value)`, which has nothing old left to free. The final `free` comes from `p`'s destructor. The first option is what you would see if the reset happened only in the destructor. `inout_ptr` differs again: it releases the old pointer without freeing it and passes it in, expecting the function to free or reuse it.",
+      "answer": 1,
+      "explanation": "The `out_ptr_t` constructor calls `handle.reset()` immediately, so the original buffer is freed before `codec_open` runs. The function writes into the adapter's own pointer, and the adapter's destructor, at the end of the full-expression, calls `handle.reset(new_value)`, which has nothing old left to free. The final `free` comes from `handle`'s destructor. The first option is what you would see if the reset happened only in the adapter's destructor; `inout_ptr` differs again, releasing the old pointer without freeing it so the function can free or reuse it.",
       "refs": [
         "[out.ptr.t]",
         "[out.ptr]"

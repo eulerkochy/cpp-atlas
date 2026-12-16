@@ -3,88 +3,141 @@
     {
       "id": "optional-expected-and-error-codes-q1",
       "kind": "warmup",
-      "prompt": "Why does std::expected<T, E> provide the wrapper type std::unexpected<E>?",
+      "prompt": "A PR adds a timeout path to this HTTP client, which returns the status code or an errno value. During an outage of the inventory service, `inventory_healthy(true)` reports it healthy. What is the cause?",
+      "code": "#include <cerrno>\n#include <expected>\n#include <string>\n\n// Returns the HTTP status on success, or an errno value on transport failure.\nstd::expected<int, int> fetch_status(const std::string& url, bool timed_out) {\n    if (url.empty())\n        return std::unexpected(EINVAL);\n    if (timed_out)\n        return ETIMEDOUT;  // added in this PR\n    return 200;\n}\n\nbool inventory_healthy(bool timed_out) {\n    auto status = fetch_status(\"http://inventory/health\", timed_out);\n    return status.has_value() && *status < 500;\n}",
       "options": [
-        "Because E is always heap-allocated separately from T",
-        "To disambiguate error construction when T and E have the same or convertible types",
-        "Because E cannot be a scoped enum without wrapping",
-        "To automatically convert error return values into thrown exceptions"
+        "Nothing compiles: `return ETIMEDOUT;` is ambiguous between the value and the error alternative of `std::expected<int, int>`",
+        "`return ETIMEDOUT;` constructs the value alternative, so the caller sees a successful status; it must be `return std::unexpected(ETIMEDOUT);`",
+        "`return ETIMEDOUT;` constructs the error alternative, so the bug is in `inventory_healthy`, which reads `*status` on an error",
+        "Reading `*status` right after `has_value()` is undefined behavior, so any result is possible"
       ],
       "answer": 1,
-      "explanation": "If you return a plain value from a function returning std::expected<int, int> or std::expected<std::string, std::string_view>, overload resolution cannot tell whether an argument is a value or an error. std::unexpected(e) unambiguously selects the error alternative.",
-      "refs": ["[expected.un.general]", "[expected.object.cons]"]
+      "explanation": "A plain return operand goes through `expected`'s converting constructor from `U`, which always constructs the value: an `int` cannot be told apart from an `int` error, so the standard never guesses. The only ways to construct the error alternative are `std::unexpected(e)` or the `std::unexpect` tag. There is no ambiguity error, so the bug compiles silently, and `ETIMEDOUT` (a small number) is below 500, so the check passes.",
+      "refs": [
+        "[expected.un.general]",
+        "[expected.object.cons]"
+      ]
     },
     {
       "id": "optional-expected-and-error-codes-q2",
       "kind": "warmup",
-      "prompt": "In <system_error>, what is the primary design difference between std::error_code and std::error_condition?",
+      "prompt": "This settings loader must fall back to defaults when the file is missing, on Linux and on Windows. A reviewer flags `ec.value() == ENOENT` as non-portable. Which replacement is the portable check?",
+      "code": "#include <cerrno>\n#include <filesystem>\n#include <system_error>\n\nenum class LoadResult { loaded, use_defaults, failed };\n\nLoadResult load_settings(const std::filesystem::path& file) {\n    std::error_code ec;\n    auto bytes = std::filesystem::file_size(file, ec);\n    if (ec) {\n        if (ec.value() == ENOENT)  // flagged in review\n            return LoadResult::use_defaults;\n        return LoadResult::failed;\n    }\n    (void)bytes;\n    return LoadResult::loaded;\n}",
       "options": [
-        "error_code represents platform/domain-specific raw codes, while error_condition represents portable semantic categories for matching",
-        "error_condition throws exceptions automatically whereas error_code does not",
-        "error_code allocates a std::string message while error_condition holds only an int",
-        "error_code is only for Windows APIs and error_condition is only for POSIX errno"
+        "`ec == std::error_code(ENOENT, std::generic_category())`",
+        "`ec.message() == \"No such file or directory\"`",
+        "`ec == std::errc::no_such_file_or_directory`",
+        "`ec.category() == std::system_category() && ec.value() == ENOENT`"
+      ],
+      "answer": 2,
+      "explanation": "An `error_code` is a raw value plus the category that gives it meaning; a Windows implementation reports Win32 codes such as `ERROR_PATH_NOT_FOUND` in `system_category`, so comparing raw values or comparing against another `error_code` (which requires the same category and value) is platform-specific. Comparing against `std::errc` builds an `error_condition` and asks the code's category whether the two are equivalent, which is the portable match. Message text is implementation-defined and may be localized.",
+      "refs": [
+        "[syserr.errcode.overview]",
+        "[syserr.compare]"
+      ]
+    },
+    {
+      "id": "optional-expected-and-error-codes-void-success",
+      "kind": "warmup",
+      "prompt": "Reviewing this journal writer, a colleague says `return {};` \"value-initializes the error, so every flush reports `disk_full`, the enumerator with value 0\". What does `return {};` actually return?",
+      "code": "#include <expected>\n#include <string>\n\nenum class JournalErr { disk_full, io_failure };\n\nstd::expected<void, JournalErr> flush_journal(std::string& buffer) {\n    if (buffer.size() > (1u << 20))\n        return std::unexpected(JournalErr::disk_full);\n    buffer.clear();  // pretend the bytes reached the disk\n    return {};\n}",
+      "options": [
+        "A success: `has_value()` is true and no `JournalErr` object exists",
+        "An error holding `JournalErr::disk_full`, as the colleague says",
+        "Nothing: it is ill-formed, and a `std::expected<void, E>` success must be written `return std::expected<void, JournalErr>{std::in_place};`",
+        "An object whose state is unspecified until it is assigned"
       ],
       "answer": 0,
-      "explanation": "std::error_code preserves the exact platform or library error integer and category pointer, whereas std::error_condition (like std::errc) represents a portable abstraction you compare against via category equivalence.",
-      "refs": ["[syserr.errcode.overview]", "[syserr.errcondition.overview]"]
+      "explanation": "Empty braces value-initialize the return object, which calls the default constructor, and the default constructor of `expected<void, E>` (like that of `expected<T, E>`) holds the value, not an error. The error alternative is only ever constructed from `std::unexpected` or the `std::unexpect` tag. Writing `std::in_place` is allowed but not required.",
+      "refs": [
+        "[expected.void.cons]"
+      ]
     },
     {
       "id": "optional-expected-and-error-codes-q3",
       "kind": "tricky",
-      "prompt": "What does the following C++23 code evaluate?",
-      "code": "std::optional<bool> flag = false;\nif (flag) {\n    // branch A\n} else {\n    // branch B\n}",
+      "prompt": "Bug report: users who set `ui.dark_mode = false` still get the dark theme. Users who never set the key get the light theme, which is the intended default. Which change to the `if` fixes it without adding undefined behavior?",
+      "code": "#include <optional>\n#include <string>\n\nstruct Settings {\n    std::optional<bool> get_bool(const std::string& key) const;\n};\n\nvoid enable_dark_theme();\n\nvoid apply_theme(const Settings& settings) {\n    std::optional<bool> dark_mode = settings.get_bool(\"ui.dark_mode\");\n    if (dark_mode)\n        enable_dark_theme();\n}",
       "options": [
-        "Branch B runs because the contained bool is false",
-        "Compilation fails because optional<bool> has an ambiguous operator bool",
-        "Branch A runs because explicit operator bool() checks engagement, not the wrapped bool",
-        "Undefined behavior because optional<bool> cannot hold false"
+        "`if (*dark_mode)`",
+        "`if (dark_mode.has_value())`",
+        "`if (static_cast<bool>(dark_mode))`",
+        "`if (dark_mode.value_or(false))`"
       ],
-      "answer": 2,
-      "explanation": "std::optional<T>::operator bool() always returns has_value(). Because flag holds the value false, it is engaged, so if (flag) enters Branch A. Use flag == true or flag.value_or(false) to test the contained value.",
-      "refs": ["[optional.observe]"]
+      "answer": 3,
+      "explanation": "`std::optional`'s `operator bool` reports engagement, so an optional holding `false` is truthy; `has_value()` and `static_cast<bool>` test exactly the same thing and change nothing. `*dark_mode` reads the contained `bool`, but when the key is missing it dereferences a disengaged optional, which is undefined behavior. `value_or(false)` gives the stored flag when present and the light-theme default otherwise.",
+      "refs": [
+        "[optional.observe]"
+      ]
     },
     {
       "id": "optional-expected-and-error-codes-q4",
       "kind": "tricky",
-      "prompt": "Given std::expected<int, std::string> r = 42;, what happens if you immediately call r.error() without checking r.has_value()?",
-      "code": "std::expected<int, std::string> r = 42;\nauto& msg = r.error();",
+      "prompt": "A debugging line was added to this order gateway's audit path, and the test calls `audit(100)`, which submits a valid order. What does the C++23 standard say happens at the `println`?",
+      "code": "#include <expected>\n#include <print>\n#include <string>\n\nstruct Fill { long qty; long price_ticks; };\n\nstd::expected<Fill, std::string> submit_order(long qty) {\n    if (qty <= 0) return std::unexpected(std::string(\"rejected: non-positive quantity\"));\n    return Fill{qty, 10050};\n}\n\nvoid audit(long qty) {\n    auto r = submit_order(qty);\n    std::println(\"order result: {}\", r.error());  // added while debugging\n}",
       "options": [
-        "It returns an empty default-constructed std::string",
-        "It throws std::bad_expected_access<int>",
-        "Compilation fails unless wrapped in a try block",
-        "It triggers undefined behavior because r holds a value, not an error"
+        "It prints `order result: ` with an empty string, because `error()` returns a default-constructed `E` when no error is stored",
+        "It throws `std::bad_expected_access<std::string>`",
+        "Undefined behavior: `error()` has the precondition `!has_value()`, and `r` holds a `Fill`",
+        "It does not compile: `error()` may only be called inside a branch that has tested `has_value()`"
       ],
-      "answer": 3,
-      "explanation": "Unlike r.value(), which throws std::bad_expected_access when holding an error, r.error() is an unchecked observer whose precondition is !has_value(). Calling r.error() on a value-holding expected is undefined behavior.",
-      "refs": ["[expected.object.observe]"]
+      "answer": 2,
+      "explanation": "`error()` is an unchecked observer, like `operator*`: its precondition is that the object holds an error, and there is no `E` object to return here. The checked accessor is `value()`, which throws `bad_expected_access<E>` when the object holds an error; nothing throws in the reverse direction. The compiler cannot enforce a prior `has_value()` check, although libstdc++ with assertions enabled, and constant evaluation, do diagnose the violation.",
+      "refs": [
+        "[expected.object.obs]"
+      ]
+    },
+    {
+      "id": "optional-expected-and-error-codes-transform-nesting",
+      "kind": "tricky",
+      "prompt": "A refactor replaced a nested `if` in a server's startup code with this C++23 pipeline. The fallback port is meant for a missing key and for text that does not parse. What happens?",
+      "code": "#include <optional>\n#include <string_view>\n\nstd::optional<int> parse_port(std::string_view text);\n\nint listen_port(std::optional<std::string_view> configured) {\n    return configured\n        .transform(parse_port)\n        .value_or(8080);\n}",
+      "options": [
+        "It compiles and returns 8080 when the key is missing or the text does not parse",
+        "It does not compile: `transform` wraps `parse_port`'s `std::optional<int>` in another optional, so `value_or(8080)` yields a `std::optional<int>`, which does not convert to `int`",
+        "It compiles, but returns 0 for unparsable text, because the inner empty optional converts to `false`",
+        "It does not compile: `transform` rejects a callable whose result is a `std::optional`"
+      ],
+      "answer": 1,
+      "explanation": "`transform` wraps whatever the callable returns, so the result type is `std::optional<std::optional<int>>`. On that, `value_or(8080)` is valid and returns the inner `std::optional<int>`, and the error appears only at `return`, since `std::optional<int>` has no implicit conversion to `int`. `transform` accepts any object return type, optionals included; the fix is `and_then(parse_port)`, which expects the callable to return an optional and flattens it.",
+      "refs": [
+        "[optional.monadic]"
+      ]
     },
     {
       "id": "optional-expected-and-error-codes-q5",
       "kind": "standardese",
-      "prompt": "When registering a custom enum class AppErr with std::error_code via std::is_error_code_enum<AppErr>, where must make_error_code(AppErr) be declared?",
+      "prompt": "A PR puts `make_error_code` for a networking enum inside `namespace std`, \"next to the trait, so `std::error_code` can find it\". The build then fails at `connect_result` with no viable `make_error_code`. What should the review say?",
+      "code": "#include <system_error>\n#include <type_traits>\n\nnamespace net {\nenum class NetErr { refused = 1, timed_out = 2 };\nconst std::error_category& net_category() noexcept;\n}\n\ntemplate <>\nstruct std::is_error_code_enum<net::NetErr> : std::true_type {};\n\nnamespace std {\n// PR: \"next to the trait, so error_code can find it\"\ninline error_code make_error_code(net::NetErr e) noexcept {\n    return {static_cast<int>(e), net::net_category()};\n}\n}\n\nstd::error_code connect_result() { return net::NetErr::refused; }",
       "options": [
-        "Inside namespace std alongside std::is_error_code_enum",
-        "Inside the same namespace as AppErr so ADL finds it",
-        "As a static member function of std::error_category",
-        "Only inside the translation unit defining main()"
+        "Move it into `namespace net`: `error_code`'s converting constructor finds `make_error_code` only by argument-dependent lookup, and adding this overload to `std` is undefined behavior anyway",
+        "Declare it before `#include <system_error>` so that ordinary unqualified lookup inside `std` sees it",
+        "Keep it in `std` and add a copy in `net`, so both lookups succeed",
+        "Make it a static member of net's `error_category` subclass, which is where `error_code` looks for it"
       ],
-      "answer": 1,
-      "explanation": "std::error_code's template constructor invokes unqualified make_error_code(e) so argument-dependent lookup (ADL) locates the overload in AppErr's associated namespace. Adding function overloads to namespace std is undefined behavior.",
-      "refs": ["[syserr.errcode.constructors]", "[namespace.std]"]
+      "answer": 0,
+      "explanation": "Since LWG 3629 (a defect report against C++11) the standard specifies that `make_error_code(e)` in the converting constructor is found only by argument-dependent lookup, so an overload in `std` is invisible: the enum's associated namespace is `net`, not `std`. Both libstdc++ and libc++ enforce this, which is why the build fails. Separately, [namespace.std] makes adding function declarations to `std` undefined behavior; specializing `is_error_code_enum` is allowed because it is a class template specialization the library invites.",
+      "refs": [
+        "[syserr.errcode.constructors]",
+        "[namespace.std]"
+      ]
     },
     {
       "id": "optional-expected-and-error-codes-q6",
       "kind": "standardese",
-      "prompt": "In C++23, which call correctly transforms only the error channel of std::expected<int, ParseErr> e while passing any T value straight through?",
+      "prompt": "The service layer must not leak storage error types, so a reviewer suggests the `transform_error` call in `get_customer`. What does [expected.object.monadic] specify for it?",
+      "code": "#include <expected>\n#include <string>\n\nenum class DbErr { connection_lost, constraint_violation };\nenum class ApiErr { unavailable, bad_request };\n\nstruct Row { long id; std::string name; };\n\nstd::expected<Row, DbErr> load_row(long id);\nApiErr to_api_error(DbErr e);\n\nstd::expected<Row, ApiErr> get_customer(long id) {\n    return load_row(id).transform_error(to_api_error);\n}",
       "options": [
-        "e.or_else(map_err)",
-        "e.and_then(map_err)",
-        "e.transform_error(map_err)",
-        "e.transform(map_err)"
+        "It is ill-formed: like `or_else`, `transform_error` needs a callable that returns a `std::expected`",
+        "It returns `std::expected<Row, DbErr>` with the error replaced in place, so `get_customer` still needs a conversion",
+        "On success it calls `to_api_error` with a value-initialized `DbErr` and discards the result",
+        "It yields `std::expected<Row, ApiErr>`: a stored `Row` is moved into the result unchanged, and a stored `DbErr` becomes the error `to_api_error(err)`"
       ],
-      "answer": 2,
-      "explanation": "transform_error(f) applies f(*this->error()) when !has_value() and wraps the result in std::unexpected, returning a std::expected<T, NewErr>. If has_value() is true, transform_error forwards the existing T value unchanged.",
-      "refs": ["[expected.object.monadic]"]
+      "answer": 3,
+      "explanation": "`transform_error(f)` returns `expected<T, G>` where `G` is the type `f` returns for the error, so `to_api_error` returns a plain `ApiErr` and the standard wraps it in the error alternative itself. When a value is present, `f` is not called and the `Row` is moved from the rvalue `load_row(id)` into the result. `or_else` is the member that demands a callable returning an `expected`; using it here would be ill-formed.",
+      "refs": [
+        "[expected.object.monadic]"
+      ]
     }
   ]
 }

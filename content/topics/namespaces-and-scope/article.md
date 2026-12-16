@@ -79,6 +79,8 @@ Other loci worth knowing: a class name is visible right after its name in the cl
 
 Class scope is the exception to "declare before use". Inside member function bodies, default member initializers and default arguments, the whole class is visible, including members declared later. The class is said to be complete in those places.
 
+::quiz namespaces-and-scope-point-of-declaration
+
 ## Block scope and shadowing
 
 A declaration in an inner block hides any declaration of the same name in enclosing scopes, local or not. A hidden namespace-scope name can still be reached with qualification, such as `::level`, but a hidden local variable cannot be named at all.
@@ -115,6 +117,10 @@ void f(int p) {
 
 > **Pitfall.** Shadowing is legal and silent by default. A local named like a member or a global changes what every later use in the block means. Enable `-Wshadow` in GCC or Clang if your codebase does not deliberately rely on it.
 
+::quiz namespaces-and-scope-shadowed-levels
+
+::quiz namespaces-and-scope-if-else-redeclare
+
 ## Namespaces: reopening, nesting, aliases
 
 A namespace definition can be repeated any number of times, in any number of files, and each repetition adds members to the same namespace. A member declared inside a namespace can be defined outside it with a qualified name, but only after it has been declared, and only from a namespace that encloses it.
@@ -134,6 +140,8 @@ namespace store::detail { int retries = 3; }  // C++17 nested namespace definiti
 A **namespace alias** gives an existing namespace a second name, as in `namespace fs = std::filesystem;`. An alias can be used anywhere the namespace name could be used in a qualified name, but it cannot be used to reopen the namespace: `namespace fs { ... }` after the alias is ill-formed.
 
 An **unnamed namespace** behaves as if it were a namespace with a unique name, followed by a using-directive for it. Its members are visible throughout the rest of the translation unit and, since C++11, have internal linkage; the translation-units-and-linkage topic covers the linkage side. Because the members are reached through a using-directive, a name in an unnamed namespace and the same name in the enclosing namespace can coexist, and an unqualified use of it is ambiguous.
+
+::quiz namespaces-and-scope-alias-reopen
 
 ## Using-directives and the nearest enclosing namespace
 
@@ -160,6 +168,8 @@ The directive is written inside `app::get`, but the nearest namespace enclosing 
 Using-directives are also transitive: if `B` contains `using namespace A;`, then `using namespace B;` makes `A`'s members visible too. Two directives that bring in the same name are not an error by themselves; only an unqualified use of that name is ambiguous.
 
 > **Standardese.** [namespace.udir] says that during unqualified lookup, the names of the nominated namespace appear as if they were declared in the nearest enclosing namespace that contains both the using-directive and the nominated namespace, and that a using-directive does not add any members to the region in which it appears.
+
+::quiz namespaces-and-scope-using-directive-nearest
 
 ## Inline namespaces and ABI versioning
 

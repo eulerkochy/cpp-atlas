@@ -58,6 +58,10 @@ std::queue<int, std::list<int>> q;     // OK: list has pop_front
 
 The interface is deliberately small. There are no iterators, so you cannot walk a stack, a queue or a priority queue; popping is the only way to see an element other than the top. `pop()` returns `void`, and `top()` and `front()` return references. A `pop` that returned the element by value could lose it if the copy or move out of the container threw, so the standard splits reading from removing. Calling `top`, `front` or `pop` on an empty adaptor is undefined behavior.
 
+::quiz caf-stack-pop-void
+
+::quiz caf-queue-over-vector
+
 ## `priority_queue`: comparator direction and the const top
 
 `priority_queue<T, Container, Compare>` keeps the elements of its container arranged as a heap using `push_heap` and `pop_heap`. `push` and `pop` are logarithmic, `top` is constant, and building from a range is linear.
@@ -98,6 +102,10 @@ struct MovablePQ : std::priority_queue<T, C, Cmp> {
 ```
 
 C++23 adds range constructors that take `std::from_range`, and `push_range` members, to all three adaptors.
+
+::quiz caf-pq-default-order
+
+::quiz caf-pq-move-from-top
 
 ## Flat containers: sorted vectors with a map interface
 
@@ -146,6 +154,8 @@ void demo() {
 ```
 
 For bulk loading prefer `insert(first, last)` or `insert_range`, which append and merge, over a loop of single insertions that each shift the tail. For multi variants the tag is `std::sorted_equivalent`, which allows equal keys but still requires sorted order.
+
+::quiz caf-sorted-unique-ub
 
 ## The proxy-like reference of `flat_map`
 

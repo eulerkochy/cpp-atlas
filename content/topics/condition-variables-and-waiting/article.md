@@ -77,6 +77,10 @@ public:
 
 > **Standardese.** [thread.condition.condvar] makes it a precondition of `wait` that the lock is owned by the calling thread and that every concurrently waiting thread supplied the same mutex. It also says that if `wait` cannot reacquire the lock, `std::terminate` is called. [thread.condition] requires notifications and the parts of each wait to behave as if they happen in a single total order consistent with happens-before.
 
+::quiz condition-variables-and-waiting-pred-already-true
+
+::quiz condition-variables-and-waiting-lock-guard
+
 ## Lost wakeups, and why the predicate needs the mutex
 
 The atomic unlock-and-block step exists to close one gap: between the waiter's check of the predicate and its going to sleep, nobody may slip in a change and a notification. That guarantee only works if the notifier changes the predicate while holding the same mutex. Making the flag atomic is not a substitute.
@@ -102,6 +106,8 @@ void setter() {
 ```
 
 Here is the losing interleaving. The waiter takes the mutex and sees `ready == false`. Before it blocks, the setter stores `true` and notifies; nobody is waiting yet, so the notification evaporates. The waiter then blocks, and nothing will ever wake it. If the setter had locked `m` around the store, it could not have run between the check and the block, because the waiter holds `m` for that whole stretch. The lock can be released before `notify_one` is called; it only has to cover the change.
+
+::quiz condition-variables-and-waiting-atomic-flag-lost-wakeup
 
 ## Notify inside or outside the lock
 
@@ -230,6 +236,10 @@ int main() {
 ```
 
 > **Pitfall.** These primitives synchronize, but they do not protect data. A barrier orders the steps of different threads; it does not make two threads writing the same object inside one step race-free. Each still needs its own discipline: disjoint data or a mutex.
+
+::quiz condition-variables-and-waiting-atomic-wait-value
+
+::quiz condition-variables-and-waiting-semaphore-no-owner
 
 ## Choosing a tool
 

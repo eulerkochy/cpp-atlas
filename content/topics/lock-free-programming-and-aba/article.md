@@ -55,6 +55,8 @@ A Treiber stack's push is lock-free but not wait-free: a CAS only fails because 
 
 Whether a given `std::atomic<T>` is lock-free is up to the implementation. `is_always_lock_free` answers at compile time, `is_lock_free()` at run time, and only `std::atomic_flag` is guaranteed lock-free; C++20 added the aliases `std::atomic_signed_lock_free` and `std::atomic_unsigned_lock_free` for integer types that are. Results vary even on one machine. For a 16-byte struct on this page's arm64 test machine, Clang 21 reported `std::atomic` as always lock-free, while GCC 16 reported it as not lock-free and routed it through libatomic.
 
+::quiz lock-free-guaranteed-type
+
 ## CAS loops and the Treiber stack
 
 The Treiber stack is a singly linked list whose head is an atomic pointer. Push links a new node in front of the current head and tries to swing the head to it. Pop reads the head and tries to swing it to the head's successor.
@@ -97,6 +99,8 @@ Push is correct as written. The node is private until the CAS publishes it, so t
 
 Pop is not correct, and the bug is not subtle once you look at the line that reads `old->next`. Between loading `old` and reading its `next` field, another thread can pop the same node and delete it. The first thread then reads freed memory, which is undefined behavior whether or not its CAS would later fail.
 
+::quiz lock-free-cas-progress
+
 ## The ABA problem
 
 Even if nodes are never freed but are recycled through a free list, pop can corrupt the stack. The CAS compares only the pointer value, and a pointer value can come back.
@@ -114,6 +118,8 @@ T1: CAS(head, A -> B) succeeds, because head is A again
 This is the ABA problem: the value went from A to B and back to A, and a single-word CAS cannot tell. With node recycling there is also a data race, because T2's push writes `A->next` while T1 reads it, so the program has undefined behavior before the CAS even runs, unless `next` is itself atomic.
 
 > **Pitfall.** ABA and unsafe reclamation are two different problems that happen to share a cause. A version tag stops the wrong CAS from succeeding, but it does nothing about T1 dereferencing a node that has already been returned to the allocator. Most real fixes solve reclamation, and ABA disappears with it because a node cannot be reused while anyone can still see it.
+
+::quiz lock-free-aba-outcome
 
 ## Safe memory reclamation
 
@@ -184,6 +190,8 @@ The failure order may not be `release` or `acq_rel`, since a failed CAS writes n
 
 > **Pitfall.** GCC 16 still warns with `-Winvalid-memory-model` that a failure order "cannot be stronger than success". The warning reflects the pre-C++17 rule. The program is valid; the warning is a reason to check your orders, not proof of a bug.
 
+::quiz lock-free-failure-release
+
 ## Contention, false sharing and linearizability
 
 Lock-free is a progress property, not a speed property. Under heavy contention every thread hammers the same cache line, each failed CAS still has to take the line exclusively, and throughput can collapse below that of a mutex, which lets one thread run a batch of operations while the others sleep. Node-based structures also allocate on every push, and the reclamation scheme adds work to every access: a hazard pointer costs a sequentially consistent store per dereference. A sharded design, a per-thread buffer, or a plain `std::mutex` around a `std::vector` often wins.
@@ -191,6 +199,8 @@ Lock-free is a progress property, not a speed property. Under heavy contention e
 False sharing makes it worse. Two atomics that are logically independent but share a cache line, such as a queue's head and tail indices, interfere as if they were one variable. This is a performance problem, not a correctness one: separate objects are separate memory locations and never race. Pad hot atomics apart with `alignas(std::hardware_destructive_interference_size)`, as described in atomics-and-memory-ordering.
 
 The correctness criterion for a concurrent object is usually **linearizability**: every operation appears to take effect at a single instant between its call and its return, so the history is equivalent to some sequential history that respects real-time order. For the Treiber stack, the linearization point of a successful push or pop is its successful CAS, and of a pop that finds the stack empty, the load that read null. The C++ standard does not define linearizability. It gives you happens-before and the single total order of `seq_cst` operations, and a linearizability argument is built on top of those.
+
+::quiz lock-free-adjacent-ints
 
 ## What to remember
 

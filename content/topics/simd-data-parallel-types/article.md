@@ -68,6 +68,10 @@ The constructor used here is the **generator constructor**. It calls the callabl
 
 `operator[]` returns the element **by value**. You can read a lane but not assign to one, so `v[0] = 5` does not compile. To change selected lanes, build a new vector with `select`. Since P3480, a `vec` is also a read-only random-access range, so `for (float x : v)` works.
 
+::quiz simd-data-parallel-types-generator-reduce
+
+::quiz simd-data-parallel-types-subscript-assign
+
 ## The value-preserving rule
 
 Every implicit conversion into a `vec` is checked by one rule from [simd.general]: the conversion from `U` to `T` is **value-preserving** if every possible value of `U` can be represented in `T`. The broadcast constructor, which turns a scalar into a vector with every lane equal to it, accepts an arithmetic argument only when its conversion is value-preserving. Binary operators take two `basic_vec` parameters, so a scalar operand must go through that constructor.
@@ -94,6 +98,8 @@ static_assert(multipliable<V, decltype(std::cw<2>)>);     // a constant that fit
 The same rule makes vector-to-vector conversion `explicit` whenever it could lose values or would lower the conversion rank. `vec<float, 4>` converts implicitly to `vec<double, 4>`, but going from `vec<double, 4>` to `vec<float, 4>` needs an explicit construction or a cast. The generator's return type is checked the same way, so a generator returning `int` for a `vec<float>` does not compile.
 
 > **Pitfall.** Code that is idiomatic for scalars, such as `x * 2` or `y + 1`, fails to compile for `vec<float>` and `vec<short>`. That is intentional. In scalar code, the usual arithmetic conversions would quietly change the type of the expression, while in SIMD code a changed element type would change the vector's width.
+
+::quiz simd-data-parallel-types-int-broadcast
 
 ## Masks instead of `bool`
 
@@ -124,6 +130,8 @@ int main() {
 ```
 
 The Parallelism TS spelled this `where(mask, v) = x`. N5050 has no where-expressions. `select`, and the masked overloads of loads, stores, and reductions, replace them.
+
+::quiz simd-data-parallel-types-mask-in-if
 
 ## Loading and storing
 
@@ -160,6 +168,8 @@ void saxpy(float a, std::span<const float> x, std::span<float> y) {
 The main loop uses unchecked operations because the bound already guarantees that enough elements exist. The tail uses partial operations, so no scalar epilogue is needed.
 
 > **Standardese.** [simd.loadstore] specifies a partial load as producing, for each lane `i`, `mask[i] && i < ranges::size(r) ? static_cast<T>(ranges::data(r)[i]) : T()`. Missing lanes are value-initialized. They are never read from memory, so a partial load at the end of an allocation is safe.
+
+::quiz simd-data-parallel-types-partial-load
 
 ## Reductions, math, and permutations
 

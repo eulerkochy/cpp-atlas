@@ -95,6 +95,10 @@ int main() { f("hello"); }  // prints bool
 
 > **Pitfall.** A string literal is an array, so it decays to `const char*`, and a pointer converts to `bool` with a standard conversion sequence. Constructing `std::string` is a user-defined conversion, which always ranks worse. An overload taking `bool` silently captures every string literal argument.
 
+::quiz implicit-conversions-float-promotion
+
+::quiz implicit-conversions-string-literal-bool
+
 ## Pointer conversions and null pointer constants
 
 The pointer conversions in the second slot are:
@@ -116,6 +120,8 @@ int* c = nullptr;        // OK: std::nullptr_t
 ```
 
 Slot 3, the function pointer conversion, lets a pointer to a `noexcept` function convert to a pointer to a potentially-throwing function of the same type, and the same for pointers to member functions. The reverse would let a throwing function hide behind a `noexcept` type, so it is not allowed. Slot 4, the qualification conversion, adds `const` and `volatile` at levels below the top; the rules for multi-level pointers, including why `int**` does not convert to `const int**`, belong to the const-volatile-and-qualifiers topic.
+
+::quiz implicit-conversions-null-pointer-constant
 
 ## Narrowing: banned in braces and constant expressions
 
@@ -150,6 +156,8 @@ template <bool B> struct Flag {};
 GCC reports a non-constant narrowing in braces only as a warning by default, which `-Werror=narrowing` or `-pedantic-errors` turns into an error. The program is ill-formed regardless; Clang rejects it outright.
 
 > **Standardese.** [expr.const] defines a converted constant expression of type T as an expression implicitly converted to T where the conversion sequence contains only certain conversions and, for integral and floating sources, no narrowing. That one sentence is why `Flag<2>` and `void f() noexcept(2);` are errors.
+
+::quiz implicit-conversions-brace-narrowing-line
 
 ## Contextual conversion to bool
 
@@ -197,6 +205,8 @@ Name n3 = {"Ada"};     // OK: list-initialization also calls the constructor dir
 Direct-initialization and list-initialization succeed because they pick `Name`'s constructor by overload resolution, so the only implicit conversion left is from the argument to the parameter type, which needs one user-defined step. Copy-initialization from a different type has to find a single conversion all the way to `Name`.
 
 Derived-to-base conversions do not count toward this limit. Binding a `const Base&` to a `Derived`, or converting `Derived*` to `Base*`, is a standard conversion, and a conversion function returning `Derived` can be followed by a derived-to-base step to reach `Base`.
+
+::quiz implicit-conversions-one-user-defined
 
 ## What to remember
 

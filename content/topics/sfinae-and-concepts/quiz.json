@@ -3,89 +3,149 @@
     {
       "id": "sfinae-and-concepts-q1",
       "kind": "warmup",
-      "prompt": "During overload resolution, what happens when `std::enable_if_t<false, int>` is formed in a function template's return type?",
+      "prompt": "In a logging library, a colleague expects `format_field(std::string(\"alice\"))` to fail with an error deep inside `<type_traits>`, because `std::is_arithmetic_v<std::string>` is `false` and `enable_if_t` then names a type that does not exist. What actually happens?",
+      "code": "#include <string>\n#include <type_traits>\n\ntemplate <class T>\nstd::enable_if_t<std::is_arithmetic_v<T>, std::string> format_field(T value) {\n    return std::to_string(value);\n}\n\nstd::string format_field(const std::string& value) {\n    return '\"' + value + '\"';\n}\n\nvoid write_record() {\n    std::string user = format_field(std::string(\"alice\"));\n    std::string count = format_field(42);\n}",
       "options": [
-        "Compilation halts immediately with an error inside namespace std",
-        "Substitution fails in the immediate context and that candidate is silently removed from the overload set",
-        "The return type defaults to void and the template remains viable",
-        "std::enable_if_t throws std::bad_typeid at runtime"
+        "It fails to compile: `std::enable_if<false, std::string>` has no member `type`, which is a hard error",
+        "The template's substitution fails in its return type, the template is silently dropped, and the `const std::string&` overload is called",
+        "The template stays viable with return type `void`, and the call is ambiguous between the two overloads",
+        "The template is chosen because it deduces `T = std::string` exactly, while the other overload needs a reference binding"
       ],
       "answer": 1,
-      "explanation": "Under [temp.deduct], when `Cond` is false, `std::enable_if<false, int>` has no member `type`. Because this failure occurs in the immediate context of the function template's return type, SFINAE removes the candidate silently.",
-      "refs": ["[temp.deduct]", "[meta.trans.other]"]
+      "explanation": "With `T = std::string`, forming `std::enable_if_t<false, std::string>` fails, and the failure is in the return type, which is part of the immediate context of substitution. That is a deduction failure, not an error: the specialization is removed from the candidate set and the non-template `const std::string&` overload is the only viable one. The hard-error intuition is what SFINAE exists to avoid; `enable_if<false>` simply has no `type`, it does not default to `void`.",
+      "refs": [
+        "[temp.deduct]",
+        "[meta.trans.other]"
+      ]
     },
     {
       "id": "sfinae-and-concepts-q2",
       "kind": "warmup",
-      "prompt": "How do `template <class T> void f(T x) requires std::integral<T>;` and `void f(std::integral auto x);` compare in C++20?",
+      "prompt": "A reviewer suggests rewriting `set_retry_count` in the abbreviated form. A teammate objects: \"`std::integral auto` makes it a plain function, so `set_retry_count_v2(2.5)` would now convert 2.5 to an integer and compile.\" Who is right?",
+      "code": "#include <concepts>\n\n// Before\ntemplate <class T>\nvoid set_retry_count(T n) requires std::integral<T> { (void)n; }\n\n// After (proposed)\nvoid set_retry_count_v2(std::integral auto n) { (void)n; }\n\nvoid configure() {\n    set_retry_count(3);\n    set_retry_count_v2(3);\n}",
       "options": [
-        "Both declare function templates constrained by std::integral on the deduced parameter type",
-        "Only the abbreviated form works with concepts; trailing requires only checks runtime values",
-        "Abbreviated auto allows virtual member functions whereas trailing requires forbids them",
-        "Abbreviated auto performs type erasure like std::any instead of template instantiation"
+        "The teammate: an abbreviated function with a constrained `auto` parameter is not a template, so normal conversions apply",
+        "Neither: the trailing `requires` is only checked when the body is instantiated, so the original accepts `2.5` and errors inside the body",
+        "The teammate, but only for the original: a trailing requires-clause allows conversions before checking the constraint",
+        "The reviewer: both declare a function template constrained by `std::integral` on the deduced type, so `2.5` deduces `double` and both reject it"
       ],
-      "answer": 0,
-      "explanation": "Under [dcl.fct] and [temp.constr.decl], an abbreviated function template using a type-constraint before `auto` introduces an invented constrained template type parameter with the same constraint semantics.",
-      "refs": ["[dcl.fct]", "[temp.constr.decl]"]
+      "answer": 3,
+      "explanation": "A placeholder `std::integral auto` parameter invents a template type parameter carrying the type-constraint, so `set_retry_count_v2` is a function template just like the original. In both cases `T` is deduced as `double` from `2.5`, the constraint `std::integral<double>` is not satisfied, and the candidate is not viable: \"no matching function\". Constraints are checked during overload resolution, not when the body is instantiated, and deduction never converts the argument to some other type to satisfy them.",
+      "refs": [
+        "[dcl.fct]",
+        "[temp.constr.decl]",
+        "[over.match.viable]"
+      ]
     },
     {
       "id": "sfinae-and-concepts-q3",
       "kind": "tricky",
-      "prompt": "Why does defining these two overloads with default template type arguments fail to compile?",
-      "code": "template <class T, class = std::enable_if_t<std::is_integral_v<T>>>\nvoid log(T v) {}\n\ntemplate <class T, class = std::enable_if_t<!std::is_integral_v<T>>>\nvoid log(T v) {}",
+      "prompt": "A C++17 serializer gets a second `write_field` overload for floating-point values, and the build breaks with \"redefinition of `template<class T, class> void write_field(std::string&, T)`\". Which change fixes it while keeping C++17?",
+      "code": "#include <string>\n#include <type_traits>\n\ntemplate <class T, class = std::enable_if_t<std::is_integral_v<T>>>\nvoid write_field(std::string& out, T v) { out += std::to_string(v); }\n\ntemplate <class T, class = std::enable_if_t<std::is_floating_point_v<T>>>\nvoid write_field(std::string& out, T v) { out += std::to_string(v); }",
       "options": [
-        "std::enable_if_t cannot be placed inside a template parameter list",
-        "Both conditions evaluate to true when T is int",
-        "Default template arguments are not part of a function template's signature, so the second declaration redefines the first",
-        "is_integral_v requires C++20 concepts to negate"
+        "Turn each condition into a non-type parameter: `std::enable_if_t<cond, int> = 0`",
+        "Write `typename std::enable_if<cond>::type` instead of the `_t` alias so the condition becomes part of the type",
+        "Swap the order of the two declarations so the integral one is a redeclaration of the floating-point one",
+        "Change `is_floating_point_v` to `!is_integral_v` so the two conditions are mutually exclusive"
       ],
-      "answer": 2,
-      "explanation": "Two function templates with identical parameter lists and template parameter kinds have the exact same signature regardless of default template arguments ([temp.over.link]). The second `log` illegally redefines the first template with a different default argument.",
-      "refs": ["[temp.over.link]", "[temp.param]"]
+      "answer": 0,
+      "explanation": "Default template arguments are not part of a function template's signature, so both declarations are `template<class T, class> void write_field(std::string&, T)`: the second redefines the first. With `std::enable_if_t<cond, int> = 0` the condition sits in the type of the non-type template parameter, which is part of the signature, so the two templates differ. Making the conditions exclusive is the tempting fix, but exclusivity never mattered: the declarations collide before any call is made.",
+      "refs": [
+        "[temp.over.link]",
+        "[temp.param]"
+      ]
     },
     {
       "id": "sfinae-and-concepts-q4",
       "kind": "tricky",
-      "prompt": "What does `AlwaysTrue<double>` evaluate to in the concept definition below?",
-      "code": "template <class T>\nconcept AlwaysTrue = requires {\n    std::same_as<T, int>;\n};",
+      "prompt": "`IntKey` was meant to restrict a flat map to `int` keys, yet `FlatMap<double, const char*>` compiles. GCC also warns: \"testing if a concept-id is a valid expression; add 'requires' to check satisfaction\". What is going on?",
+      "code": "#include <concepts>\n#include <vector>\n\ntemplate <class K>\nconcept IntKey = requires {\n    std::same_as<K, int>;\n};\n\ntemplate <IntKey K, class V>\nclass FlatMap {\n    std::vector<K> keys_;\n    std::vector<V> values_;\n};\n\nFlatMap<double, const char*> prices;  // compiles?",
       "options": [
-        "false, because double is not the same type as int",
-        "Ill-formed: concepts cannot appear inside a requires-expression",
-        "false, because std::same_as evaluates at runtime",
-        "true, because without a nested `requires`, the line only checks whether the expression `std::same_as<double, int>` compiles"
+        "Nothing is wrong: `FlatMap<double, ...>` is not instantiated until a member is used, so the constraint is never checked",
+        "`std::same_as` cannot be used inside a requires-expression, so GCC ignores the line and `IntKey` is vacuously true",
+        "The line is a simple requirement: it only checks that `std::same_as<double, int>` is a valid expression, which it is (it is `false`), so `IntKey<double>` is true",
+        "Concepts are only checked in function templates; a class template's constrained parameter is advisory"
       ],
-      "answer": 3,
-      "explanation": "Inside a requires-expression, `std::same_as<T, int>;` without a leading `requires` is a simple requirement ([expr.prim.req.simple]). Since `std::same_as<double, int>` is a valid bool expression yielding `false`, the simple requirement succeeds and `AlwaysTrue<double>` is `true`!",
-      "refs": ["[expr.prim.req.simple]", "[expr.prim.req.nested]"]
+      "answer": 2,
+      "explanation": "Inside a requires-expression, a bare `expr;` is a simple requirement: it is satisfied when the expression is well-formed, whatever its value. `std::same_as<double, int>` is a valid `bool` prvalue, so the requirement holds and every type satisfies `IntKey`. The fix is a nested requirement, `requires std::same_as<K, int>;`, or simply `concept IntKey = std::same_as<K, int>;`. Constraints on a class template's parameters are checked as soon as the specialization is named, so the first option is wrong.",
+      "refs": [
+        "[expr.prim.req.simple]",
+        "[expr.prim.req.nested]"
+      ]
     },
     {
       "id": "sfinae-and-concepts-q5",
       "kind": "standardese",
-      "prompt": "Why is calling `pick(42)` ambiguous between these two constrained overloads?",
-      "code": "template <class T> requires (sizeof(T) >= 2)\nvoid pick(T) {}\n\ntemplate <class T> requires (sizeof(T) >= 2 && std::integral<T>)\nvoid pick(T) {}",
+      "prompt": "A binary serializer adds an integer-specific `pack` that is \"obviously more constrained\" than the generic one, but `pack(buf, 42)` is rejected as ambiguous by both GCC and Clang. Which rule explains it?",
+      "code": "#include <concepts>\n#include <vector>\n\ntemplate <class T> requires (sizeof(T) >= 2)\nvoid pack(std::vector<unsigned char>& out, T value) { /* generic wide path */ }\n\ntemplate <class T> requires (sizeof(T) >= 2 && std::integral<T>)\nvoid pack(std::vector<unsigned char>& out, T value) { /* varint path */ }\n\nvoid serialize(std::vector<unsigned char>& buf) {\n    pack(buf, 42);  // error: call is ambiguous\n}",
       "options": [
-        "sizeof(T) >= 2 is not a constant expression when T is deduced",
-        "The two inline `sizeof(T) >= 2` expressions are separate atomic constraints with distinct source identities, so neither subsumes the other",
-        "Subsumption only applies to class templates, never function templates",
-        "std::integral<T> cannot be combined with && inside a requires clause"
+        "`sizeof(T) >= 2` is not a constant expression until `T` is deduced, so neither constraint can be compared",
+        "Subsumption only orders class template partial specializations, never function template overloads",
+        "Parenthesized constraints are treated as one opaque atom, so `std::integral<T>` is never seen",
+        "The two `sizeof(T) >= 2` atoms come from different expressions in the source, so they are not identical atomic constraints and neither overload subsumes the other",
+        "A requires-clause cannot combine a concept-id with `&&`, so the second overload is ignored"
       ],
-      "answer": 1,
-      "explanation": "Under [temp.constr.atomic] and [temp.constr.order], subsumption compares normalized atomic constraints by declaration identity and parameter mapping—not mathematical equivalence. Only factoring `sizeof(T) >= 2` into a shared named concept enables subsumption.",
-      "refs": ["[temp.constr.atomic]", "[temp.constr.order]"]
+      "answer": 3,
+      "explanation": "Normalization splits the second clause into the conjunction of the atom `sizeof(T) >= 2` and the normal form of `std::integral<T>`. Two atomic constraints are identical only if they are formed from the same expression in the source and have equivalent parameter mappings; textually equal expressions written in two places are different atoms. So neither constraint subsumes the other and the call is ambiguous. Moving `sizeof(T) >= 2` into a named concept used by both overloads gives a shared atom and makes the integral overload win.",
+      "refs": [
+        "[temp.constr.normal]",
+        "[temp.constr.atomic]",
+        "[temp.constr.order]"
+      ]
     },
     {
       "id": "sfinae-and-concepts-q6",
       "kind": "standardese",
-      "prompt": "Which failure triggers a hard compilation error rather than being silently discarded by SFINAE when instantiating for `T = int`?",
+      "prompt": "A utility header offers `first_or_default` for containers plus a `long` overload for scalars. `first_or_default(5)` fails to compile with \"`int` is not a class, struct, or union type\" inside `ElementOf`, instead of quietly choosing the `long` overload. What does the standard say about this?",
+      "code": "#include <vector>\n\ntemplate <class C>\nstruct ElementOf {\n    using type = typename C::value_type;\n};\n\ntemplate <class C>\ntypename ElementOf<C>::type first_or_default(const C& c) {\n    return c.empty() ? typename ElementOf<C>::type{} : *c.begin();\n}\n\nlong first_or_default(long scalar) { return scalar; }\n\nint main() {\n    std::vector<int> ids{7, 8};\n    int a = first_or_default(ids);\n    long b = first_or_default(5);\n    return static_cast<int>(a + b);\n}",
       "options": [
-        "Forming `typename T::value_type` directly in a function template's return type",
-        "Forming an invalid call `decltype(std::declval<T&>().push_back(0))` in a trailing return type",
-        "A static_assert or invalid typedef triggered inside a helper struct's class definition instantiated during substitution",
-        "Failing a concept check in a function template's trailing requires-clause"
+        "It is a compiler bug: any failure caused by substituting `C = int` into the signature is a deduction failure",
+        "It is a hard error: the failure happens inside the body of `ElementOf<int>`, which is instantiated during substitution but lies outside its immediate context",
+        "It is ill-formed only because `long` needs a conversion; with an `int` overload the template would be dropped by SFINAE",
+        "It is a hard error because a return type is never part of the immediate context; only template parameters are"
+      ],
+      "answer": 1,
+      "explanation": "Substituting `C = int` into the return type requires instantiating `ElementOf<int>`, and the invalid `typename C::value_type` sits in that class's member declaration. Only invalid types and expressions in the immediate context of the function type and its template parameter declarations are deduction failures; side effects such as instantiating a class template, and errors inside it, are not, so the program is ill-formed. Writing `typename C::value_type` directly in the return type puts the failure back in the immediate context. Return types are in the immediate context, which is exactly why `enable_if_t` in a return type works.",
+      "refs": [
+        "[temp.deduct]"
+      ]
+    },
+    {
+      "id": "sfinae-and-concepts-void-t-detection",
+      "kind": "warmup",
+      "prompt": "A generic `append_n` reserves capacity only for containers that have `reserve`. A reviewer worries that `append_n(l, 100)` on a `std::list<int>` will fail, \"since `std::list` has no `reserve`\". What happens?",
+      "code": "#include <list>\n#include <type_traits>\n#include <utility>\n#include <vector>\n\ntemplate <class C, class = void>\nstruct has_reserve : std::false_type {};\n\ntemplate <class C>\nstruct has_reserve<C, std::void_t<decltype(std::declval<C&>().reserve(0))>>\n    : std::true_type {};\n\ntemplate <class C>\nvoid append_n(C& dst, int n) {\n    if constexpr (has_reserve<C>::value)\n        dst.reserve(dst.size() + n);\n    for (int i = 0; i < n; ++i)\n        dst.push_back(i);\n}\n\nvoid fill_buffers(std::vector<int>& v, std::list<int>& l) {\n    append_n(v, 100);\n    append_n(l, 100);\n}",
+      "options": [
+        "It fails: `decltype(std::declval<std::list<int>&>().reserve(0))` is an error in the partial specialization",
+        "It fails: `if constexpr` still compiles `dst.reserve(...)` for `std::list<int>`",
+        "It compiles, but `has_reserve<std::list<int>>` is ambiguous between the primary template and the specialization, so it is `false` by default",
+        "It compiles: the partial specialization's argument fails to substitute, so the primary template is used, `has_reserve` is `false`, and the `reserve` branch is discarded"
+      ],
+      "answer": 3,
+      "explanation": "When matching the partial specialization, deducing its arguments substitutes `C = std::list<int>` into `std::void_t<decltype(...reserve(0))>`; the invalid call makes deduction fail, so the specialization simply does not match and the primary template (`std::false_type`) is used. Inside the template `append_n`, the `if constexpr` branch whose condition is `false` is a discarded statement and is not instantiated, so `dst.reserve` is never checked for `std::list`. For `std::vector<int>` the specialization matches and the reserve call is kept.",
+      "refs": [
+        "[temp.spec.partial.match]",
+        "[temp.deduct]",
+        "[stmt.if]"
+      ]
+    },
+    {
+      "id": "sfinae-and-concepts-constraints-vs-conversions",
+      "kind": "tricky",
+      "prompt": "A metrics library has a plain `record(double)` and a constrained template. A colleague argues that \"the constrained template is more specific, so it always wins for floating-point arguments\". What does this program print?",
+      "code": "#include <concepts>\n#include <cstdio>\n\nvoid record(double) { std::puts(\"double\"); }\n\ntemplate <std::floating_point T>\nvoid record(T) { std::puts(\"template\"); }\n\nint main() {\n    record(1.5f);\n    record(2.5);\n}",
+      "options": [
+        "`template` then `template`",
+        "`double` then `double`",
+        "`template` then `double`",
+        "Neither: both calls are ambiguous between the template and the non-template"
       ],
       "answer": 2,
-      "explanation": "Under [temp.deduct], SFINAE covers only errors in the immediate context of the function type and template parameter expressions. Instantiating a separate class template body to inspect its members leaves the immediate context and causes a hard error.",
-      "refs": ["[temp.deduct]"]
+      "explanation": "Constraints only decide which candidates are viable; ranking then compares conversions first. For `1.5f` the template deduces `T = float` (exact match) while `record(double)` needs a floating-point promotion, so the template wins. For `2.5` both are exact matches, and the tie-breaker prefers a non-template function over a template specialization, so `record(double)` wins. Subsumption only compares two constrained templates, and only after conversions tie.",
+      "refs": [
+        "[over.match.viable]",
+        "[over.match.best]"
+      ]
     }
   ]
 }

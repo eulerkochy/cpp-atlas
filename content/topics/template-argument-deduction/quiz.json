@@ -3,16 +3,16 @@
     {
       "id": "template-argument-deduction-conflicting",
       "kind": "warmup",
-      "prompt": "Is this program well-formed, and if so what does it return?",
-      "code": "template<class T> T biggest(T a, T b) { return a < b ? b : a; }\n\nint main() {\n  return static_cast<int>(biggest(1, 2.5));\n}",
+      "prompt": "A build of the order-book viewer fails on the marked line, which is meant to show at least half a lot. Which diagnosis is right?",
+      "code": "template<class T> T larger(T a, T b) { return a < b ? b : a; }\n\nstruct Level {\n  int qty;\n  double price;\n};\n\ndouble display_qty(const Level& lvl) {\n  return larger(lvl.qty, 0.5);  // error\n}",
       "options": [
-        "Well-formed; returns 2, because `T` is deduced as `double`",
-        "Well-formed; returns 1, because `T` is deduced from the first argument as `int`",
-        "Ill-formed: `T` is deduced as `int` from one argument and as `double` from the other",
-        "Ill-formed: the call is ambiguous between `biggest<int>` and `biggest<double>`"
+        "`T` is deduced as `int` from the first argument and as `double` from the second, so deduction fails; `larger<double>(lvl.qty, 0.5)` fixes it",
+        "The call is ambiguous between `larger<int>` and `larger<double>`, and overload resolution cannot choose",
+        "`T` is deduced as `double` through the usual arithmetic conversions, so the error must come from somewhere else",
+        "`T` is deduced as `int` from the first argument, and `0.5` fails only because converting it to `int` narrows"
       ],
-      "answer": 2,
-      "explanation": "Each parameter/argument pair is deduced independently: the first gives `T = int`, the second `T = double`, and conflicting deductions make deduction fail, so there is no viable function. Deduction never considers the usual arithmetic conversions, so the \"common type\" answer is the tempting wrong one. `biggest<double>(1, 2.5)` would compile, because explicitly specified parameters no longer take part in deduction and `1` then converts.",
+      "answer": 0,
+      "explanation": "Each parameter/argument pair is deduced independently: the first gives `T = int`, the second `T = double`, and conflicting deductions make deduction fail, so there is no viable function. Deduction never applies the usual arithmetic conversions, so there is no \"common type\" and no pair of candidates to be ambiguous between. With `larger<double>`, both parameters are plain `double`, take no part in deduction, and `lvl.qty` converts.",
       "refs": [
         "[temp.deduct.call]",
         "[temp.deduct.type]"
@@ -21,16 +21,16 @@
     {
       "id": "template-argument-deduction-byvalue-const-ref",
       "kind": "warmup",
-      "prompt": "What is `T` deduced as?",
-      "code": "template<class T> void f(T x);\n\nvoid g(const int& r) {\n  f(r);\n}",
+      "prompt": "In a review of this logger, a colleague says: \"`name` is a `const std::string&`, so `log_field` receives a const reference and no string is copied.\" What is `T` deduced as at the call?",
+      "code": "#include <string>\n\ntemplate<class T> void log_field(T value) {\n  (void)value;  // format and write to the sink\n}\n\nvoid log_config(const std::string& name) {\n  log_field(name);\n}",
       "options": [
-        "`const int&`",
-        "`const int`",
-        "`int&`",
-        "`int`"
+        "`const std::string&`, so the colleague is right",
+        "`const std::string`, so the string is copied into a const parameter",
+        "`std::string&`, because the argument is an lvalue",
+        "`std::string`, so the parameter is a fresh copy"
       ],
       "answer": 3,
-      "explanation": "The expression `r` has type `const int`; references are stripped from an expression's type before anything else happens. Because `P` is the non-reference `T`, top-level cv-qualifiers of `A` are dropped as well, so `T = int` and the parameter is a fresh copy. `const int&` is tempting if you think of deduction as copying the declared type of the variable, which it does not.",
+      "explanation": "The expression `name` has type `const std::string`: references are stripped from an expression's type before deduction sees it. Because `P` is the non-reference `T`, the top-level `const` of `A` is dropped as well, so `T = std::string` and the parameter is a copy. Deduction never copies the declared type of the variable, which is what the colleague assumed; to avoid the copy the template must take `const T&`.",
       "refs": [
         "[temp.deduct.call]",
         "[expr.type]"
@@ -38,17 +38,17 @@
     },
     {
       "id": "template-argument-deduction-forwarding-lvalue",
-      "kind": "warmup",
-      "prompt": "What is `T` deduced as in the call `g(i)`?",
-      "code": "template<class T> void g(T&& x);\n\nvoid h() {\n  int i = 0;\n  g(i);\n}",
+      "kind": "tricky",
+      "prompt": "This event bus compiles when `on_key` passes a temporary, but adding the second call breaks the build with an error deep inside `std::vector`. Why?",
+      "code": "#include <vector>\n\nstruct KeyPress {\n  int code;\n};\n\ntemplate<class Event>\nvoid enqueue(Event&& e) {\n  static std::vector<Event> pending;\n  pending.push_back(static_cast<Event&&>(e));\n}\n\nvoid on_key(int code) {\n  KeyPress kp{code};\n  enqueue(KeyPress{code});  // compiles\n  enqueue(kp);              // error inside enqueue\n}",
       "options": [
-        "`int`",
-        "`int&`",
-        "`int&&`",
-        "Nothing: an lvalue cannot bind to `T&&`, so the call is ill-formed"
+        "`Event` is deduced as `KeyPress`, and an lvalue cannot bind to the parameter `KeyPress&&`",
+        "`Event` is deduced as `KeyPress&`, so `std::vector<KeyPress&>` is instantiated, and a vector of references is ill-formed",
+        "`Event` is deduced as `KeyPress&&`, and the `static_cast` to `KeyPress&& &&` is ill-formed",
+        "`Event` is deduced as `const KeyPress&`, and `push_back` cannot store a const object"
       ],
       "answer": 1,
-      "explanation": "`T&&` where `T` is a function template parameter is a forwarding reference. For an lvalue argument, deduction uses \"lvalue reference to `A`\" in place of `A`, giving `T = int&`, and reference collapsing turns `int& &&` into `int&`. With `T = int` the parameter would be `int&&`, which cannot bind an lvalue; that rule is what the last option misremembers.",
+      "explanation": "`Event&&` with `Event` a function template parameter is a forwarding reference. For an lvalue argument, deduction uses \"lvalue reference to `A`\", so `Event = KeyPress&` and the parameter collapses to `KeyPress&`. Every use of `Event` in the body then names a reference type, and `std::vector<KeyPress&>` cannot be instantiated; the fix is `std::vector<std::remove_cvref_t<Event>>`. The first option is the rule for a plain `KeyPress&&` parameter, which forwarding references were designed to avoid.",
       "refs": [
         "[temp.deduct.call]",
         "[dcl.ref]"
@@ -57,34 +57,34 @@
     {
       "id": "template-argument-deduction-type-identity",
       "kind": "tricky",
-      "prompt": "Which of the two calls in `demo` is well-formed?",
-      "code": "#include <type_traits>\n#include <vector>\n\ntemplate<class T> void scale_a(std::vector<T>&, T) {}\ntemplate<class T> void scale_b(std::vector<T>&, std::type_identity_t<T>) {}\n\nvoid demo() {\n  std::vector<double> v;\n  scale_a(v, 2);  // #1\n  scale_b(v, 2);  // #2\n}",
+      "prompt": "In a physics step, `scale(velocities, 2)` fails to compile. Two fixes are proposed for the second parameter: (a) `std::type_identity_t<T> factor`, (b) `const T& factor`. Which of them make the call compile (C++20)?",
+      "code": "#include <type_traits>\n#include <vector>\n\ntemplate<class T>\nvoid scale(std::vector<T>& v, T factor) {\n  for (auto& x : v) x *= factor;\n}\n// fix (a): template<class T> void scale(std::vector<T>& v, std::type_identity_t<T> factor);\n// fix (b): template<class T> void scale(std::vector<T>& v, const T& factor);\n\nvoid step(std::vector<double>& velocities) {\n  scale(velocities, 2);\n}",
       "options": [
-        "Both: `2` converts to `double` in each case",
-        "Neither: `T` conflicts in both",
-        "Only #2",
-        "Only #1"
+        "Both: either way `2` converts to `double`",
+        "Only (b): a `const` reference parameter can bind to a converted temporary",
+        "Only (a)",
+        "Neither: the caller must write `2.0`"
       ],
       "answer": 2,
-      "explanation": "In `scale_a`, the second parameter deduces `T = int`, which conflicts with `T = double` from the vector, so deduction fails and #1 is ill-formed. In `scale_b`, `std::type_identity_t<T>` is the nested name `std::type_identity<T>::type`, a non-deduced context, so `T = double` comes only from the vector and `2` is then converted like an ordinary argument. Conversions are never considered during deduction, which is why the first option is wrong.",
+      "explanation": "In the original and in (b), the second pair still deduces: `T` from `2` is `int` (a reference `P` is replaced by the type it refers to, and `const` is stripped from the pattern), which conflicts with `double` from the vector, so deduction fails before any binding is considered. In (a), `std::type_identity_t<T>` is the nested name `std::type_identity<T>::type`, a non-deduced context, so `T = double` comes only from the vector and `2` converts like an ordinary argument. Temporaries and binding matter only after deduction has succeeded.",
       "refs": [
         "[temp.deduct.type]",
-        "[temp.arg.explicit]"
+        "[temp.deduct.call]"
       ]
     },
     {
       "id": "template-argument-deduction-braced-list",
       "kind": "tricky",
-      "prompt": "Is the call `f({1, 2, 3})` well-formed?",
-      "code": "#include <initializer_list>\n\ntemplate<class T> void f(T) {}\n\nint main() {\n  auto il = {1, 2, 3};\n  f(il);\n  f({1, 2, 3});\n}",
+      "prompt": "In a config parser, `set_default(\"ports\", {8080, 8443});` does not compile, yet the colleague's version through a local `auto` variable does. What is going on?",
+      "code": "#include <initializer_list>\n#include <string_view>\n\ntemplate<class T>\nvoid set_default(std::string_view key, T value) {\n  (void)key; (void)value;  // store in the defaults table\n}\n\nvoid load_defaults() {\n  auto ports = {8080, 8443};\n  set_default(\"ports\", ports);            // compiles\n  // set_default(\"ports\", {8080, 8443}); // error\n}",
       "options": [
-        "Yes: `T` is deduced as `std::initializer_list<int>`, just as for `il`",
-        "No: a braced list makes the parameter a non-deduced context, so `T` cannot be deduced",
-        "Yes: `T` is deduced as `int[3]`",
-        "Yes: `T` is deduced as `int`, from the first element"
+        "A braced list has no type, so that parameter is a non-deduced context and `T` is never deduced; an overload taking `std::initializer_list<T>` would accept it",
+        "`T` is deduced as `std::initializer_list<int>` just as for `ports`, so the error must come from the string literal",
+        "`T` is deduced as `int[2]`, and an array cannot be passed by value",
+        "`T` is deduced as `int` from the first element, and the second element makes the list too long for an `int`"
       ],
-      "answer": 1,
-      "explanation": "A braced-init-list has no type. Unless the parameter is `std::initializer_list<P>` or a reference to an array, an initializer-list argument makes the parameter a non-deduced context, and `T` is left undeduced, so the call is ill-formed. The tempting answer comes from `auto`: `auto il = {1, 2, 3};` deduces `std::initializer_list<int>` by a special rule for `auto`, and `f(il)` then deduces from an ordinary expression.",
+      "answer": 0,
+      "explanation": "A braced-init-list is not an expression with a type. Unless the parameter is `std::initializer_list<P>` or a reference to an array, a braced-list argument makes the parameter a non-deduced context, `T` is left undeduced, and the call fails. The tempting answer comes from `auto`: `auto ports = {8080, 8443};` deduces `std::initializer_list<int>` by a special rule for `auto` only, after which `set_default(\"ports\", ports)` deduces from an ordinary lvalue.",
       "refs": [
         "[temp.deduct.call]",
         "[dcl.type.auto.deduct]"
@@ -93,34 +93,34 @@
     {
       "id": "template-argument-deduction-default-vs-deduced",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <type_traits>\n\ntemplate<class T = double>\nconst char* kind(T = {}) {\n  return std::is_same_v<T, int> ? \"int\" : std::is_same_v<T, double> ? \"double\" : \"other\";\n}\n\nint main() {\n  std::puts(kind(1));\n  std::puts(kind());\n}",
+      "prompt": "A metrics library gives its sample type a default \"so callers get `double` unless they ask for something else\". What does this program print?",
+      "code": "#include <cstdio>\n#include <type_traits>\n\ntemplate<class Sample = double>\nconst char* sample_kind(Sample = {}) {\n  return std::is_same_v<Sample, int>    ? \"int\"\n       : std::is_same_v<Sample, double> ? \"double\"\n                                        : \"other\";\n}\n\nint main() {\n  std::puts(sample_kind(42));        // a counter reading\n  std::puts(sample_kind());          // no reading yet\n  std::puts(sample_kind<long>(42));  // explicit type\n}",
       "options": [
-        "`double`, `double`",
-        "`int`, `double`",
-        "`int`, then a compile error for `kind()`",
-        "`double`, then `other`"
+        "`double`, `double`, `other`",
+        "`int`, then a compile error at `sample_kind()`",
+        "`int`, `double`, `int`",
+        "`int`, `double`, `other`"
       ],
-      "answer": 1,
-      "explanation": "A default template argument is used only when the parameter is neither specified nor deduced. In `kind(1)`, `T` is deduced as `int` from the argument, so the default is ignored. In `kind()`, the only function parameter relies on its default argument, which is a non-deduced context, so `T` falls back to `double` and `{}` value-initializes it. Without the default template argument, `kind()` would be the compile error of the third option.",
+      "answer": 3,
+      "explanation": "A default template argument is used only when the parameter is neither specified explicitly nor deduced. In `sample_kind(42)`, `Sample` is deduced as `int`, so the default is ignored; in `sample_kind()`, the only function parameter relies on its default argument, which is a non-deduced context, so `Sample` falls back to `double`. With `<long>` given explicitly, the parameter no longer takes part in deduction and `42` converts to `long`. The first option is the library author's mistaken belief that the default overrides deduction.",
       "refs": [
         "[temp.deduct.type]",
-        "[temp.deduct]"
+        "[temp.arg.explicit]"
       ]
     },
     {
       "id": "template-argument-deduction-non-deduced-which",
       "kind": "standardese",
-      "prompt": "In which of these function parameter types is `T` in a non-deduced context, so that a call `f(x)` can never deduce `T`?",
+      "prompt": "A colleague writing their own `forward` asks why `std::forward(x)` without `<T>` never compiles. You point to the parameter type. In which of these function parameter types is `T` only in a non-deduced context, so a call `f(x)` can never deduce it?",
       "options": [
         "`const T&`",
-        "`std::vector<T>*`",
         "`typename std::remove_reference<T>::type&`",
+        "`std::vector<T>*`",
         "`T (*)(int)`",
-        "`T[4]` passed by reference, as `T (&)[4]`"
+        "`T (&)[4]`"
       ],
-      "answer": 2,
-      "explanation": "The nested-name-specifier of a qualified type name is a non-deduced context: the compiler would have to invert an arbitrary metafunction, which it cannot. This is why `std::forward<T>` takes `typename std::remove_reference<T>::type&` and must be called with an explicit `T`. The other forms are all built from `T` with compound type constructors (references, pointers, template-ids, function types and arrays), and all of them can be deduced from a matching argument type.",
+      "answer": 1,
+      "explanation": "[temp.deduct.type] makes the nested-name-specifier of a qualified type name a non-deduced context: the compiler would have to invert an arbitrary metafunction, which it does not try. That is exactly the parameter of `std::forward`, which is why it must be called as `std::forward<T>(x)`. The other forms are built from `T` with compound type constructors (references, pointers, template-ids, function types and arrays), and each can be deduced from a matching argument type.",
       "refs": [
         "[temp.deduct.type]"
       ]
@@ -128,16 +128,16 @@
     {
       "id": "template-argument-deduction-derived-vs-convert",
       "kind": "standardese",
-      "prompt": "Which of the calls in `demo` are well-formed?",
-      "code": "template<class T> struct Base {};\nstruct Derived : Base<int> {};\ntemplate<class T> void take(Base<T>*) {}\n\ntemplate<class T> struct Wrapper { Wrapper(T) {} };\ntemplate<class T> void wrap(Wrapper<T>) {}\n\nvoid demo() {\n  Derived d;\n  take(&d);  // #1\n  wrap(1);   // #2\n}",
+      "prompt": "A serialization library offers two helper templates. Which of the calls in `setup` are well-formed?",
+      "code": "template<class T> struct Serializer {};\nstruct Json {};\nstruct JsonSerializer : Serializer<Json> {};\ntemplate<class T> void register_serializer(Serializer<T>*) {}\n\ntemplate<class T> struct Handle {\n  Handle(T*) {}\n};\ntemplate<class T> void release(Handle<T>) {}\n\nvoid setup(Json* doc) {\n  JsonSerializer js;\n  register_serializer(&js);  // #1\n  release(doc);              // #2\n}",
       "options": [
         "Both",
+        "Neither",
         "Only #1",
-        "Only #2",
-        "Neither"
+        "Only #2"
       ],
-      "answer": 1,
-      "explanation": "[temp.deduct.call] lists the only differences allowed between the adjusted parameter and argument types; one is that when `P` is a class template specialization or a pointer to one, `A` may be a derived class, so #1 deduces `T = int` from the base `Base<int>`. User-defined conversions are not on the list: `Wrapper<T>` cannot match `int`, and the converting constructor is invisible to deduction, so #2 is ill-formed. A non-template `void wrap(Wrapper<int>)` would accept `1`, which is why #2 looks plausible.",
+      "answer": 2,
+      "explanation": "[temp.deduct.call] lists the only differences allowed between the adjusted parameter and argument types; one is that when `P` is a class template specialization or a pointer to one, `A` may be a derived class, so #1 deduces `T = Json` from the base `Serializer<Json>`. User-defined conversions are not on that list: the pattern `Handle<T>` cannot match `Json*`, and the converting constructor is invisible to deduction, so #2 is ill-formed. A non-template `void release(Handle<Json>)` would accept `doc`, which is why #2 looks plausible.",
       "refs": [
         "[temp.deduct.call]"
       ]

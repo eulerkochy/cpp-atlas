@@ -3,16 +3,16 @@
     {
       "id": "fundamental-types-char-plus-char",
       "kind": "warmup",
-      "prompt": "On a platform with 8-bit `char` and 32-bit `int`, what is the type of `x`?",
-      "code": "char a = 'a', b = 'b';\nauto x = a + b;",
+      "prompt": "In a packet decoder, a reviewer comments on this line: \"`sum` is a `char`, so the checksum wraps at 8 bits.\" With 8-bit `char` and 32-bit `int`, what type does `auto` actually deduce for `sum`?",
+      "code": "struct PacketHeader {\n  char tag;\n  char flags;\n};\n\nint header_checksum(const PacketHeader& h) {\n  auto sum = h.tag + h.flags;\n  return sum;\n}",
       "options": [
-        "`char`",
-        "`int`",
+        "`char`, so the reviewer is right about the wraparound",
         "Implementation-defined: `int` if `char` is signed, `unsigned int` otherwise",
-        "`unsigned char`"
+        "`int`",
+        "`unsigned char`, because checksums are computed modulo 256"
       ],
-      "answer": 1,
-      "explanation": "Both operands are promoted before the addition. `char` has a conversion rank below `int`, and a 32-bit `int` can represent every value of an 8-bit `char`, signed or unsigned, so both operands become `int` and so does the result. Signedness would only matter on an exotic platform where `char` is as wide as `int`; there an unsigned `char` would promote to `unsigned int`. Arithmetic never happens in `char`, so the first option is never right.",
+      "answer": 2,
+      "explanation": "Both operands are promoted before the addition. `char` ranks below `int`, and a 32-bit `int` can represent every value of an 8-bit `char`, signed or unsigned, so both become `int` and so does `sum`; there is no 8-bit wraparound. Signedness would only matter on an exotic platform where `char` is as wide as `int`, where an unsigned `char` would promote to `unsigned int`. Arithmetic never happens in `char`, so the reviewer's premise is wrong.",
       "refs": [
         "[conv.prom]",
         "[expr.arith.conv]"
@@ -21,16 +21,16 @@
     {
       "id": "fundamental-types-minus-one-less-than-zero-u",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nint main() {\n  std::printf(\"%d\\n\", -1 < 0u);\n}",
+      "prompt": "A bug report says refunds in the billing service are logged as charges. GCC warns about the comparison under `-Wall`. With 32-bit `int`, what does this reduced reproducer print?",
+      "code": "#include <cstdio>\n\nint main() {\n  int balance_delta = -1;  // a one-cent refund\n  unsigned min_charge = 0;\n  if (balance_delta < min_charge)\n    std::puts(\"refund\");\n  else\n    std::puts(\"charge\");\n}",
       "options": [
-        "`1`",
-        "Undefined behavior: signed and unsigned comparison",
-        "`0`",
-        "Implementation-defined"
+        "`refund`",
+        "`charge`",
+        "Undefined behavior: comparing signed with unsigned",
+        "Implementation-defined: it depends on whether the platform compares in signed or unsigned arithmetic"
       ],
-      "answer": 2,
-      "explanation": "The operands are `int` and `unsigned int`, which have the same conversion rank, so the usual arithmetic conversions turn the signed operand into `unsigned int`. `-1` becomes `UINT_MAX`, which is not less than `0u`, so the comparison is `false` and prints `0`. Nothing here is undefined; the conversion to unsigned is modular and fully specified, which is exactly why the bug is silent.",
+      "answer": 1,
+      "explanation": "`int` and `unsigned int` have the same conversion rank, so the usual arithmetic conversions turn the signed operand into `unsigned int`. `-1` becomes `UINT_MAX`, which is not less than `0`, so the branch prints `charge`. Nothing is undefined: the conversion to unsigned is modular and fully specified, which is exactly why the bug is silent apart from `-Wsign-compare`. `std::cmp_less(balance_delta, min_charge)` compares the mathematical values.",
       "refs": [
         "[expr.arith.conv]",
         "[conv.integral]",
@@ -40,16 +40,16 @@
     {
       "id": "fundamental-types-signed-char-wrap",
       "kind": "warmup",
-      "prompt": "In C++20 or later, with `CHAR_BIT == 8`, what does this program print?",
-      "code": "#include <cstdio>\n\nint main() {\n  signed char c = static_cast<signed char>(200);\n  std::printf(\"%d\\n\", c);\n}",
+      "prompt": "A sensor driver stores a raw frame byte in a `signed char`. A colleague says the cast is undefined behavior and the sanitizer will eventually flag it. In C++20 or later, with `CHAR_BIT == 8`, what does the program print?",
+      "code": "#include <cstdio>\n\nint main() {\n  int raw = 200;  // byte from a sensor frame\n  signed char celsius = static_cast<signed char>(raw);\n  std::printf(\"%d\\n\", celsius);\n}",
       "options": [
         "`-56`",
-        "Implementation-defined",
-        "Undefined behavior: 200 does not fit in `signed char`",
-        "`127`"
+        "Implementation-defined; C++20 changed nothing here",
+        "Undefined behavior, as the colleague says: 200 does not fit in `signed char`",
+        "`127`, because the conversion saturates"
       ],
       "answer": 0,
-      "explanation": "Since C++20, an integer conversion to a type of width N yields the unique value congruent to the source modulo 2^N, and signed types are two's complement. 200 minus 256 is -56. Before C++20 the result of converting an out-of-range value to a signed type was implementation-defined, which is the tempting answer; it was never undefined, and no conversion saturates.",
+      "explanation": "Since C++20, converting an integer to an integer type of width N yields the unique value congruent to the source modulo 2^N, and 200 minus 256 is -56. Before C++20 the result was implementation-defined, which is the tempting answer for anyone who learned the old rule; it was never undefined, and no integer conversion saturates. The colleague is confusing conversion with arithmetic overflow, which is still undefined.",
       "refs": [
         "[conv.integral]",
         "[basic.fundamental]"
@@ -58,16 +58,16 @@
     {
       "id": "fundamental-types-ushort-multiply",
       "kind": "tricky",
-      "prompt": "Assume `int` is 32 bits and `unsigned short` is 16 bits. What does the standard say about this program?",
-      "code": "#include <cstdio>\n\nint main() {\n  unsigned short a = 65535, b = 65535;\n  unsigned long long r = a * b;\n  std::printf(\"%llu\\n\", r);\n}",
+      "prompt": "UBSan reports \"signed integer overflow: 65535 * 65535 cannot be represented in type 'int'\" in an image loader. A teammate calls it a false positive because both dimensions are unsigned. Assume 32-bit `int` and 16-bit `std::uint16_t`. Who is right?",
+      "code": "#include <cstdint>\n#include <cstdio>\n\nstd::uint64_t pixel_count(std::uint16_t width, std::uint16_t height) {\n  return width * height;\n}\n\nint main() {\n  std::printf(\"%llu\\n\", static_cast<unsigned long long>(pixel_count(65535, 65535)));\n}",
       "options": [
-        "It prints `4294836225`",
-        "It prints `1`, the product reduced modulo 2^16",
-        "The result is implementation-defined",
-        "Undefined behavior"
+        "The teammate: unsigned arithmetic wraps, so the product is 1 modulo 2^16 and well-defined",
+        "The teammate: the multiplication is done in `std::uint64_t` because that is the return type",
+        "Neither: since C++20 signed overflow wraps in two's complement, so the result is implementation-defined but not undefined",
+        "UBSan: both operands are promoted to `int`, the product exceeds `INT_MAX`, and that is undefined behavior"
       ],
       "answer": 3,
-      "explanation": "Both operands are promoted to `int`, because `int` can represent every `unsigned short` value. The multiplication is therefore signed `int` arithmetic, and 4294836225 exceeds `INT_MAX`, which is signed overflow and undefined behavior. The tempting `4294836225` assumes the product is computed in a wide unsigned type; an unoptimized GCC build on arm64 actually wraps to -131071 and then prints `18446744073709420545`, and in a constant expression both GCC and Clang reject it. Writing `1u * a * b` makes the arithmetic unsigned.",
+      "explanation": "Both operands are promoted to `int`, because a 32-bit `int` can represent every 16-bit unsigned value, so the multiplication is signed `int` arithmetic and 4294836225 overflows it. The destination type plays no part in how the operands are converted, and C++20's two's complement rule changed conversions, not arithmetic overflow. In a constant expression both GCC and Clang reject the product. `std::uint64_t{width} * height` makes the arithmetic unsigned and 64-bit.",
       "refs": [
         "[conv.prom]",
         "[expr.pre]",
@@ -77,34 +77,34 @@
     {
       "id": "fundamental-types-char-signedness",
       "kind": "tricky",
-      "prompt": "With `CHAR_BIT == 8` and C++20 or later, what does this program print?",
-      "code": "#include <cstdio>\n\nint main() {\n  char c = '\\xff';\n  std::puts(c < 0 ? \"negative\" : \"non-negative\");\n}",
+      "prompt": "This UTF-8 check passes every test on x86-64 Linux, but after moving the service to arm64 Linux it reports every string as pure ASCII. What is the explanation?",
+      "code": "#include <string_view>\n\nbool has_non_ascii(std::string_view text) {\n  for (char c : text)\n    if (c < 0)  // bytes 0x80..0xFF start or continue a UTF-8 sequence\n      return true;\n  return false;\n}",
       "options": [
-        "`negative`",
-        "Implementation-defined: it depends on whether `char` is signed",
-        "`non-negative`",
-        "Undefined behavior"
+        "Whether plain `char` is signed is implementation-defined; it is unsigned on arm64 Linux, so `c < 0` is never true there",
+        "Storing a byte of 0x80 or above in a `char` is undefined behavior, and the arm64 optimizer exploited it",
+        "On arm64 an unsigned `char` promotes to `unsigned int`, so the comparison with `0` is done in unsigned arithmetic",
+        "arm64 does not use two's complement for `char`, so the high bit does not indicate a negative value"
       ],
-      "answer": 1,
-      "explanation": "Plain `char` has the same range as either `signed char` or `unsigned char`, and which one is implementation-defined. Where `char` is signed, as on x86-64 Linux and Apple arm64, `'\\xff'` holds -1 and the program prints `negative`; where it is unsigned, as on arm64 Linux, it holds 255. Either way the value is well-defined, so there is no undefined behavior.",
+      "answer": 0,
+      "explanation": "Plain `char` has the range of either `signed char` or `unsigned char`, and which one is implementation-defined: signed on x86-64 Linux, unsigned on arm64 Linux. With an unsigned `char`, the value is 128 to 255 and `c < 0` is always false. The promotion option is tempting but wrong: `int` can hold every `unsigned char` value, so `c` still promotes to `int`; the comparison is just never true. The portable test is `static_cast<unsigned char>(c) >= 0x80`.",
       "refs": [
         "[basic.fundamental]",
-        "[lex.ccon]"
+        "[conv.prom]"
       ]
     },
     {
       "id": "fundamental-types-long-vs-unsigned-lp64",
       "kind": "tricky",
-      "prompt": "On an LP64 platform (32-bit `int`, 64-bit `long`), what does this program print?",
-      "code": "#include <cstdio>\n\nint main() {\n  std::printf(\"%d\\n\", -1L < 1u);\n}",
+      "prompt": "A seek helper in a cross-platform file library has a unit test asserting `within(-1L, 1u)`. It passes on Linux x86-64 CI and fails on 64-bit Windows. What does the call return on each platform?",
+      "code": "bool within(long offset, unsigned limit) {\n  return offset < limit;\n}",
       "options": [
-        "`0`, because the signed operand converts to unsigned",
-        "Implementation-defined",
-        "`1`",
-        "Undefined behavior"
+        "`false` on both: the signed operand of a mixed comparison always converts to unsigned",
+        "`true` on both: `long` outranks `unsigned int`, so the comparison is signed everywhere",
+        "`true` on Linux (LP64) and `false` on Windows (LLP64)",
+        "`true` on Linux, and undefined behavior on Windows because -1 cannot be represented as `unsigned long`"
       ],
       "answer": 2,
-      "explanation": "`long` has a higher rank than `unsigned int`, and on LP64 it can represent every `unsigned int` value, so the unsigned operand converts to `long` and the comparison is the honest -1 < 1. The tempting `0` is what happens on 64-bit Windows (LLP64): there `long` is 32 bits, cannot hold all `unsigned int` values, and both operands become `unsigned long`.",
+      "explanation": "`long` has a higher rank than `unsigned int`. On LP64 Linux, a 64-bit `long` can represent every `unsigned int` value, so `limit` converts to `long` and the comparison is the honest -1 < 1. On LLP64 Windows, `long` is 32 bits and cannot, so both operands become `unsigned long`, -1 becomes `ULONG_MAX`, and the result is `false`. Rank alone does not decide it; that conversion to unsigned is modular and well-defined, not undefined.",
       "refs": [
         "[expr.arith.conv]",
         "[conv.rank]"
@@ -113,15 +113,16 @@
     {
       "id": "fundamental-types-ulong-plus-llong",
       "kind": "standardese",
-      "prompt": "On an LP64 platform, where `long` and `long long` are both 64 bits, what is the type of `1ul + 1ll`?",
+      "prompt": "A network stats module adds a signed correction to a byte counter. The reviewer approves it, reasoning that `long long` outranks `unsigned long`, so `total` is signed and can go negative. On an LP64 platform, where `long` and `long long` are both 64 bits, what is the type of `total`?",
+      "code": "#include <cstdio>\n\nint main() {\n  unsigned long bytes_sent = 100;  // from the socket layer\n  long long correction = -200;\n  auto total = bytes_sent + correction;\n  std::printf(\"%d\\n\", total < 0);\n}",
       "options": [
+        "`long long`, so the program prints `1`",
         "`unsigned long long`",
-        "`long long`",
-        "`unsigned long`",
-        "Ill-formed: neither type can represent the other"
+        "`unsigned long`, because the unsigned operand always wins",
+        "Ill-formed: neither type can represent all values of the other"
       ],
-      "answer": 0,
-      "explanation": "`long long` has the greater rank, so the rule that converts the signed operand to the unsigned type does not apply. The next rule asks whether `long long` can represent every `unsigned long` value; with both 64 bits it cannot. The final rule then converts both operands to the unsigned counterpart of the signed type, `unsigned long long`. `long long` is the tempting answer because it has the higher rank, but rank alone does not decide it.",
+      "answer": 1,
+      "explanation": "`long long` has the greater rank, so the step that converts the signed operand to the unsigned type does not apply. The next step asks whether `long long` can represent every `unsigned long` value; with both 64 bits it cannot. The last step then converts both operands to the unsigned counterpart of the signed type, `unsigned long long`, so `total` is never negative and the program prints `0`. The reviewer's answer is the tempting one, but rank alone does not decide it.",
       "refs": [
         "[expr.arith.conv]",
         "[conv.rank]"
@@ -130,16 +131,16 @@
     {
       "id": "fundamental-types-float-plus-float32",
       "kind": "standardese",
-      "prompt": "In C++23, on an implementation that provides `std::float32_t` with the same format as `float`, what is the type of `1.0f + 1.0f32`?",
-      "code": "#include <stdfloat>\n\nauto x = 1.0f + 1.0f32;",
+      "prompt": "An inference kernel is being migrated to `<stdfloat>`. In C++23, on an implementation that provides `std::float32_t` with the same format as `float`, which `store` overload does the call pick?",
+      "code": "#include <stdfloat>\n\nvoid store(float);\nvoid store(std::float32_t);\n\nvoid apply_bias(float scale, std::float32_t bias) {\n  store(scale + bias);\n}",
       "options": [
-        "`float`",
-        "`double`",
-        "Ill-formed: the two types have unordered conversion ranks",
-        "`std::float32_t`"
+        "`store(float)`, because `float` is the standard type",
+        "Neither: the call is ambiguous because both types have the same conversion rank",
+        "Neither: `scale + bias` is ill-formed because the conversion ranks are unordered",
+        "`store(std::float32_t)`"
       ],
       "answer": 3,
-      "explanation": "P1467 gives `float` and `std::float32_t` equal floating-point conversion rank when they share a format, and gives the extended type the greater conversion subrank. The usual arithmetic conversions convert the operand of lesser rank, or of equal rank and lesser subrank, to the other type, so the result is `std::float32_t`. Ranks are unordered only between types whose value sets do not nest, such as `std::float16_t` and `std::bfloat16_t`.",
+      "explanation": "P1467 gives `float` and `std::float32_t` equal floating-point conversion rank when they share a format, and gives the extended type the greater conversion subrank. The usual arithmetic conversions convert the operand of equal rank and lesser subrank to the other type, so `scale + bias` has type `std::float32_t` and the exact-match overload wins. Ranks are unordered only between types whose value sets do not nest, such as `std::float16_t` and `std::bfloat16_t`.",
       "refs": [
         "[conv.rank]",
         "[expr.arith.conv]",

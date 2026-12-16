@@ -3,16 +3,16 @@
     {
       "id": "aggregates-and-designated-initializers-deleted-ctor",
       "kind": "warmup",
-      "prompt": "In C++20, is the declaration of `n` well-formed?",
-      "code": "struct NoDefault {\n  NoDefault() = delete;\n  int x;\n};\n\nint main() {\n  NoDefault n{};\n  (void)n;\n}",
+      "prompt": "An order-management service deletes `OrderId`'s default constructor so that nobody can create an id without a value. Under C++17 the placeholder line below compiled anyway. The team now switches the build to C++20. What happens to that line?",
+      "code": "#include <cstdint>\n\n// Callers must always supply an id; default construction is deleted.\nstruct OrderId {\n  OrderId() = delete;\n  std::uint64_t value;\n};\n\nvoid cancel(OrderId id);\n\nvoid on_cancel_all() {\n  OrderId placeholder{};   // the line in question\n  cancel(placeholder);\n}",
       "options": [
-        "Yes: `NoDefault` is an aggregate, so `{}` never calls the constructor",
-        "Yes: `n.x` is zero-initialized",
-        "No: the type is not an aggregate, so `{}` calls the deleted default constructor",
-        "Yes in C++20, but it was ill-formed in C++17"
+        "It still compiles: `OrderId` is an aggregate, so `{}` zero-initializes `value` without calling any constructor",
+        "It still compiles, but `value` is now indeterminate",
+        "It stops compiling: a user-declared constructor makes `OrderId` a non-aggregate, so `{}` calls the deleted default constructor",
+        "It stops compiling, because C++20 forbids deleting the default constructor of a struct with public members"
       ],
       "answer": 2,
-      "explanation": "Since C++20 (P1008) a class with any user-declared constructor is not an aggregate, and a deleted constructor is user-declared. Empty braces on a class with a default constructor value-initialize, which selects the deleted constructor, so the program is ill-formed. The first option was true in C++11 through C++17, where only user-provided constructors disqualified a type, so the code compiled; the last option has the history backwards.",
+      "explanation": "Since C++20 (P1008) any user-declared constructor, including a deleted one, stops a class from being an aggregate. `OrderId{}` therefore value-initializes through the default constructor, which is deleted, so the line is ill-formed and the deletion finally does its job. The first option describes C++11 to C++17, where only user-provided constructors counted, which is why the placeholder slipped through before.",
       "refs": [
         "[dcl.init.aggr]",
         "[dcl.init.list]"
@@ -21,16 +21,16 @@
     {
       "id": "aggregates-and-designated-initializers-order",
       "kind": "warmup",
-      "prompt": "In C++20, is this declaration well-formed?",
-      "code": "struct P { int x, y; };\n\nP p{.y = 1, .x = 2};",
+      "prompt": "A logging setup copied from a C file builds with Clang, which only prints `-Wreorder-init-list`, but GCC rejects it in C++20 mode. Which statement is right?",
+      "code": "struct LogConfig {\n  int level;\n  unsigned flags;\n  const char* path;\n};\n\nLogConfig default_log{.path = \"/var/log/app.log\", .level = 2, .flags = 0x3};",
       "options": [
-        "No: designators must appear in declaration order",
-        "Yes: `p.x` is 2 and `p.y` is 1, as in C",
-        "Yes: the values are applied positionally, so `p.x` is 1",
-        "Yes, but the order in which `x` and `y` are initialized is unspecified"
+        "GCC has a bug: C++20 designated initializers follow C and accept any order",
+        "The code is ill-formed in C++20: designators must name members in declaration order, so write `.level`, `.flags`, `.path` in that order",
+        "Both are right: the order of designators is implementation-defined",
+        "Rewrite it positionally as `{\"/var/log/app.log\", 2, 0x3}`, which C++20 matches by type"
       ],
-      "answer": 0,
-      "explanation": "C++20 designated initializers must name members in the order they are declared, so this is ill-formed. C accepts any order, which makes the second option tempting, and Clang accepts it as an extension with a `-Wreorder-init-list` warning; GCC rejects it. The rule exists so that initializers are evaluated in the same order as members are initialized.",
+      "answer": 1,
+      "explanation": "C++20 requires the designators to appear in the order the members are declared, so the declaration is ill-formed and GCC is right to reject it. Clang accepts out-of-order designators as a C-compatibility extension and warns, which is why the code looked portable; `-pedantic` makes the extension visible. Positional initializers are matched by position, never by type, so the last option would try to initialize `level` from a string literal.",
       "refs": [
         "[dcl.init.aggr]",
         "[dcl.init.general]"
@@ -39,16 +39,16 @@
     {
       "id": "aggregates-and-designated-initializers-omitted",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct Opts {\n  int a;\n  int b = 5;\n  int c;\n};\n\nint main() {\n  Opts o{1};\n  std::printf(\"%d %d %d\\n\", o.a, o.b, o.c);\n}",
+      "prompt": "GCC warns `missing initializer for member 'RetryPolicy::jitter_ms'` on this line, and a colleague says the retry loop is therefore reading garbage. What does the program print?",
+      "code": "#include <cstdio>\n\nstruct RetryPolicy {\n  int max_attempts;\n  int backoff_ms = 100;\n  int jitter_ms;\n};\n\nint main() {\n  RetryPolicy policy{3};\n  std::printf(\"%d %d %d\\n\", policy.max_attempts, policy.backoff_ms, policy.jitter_ms);\n}",
       "options": [
-        "`1 0 0`",
-        "Nothing useful: `o.c` is indeterminate, so the behavior is undefined",
-        "It does not compile: `c` needs an initializer",
-        "`1 5 0`"
+        "`3 0 0`",
+        "Unpredictable output: `jitter_ms` is indeterminate, so reading it is undefined behavior",
+        "Nothing: the warning is an error under `-Wall -Wextra`",
+        "`3 100 0`"
       ],
       "answer": 3,
-      "explanation": "`Opts` is an aggregate (default member initializers are allowed since C++14). Elements without an initializer use their default member initializer, so `b` is 5, and otherwise are copy-initialized from an empty initializer list, which zeroes `c`. The indeterminate answer would be right for `Opts o;`, which default-initializes, but any brace list makes every element initialized.",
+      "explanation": "`RetryPolicy` is an aggregate, and elements with no initializer take their default member initializer, so `backoff_ms` is 100, or otherwise are copy-initialized from an empty list, which sets `jitter_ms` to 0. `-Wmissing-field-initializers` is a style warning about a forgotten field, not a sign of an uninitialized value. The colleague would be right for `RetryPolicy policy;`, which default-initializes and leaves `max_attempts` and `jitter_ms` indeterminate.",
       "refs": [
         "[dcl.init.aggr]"
       ]
@@ -56,16 +56,16 @@
     {
       "id": "aggregates-and-designated-initializers-array-elision",
       "kind": "tricky",
-      "prompt": "Is the declaration of `a` well-formed?",
-      "code": "#include <array>\n\nstruct P { int x, y; };\n\nstd::array<P, 2> a{{1, 2}, {3, 4}};",
+      "prompt": "A renderer's viewport table fails to compile with \"too many initializers for `std::array<Vec2, 2>`\". The author points out that `Vec2 v{0.f, 0.f};` works fine. What is the actual problem?",
+      "code": "#include <array>\n\nstruct Vec2 { float x, y; };\n\nstd::array<Vec2, 2> viewport{{0.f, 0.f}, {640.f, 480.f}};",
       "options": [
-        "Yes: it creates `P{1, 2}` and `P{3, 4}`",
-        "No: `{1, 2}` initializes the inner array, so `{3, 4}` is an excess initializer",
-        "Yes, but `a[1]` is value-initialized and `{3, 4}` is ignored",
-        "No: `std::array` cannot be initialized from nested braces"
+        "`{0.f, 0.f}` initializes the array wrapped inside `std::array`, so `{640.f, 480.f}` has no element left to initialize",
+        "`std::array` cannot hold aggregate element types initialized from braces",
+        "The float literals narrow when converted into `Vec2`",
+        "`{640.f, 480.f}` initializes `viewport[1]`, but `std::array` needs a deduction guide to know its size"
       ],
-      "answer": 1,
-      "explanation": "`std::array<P, 2>` is a struct whose single element is a built-in `P[2]`. The first clause `{1, 2}` is a braced list, so it initializes that inner array, as `P[2]{1, 2}`, filling `a[0]`. The second clause has no element left to initialize, so the program is ill-formed. Brace elision only helps when you elide all the inner braces, `{1, 2, 3, 4}`, or write all of them, `{{{1, 2}, {3, 4}}}`.",
+      "answer": 0,
+      "explanation": "`std::array<Vec2, 2>` is a struct whose only element is a built-in `Vec2[2]`. The first clause is a braced list, so it is taken as the initializer for that inner array, filling `viewport[0]` and value-initializing `viewport[1]`; the second clause is then an excess initializer for a struct with one member. Write all the braces, `{{{0.f, 0.f}, {640.f, 480.f}}}`, or none, `{0.f, 0.f, 640.f, 480.f}`.",
       "refs": [
         "[dcl.init.aggr]",
         "[array.overview]"
@@ -74,16 +74,16 @@
     {
       "id": "aggregates-and-designated-initializers-paren-dangling",
       "kind": "tricky",
-      "prompt": "In C++20, what does the standard say about this program?",
-      "code": "struct Ref { const int& r; };\n\nint main() {\n  Ref a{42};\n  Ref b(42);\n  return a.r + b.r;\n}",
+      "prompt": "To match the `emplace_back` style used elsewhere, a refactor changed a metrics tag from braces to parentheses. Clang now warns `temporary whose address is used as value of local variable 'after' will be destroyed`. In C++20, what does the standard say?",
+      "code": "#include <string>\n#include <cstdio>\n\nstruct MetricTag {\n  const std::string& name;\n  int shard;\n};\n\nstd::string tag_name(int shard) { return \"shard-\" + std::to_string(shard); }\n\nint main() {\n  MetricTag before{tag_name(7), 7};   // original\n  MetricTag after(tag_name(7), 7);    // after the refactor\n  std::printf(\"%s %s\\n\", before.name.c_str(), after.name.c_str());\n}",
       "options": [
-        "It returns 84",
-        "It is ill-formed: an aggregate with a reference member cannot be initialized with parentheses",
-        "The behavior is undefined: `b.r` refers to a temporary that has been destroyed",
-        "The behavior is undefined: both `a.r` and `b.r` dangle"
+        "Both are fine: the temporary from `tag_name(7)` is lifetime-extended to match each variable",
+        "`after` is ill-formed: an aggregate with a reference member cannot be initialized with parentheses",
+        "Both dangle: a reference member never extends the lifetime of a temporary",
+        "`before.name` is fine, but `after.name` dangles, so reading it is undefined behavior"
       ],
-      "answer": 2,
-      "explanation": "Both declarations are aggregate initialization; the parenthesized form is valid since C++20. With braces, the temporary bound to the reference member is lifetime-extended to the lifetime of `a`. [class.temporary] makes an exception for an aggregate initialized from a parenthesized expression-list, so the temporary behind `b.r` dies at the end of that declaration and reading it is undefined behavior. That asymmetry is why the first option is so tempting.",
+      "answer": 3,
+      "explanation": "Both declarations are aggregate initialization; the parenthesized form is valid since C++20. With braces, the temporary bound to the reference member lives as long as `before`. [class.temporary] excludes an aggregate initialized from a parenthesized expression-list from lifetime extension, so the string behind `after.name` is destroyed at the end of that declaration. The fix is to go back to braces, or better, store a `std::string` by value.",
       "refs": [
         "[class.temporary]",
         "[dcl.init.general]"
@@ -92,16 +92,16 @@
     {
       "id": "aggregates-and-designated-initializers-protected-base",
       "kind": "tricky",
-      "prompt": "In C++20, is the declaration of `b` well-formed?",
-      "code": "struct Guarded { protected: Guarded() = default; };\nstruct Open : Guarded {};\n\nint main() {\n  Open b{};\n  (void)b;\n}",
+      "prompt": "A networking library moves from `-std=c++14` to `-std=c++17`, and `Session s{};` stops compiling with \"`NonCopyable::NonCopyable()` is protected within this context\". `Session s;` still compiles. Why?",
+      "code": "class NonCopyable {\nprotected:\n  NonCopyable() {}\npublic:\n  NonCopyable(const NonCopyable&) = delete;\n  NonCopyable& operator=(const NonCopyable&) = delete;\n};\n\nstruct Session : NonCopyable {\n  int socket_fd;\n};\n\nint main() {\n  Session s{};\n  (void)s;\n}",
       "options": [
-        "No: `Open` is an aggregate, and `Guarded()` is not accessible where the base is initialized",
-        "Yes: `Open`'s implicit default constructor calls `Guarded()`",
-        "Yes: a derived class may always call a protected base constructor",
-        "It is implementation-defined"
+        "C++17 made protected constructors inaccessible to derived classes",
+        "`Session` is now an aggregate, so its base is initialized from `{}` directly in `main`, where the protected constructor is not accessible",
+        "C++17 deleted `Session`'s implicit default constructor because the base's copy constructor is deleted",
+        "It is a GCC regression; the code is well-formed in every standard"
       ],
-      "answer": 0,
-      "explanation": "Since C++17 a class with a public base can be an aggregate, so `Open{}` is aggregate initialization and the base element is copy-initialized from `{}` in the context of `main`, where the protected constructor is inaccessible. The program is ill-formed. Before C++17 `Open` was not an aggregate and its implicit constructor called `Guarded()` from inside the derived class, which is what the second option describes; `Open b;` still works that way.",
+      "answer": 1,
+      "explanation": "Since C++17 a class with a public non-virtual base can be an aggregate, so `Session{}` is aggregate initialization and the `NonCopyable` element is initialized from `{}` in the context of `main`, which may not call a protected constructor. In C++14 `Session` was not an aggregate, so `{}` called its implicit default constructor, which reaches the base constructor from inside the derived class. `Session s;` still goes through that implicit constructor, which is why it keeps working; deleting the copy operations plays no part.",
       "refs": [
         "[dcl.init.aggr]",
         "[class.protected]"
@@ -110,33 +110,34 @@
     {
       "id": "aggregates-and-designated-initializers-which-aggregate",
       "kind": "standardese",
-      "prompt": "Which of these is an aggregate in C++20?",
+      "prompt": "A wire-protocol library guards each message type with `static_assert(std::is_aggregate_v<T>)` so callers can brace-initialize it. Compiled as C++20, which type passes the check?",
+      "code": "#include <cstdint>\n#include <string>\n#include <type_traits>\nstruct Header { std::uint32_t magic; std::uint16_t version; };\n\nstruct Heartbeat { private: std::uint64_t seq; };\nstruct Ack { Ack() = default; std::uint64_t seq; };\nstruct Trade : Header {\n  std::string symbol;\n  double price;\n  bool is_buy() const;\n  ~Trade();\n};\nstruct Quote { virtual ~Quote() = default; double bid, ask; };",
       "options": [
-        "`struct A { private: int x; };`",
-        "`struct B { B() = default; int x; };`",
-        "The closure type of `[] {}`",
-        "`struct D : Base { int d; void f(); ~D(); };` where `Base` is a class with only public members"
+        "`Heartbeat`",
+        "`Ack`",
+        "`Trade`",
+        "`Quote`"
       ],
-      "answer": 3,
-      "explanation": "Member functions and a user-declared destructor never disqualify a class, and since C++17 a public non-virtual base is allowed, so `D` is an aggregate. A private non-static data member disqualifies `A`. `B` has a user-declared constructor, which disqualifies it since C++20 even though it is defaulted, the tempting answer for anyone who learned the C++17 rule. The standard states outright that a closure type is not an aggregate.",
+      "answer": 2,
+      "explanation": "Member functions and a user-declared destructor never disqualify a class, and since C++17 a public non-virtual base is allowed, so `Trade` is an aggregate. `Heartbeat` has a private non-static data member and `Quote` has a virtual function. `Ack` is the tempting one: under C++17 a defaulted constructor did not count, but since C++20 any user-declared constructor disqualifies the type.",
       "refs": [
         "[dcl.init.aggr]",
-        "[expr.prim.lambda.closure]"
+        "[meta.unary.prop]"
       ]
     },
     {
       "id": "aggregates-and-designated-initializers-ctad",
       "kind": "standardese",
-      "prompt": "In C++20, with no deduction guides declared, what is `decltype(p)`?",
-      "code": "template <class T, class U>\nstruct Pair { T first; U second; };\n\nPair p{1, 2.0};",
+      "prompt": "During a C++20 migration a reviewer deletes the hand-written deduction guide for a telemetry `Sample` template. With no guide left, what is `decltype(s)`?",
+      "code": "template <class Time, class Value>\nstruct Sample {\n  Time timestamp;\n  Value reading;\n};\n\n// Removed in the C++20 migration:\n// template <class Time, class Value> Sample(Time, Value) -> Sample<Time, Value>;\n\nSample s{1700000000L, 21.5};",
       "options": [
-        "The declaration is ill-formed: there is no constructor or guide to deduce from",
-        "`Pair<int, double>`",
-        "`Pair<double, double>`",
-        "`Pair<int, int>`"
+        "The declaration is ill-formed: an aggregate has no constructor to deduce from",
+        "`Sample<long, double>`",
+        "`Sample<double, double>`",
+        "`Sample<long, long>`"
       ],
       "answer": 1,
-      "explanation": "C++20 adds an aggregate deduction candidate: for an aggregate class template, the compiler synthesizes a candidate whose parameters are the element types, so `T` deduces from `1` and `U` from `2.0`. In C++17 deduction failed here unless you wrote a guide, which is the first option and the reason `std::array` ships with one.",
+      "explanation": "C++20 synthesizes an aggregate deduction candidate whose parameters are the element types, so `Time` deduces from `1700000000L` and `Value` from `21.5`. No common type is computed, so each parameter keeps its own argument's type. The first option is the C++17 behavior, where deduction failed without a guide, which is why the guide existed and why `std::array` still ships one.",
       "refs": [
         "[over.match.class.deduct]"
       ]

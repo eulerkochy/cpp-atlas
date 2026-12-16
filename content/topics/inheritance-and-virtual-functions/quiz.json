@@ -3,92 +3,149 @@
     {
       "id": "inheritance-and-virtual-functions-q1",
       "kind": "warmup",
-      "prompt": "What happens when a caller deletes a Derived object through a Base* pointer whose ~Base() destructor is NOT virtual?",
-      "code": "struct Base {\n    ~Base() {}\n};\nstruct Derived : Base {\n    std::string data = \"owned\";\n};\nvoid destroy() {\n    Base* p = new Derived{};\n    delete p;\n}",
+      "prompt": "Code review of the logging subsystem: sinks are owned as `std::unique_ptr<LogSink>`, and `LogSink` has no virtual functions. The author says the worst case is that `FileSink::path` leaks a little memory at shutdown. Which assessment is right?",
+      "code": "#include <memory>\n#include <string>\n#include <vector>\n\nstruct LogSink {\n    ~LogSink() {}\n    void flush() {}\n};\n\nstruct FileSink : LogSink {\n    std::string path = \"/var/log/orders/matching-engine.log\";\n};\n\nint main() {\n    std::vector<std::unique_ptr<LogSink>> sinks;\n    sinks.push_back(std::make_unique<FileSink>());\n}   // sinks destroyed here",
       "options": [
-        "Only ~Base() runs and Derived::data leaks, which is otherwise well-defined",
-        "Both ~Derived() and ~Base() run because operator delete checks heap metadata",
-        "The behavior is undefined according to [expr.delete]",
-        "The compiler rejects delete p unless Base has at least one virtual function"
+        "The author is right: only `~LogSink()` runs, so `path` leaks, but the program is otherwise well-defined",
+        "It is fine: `make_unique<FileSink>` records the original type, so `unique_ptr` still calls `~FileSink()`",
+        "Undefined behavior: the `FileSink` is deleted through a `LogSink*` whose destructor is not virtual; declare `virtual ~LogSink() = default;`",
+        "Ill-formed: `unique_ptr<FileSink>` converts to `unique_ptr<LogSink>` only when `LogSink` is polymorphic"
       ],
       "answer": 2,
-      "explanation": "Under [expr.delete], deleting a polymorphic or derived-class object through a base pointer whose static type has a non-virtual destructor is undefined behavior—even if Derived adds no non-trivial data members.",
-      "refs": ["[expr.delete]", "[class.dtor]"]
+      "explanation": "`std::default_delete<LogSink>` runs `delete p` with `p` of type `LogSink*`, and deleting an object whose dynamic type differs from the static type is undefined unless the static type has a virtual destructor. It is not a bounded leak: the standard places no limit on what happens. The tempting second option describes `std::shared_ptr`, whose control block captures the deleter for the original type; `unique_ptr` has no such memory. The conversion itself is fine for any public base, polymorphic or not.",
+      "refs": [
+        "[expr.delete]",
+        "[class.dtor]"
+      ]
     },
     {
       "id": "inheritance-and-virtual-functions-q2",
       "kind": "warmup",
-      "prompt": "Why does omitting the override specifier on Derived::render below introduce a subtle bug?",
-      "code": "struct Widget {\n    virtual void render(int dpi) const;\n};\nstruct Button : Widget {\n    void render(int dpi);\n};",
+      "prompt": "Bug report: after a refactor of the UI toolkit, every `Button` on screen draws as a plain widget. GCC (`-Wall`) prints a `-Woverloaded-virtual` warning on `Widget::render`. What is the cause?",
+      "code": "#include <cstdio>\n#include <memory>\n#include <vector>\n\nstruct Widget {\n    virtual ~Widget() = default;\n    virtual void render(int dpi) const { std::printf(\"widget@%d\\n\", dpi); }\n};\n\nstruct Button : Widget {\n    void render(int dpi) { std::printf(\"button@%d\\n\", dpi); }\n};\n\nint main() {\n    std::vector<std::unique_ptr<Widget>> ui;\n    ui.push_back(std::make_unique<Button>());\n    for (const auto& w : ui) w->render(96);  // prints widget@96\n}",
       "options": [
-        "Button::render lacks const, so it hides Widget::render instead of overriding it",
-        "Virtual functions cannot be overridden without repeating the virtual keyword",
-        "The compiler automatically converts Widget::render to non-const to match Button",
-        "Button becomes an abstract class until override is added"
+        "`Button::render` is not `const`, so it is a new function that hides `Widget::render` instead of overriding it; with `override` the compiler would have rejected it",
+        "`Button::render` does not repeat the `virtual` keyword, so it cannot override; adding `virtual` fixes the dispatch",
+        "Storing the `Button` in a `unique_ptr<Widget>` slices it to a `Widget` during `push_back`",
+        "The loop variable is `const auto&`, which forces the `const` overload; iterating with `auto&` would call `Button::render`"
       ],
       "answer": 0,
-      "explanation": "const-qualification is part of a member function's type. Without override, Button::render(int) declares a brand-new unrelated non-virtual member that hides Widget::render(int) const rather than overriding it.",
-      "refs": ["[class.virtual]", "[dcl.fct]"]
+      "explanation": "The cv-qualifier on the implicit object parameter is part of the signature, so `render(int)` and `render(int) const` are different functions and `Button` has no overrider; the call through `Widget*` runs `Widget::render`. Writing `override` turns this silent mismatch into a hard error. Repeating `virtual` is never required, and here it would just add a second, unrelated virtual function. The `const` on `w` makes the `unique_ptr` const, not the `Widget` it points to, and `unique_ptr` holds a pointer, so nothing is sliced.",
+      "refs": [
+        "[class.virtual]",
+        "[dcl.fct]"
+      ]
+    },
+    {
+      "id": "inheritance-and-virtual-functions-slicing",
+      "kind": "warmup",
+      "prompt": "An audit trail prints `event` for every login instead of the user name. The helper `record` was recently changed from `const AuditEvent&` to take its parameter by value \"to avoid lifetime issues\". What does this program print?",
+      "code": "#include <iostream>\n#include <string>\n\nstruct AuditEvent {\n    virtual ~AuditEvent() = default;\n    virtual std::string describe() const { return \"event\"; }\n};\n\nstruct LoginEvent : AuditEvent {\n    std::string user = \"alice\";\n    std::string describe() const override { return \"login by \" + user; }\n};\n\nvoid record(AuditEvent e) { std::cout << e.describe() << '\\n'; }\n\nint main() {\n    LoginEvent login;\n    record(login);\n}",
+      "options": [
+        "`login by alice`, because `describe` is virtual and the argument is a `LoginEvent`",
+        "`event`, because `e` is a separate `AuditEvent` copied from the base subobject, so its dynamic type is `AuditEvent`",
+        "Nothing: it does not compile, because a user-declared virtual destructor suppresses `AuditEvent`'s copy constructor",
+        "Undefined behavior, because `e`'s vptr still points to `LoginEvent`'s vtable while `user` was not copied"
+      ],
+      "answer": 1,
+      "explanation": "Passing by value copy-constructs a new `AuditEvent` from the `AuditEvent` subobject of `login`; the parameter is a complete object of type `AuditEvent`, so virtual dispatch on it can only find `AuditEvent::describe`. This is object slicing, and it is fully defined: the copy constructor sets up its own object as an `AuditEvent`, it does not copy a vptr. A user-declared destructor does not delete the implicit copy constructor (it is merely deprecated to rely on it). Going back to `const AuditEvent&` restores the polymorphic call.",
+      "refs": [
+        "[class.derived]",
+        "[class.copy.ctor]",
+        "[class.virtual]"
+      ]
     },
     {
       "id": "inheritance-and-virtual-functions-q3",
       "kind": "tricky",
-      "prompt": "What is the result of compiling and calling probe()?",
-      "code": "struct Base {\n    virtual int value(int x = 10) const { return x; }\n    virtual ~Base() = default;\n};\nstruct Derived : Base {\nprivate:\n    int value(int x = 99) const override { return x + 1; }\n};\nint probe() {\n    Derived d;\n    const Base& b = d;\n    return b.value();\n}",
+      "prompt": "A metrics library lets callers drain exporters through the base interface. A reviewer notices that `PrometheusExporter::flush` is `private` and has a different default batch size. What does this program print?",
+      "code": "#include <iostream>\n\nstruct Exporter {\n    virtual ~Exporter() = default;\n    virtual int flush(int batch = 10) const { return batch; }\n};\n\nstruct PrometheusExporter : Exporter {\nprivate:\n    int flush(int batch = 100) const override { return batch + 1; }\n};\n\nint drain(const Exporter& e) { return e.flush(); }\n\nint main() {\n    PrometheusExporter prom;\n    std::cout << drain(prom) << '\\n';\n}",
       "options": [
-        "Compile error: Derived::value is private",
-        "Returns 100 because Derived::value runs with Derived's default argument 99",
-        "Returns 10 because virtual calls with private overrides fall back to Base",
-        "Compiles and returns 11: access and default arg use Base, dispatch uses Derived"
+        "Nothing: it does not compile, because `PrometheusExporter::flush` is private",
+        "`101`: the override runs with its own default argument",
+        "`10`: a private override is skipped and `Exporter::flush` runs",
+        "`11`: access and the default argument come from `Exporter`, the function body from `PrometheusExporter`"
       ],
       "answer": 3,
-      "explanation": "Access control ([class.access.virt]) and default arguments ([dcl.fct.default]) are checked and substituted statically from Base at the call site b.value(). At runtime, virtual dispatch still invokes Derived::value(10), returning 11.",
-      "refs": ["[class.access.virt]", "[class.virtual]"]
+      "explanation": "Access to a virtual function is checked at the call site using the static type of the object expression, here `const Exporter&`, where `flush` is public. Default arguments are also taken from the declaration found statically, so the call is `flush(10)`. Dispatch then picks the final overrider, `PrometheusExporter::flush`, which returns 11. The private overrider is not skipped: access control never affects which override runs.",
+      "refs": [
+        "[class.access.virt]",
+        "[dcl.fct.default]",
+        "[class.virtual]"
+      ]
     },
     {
       "id": "inheritance-and-virtual-functions-q4",
       "kind": "tricky",
-      "prompt": "What does constructing Derived log when Base's constructor calls the virtual function tag()?",
-      "code": "struct Base {\n    Base() { log(tag()); }\n    virtual ~Base() = default;\n    virtual const char* tag() const { return \"Base\"; }\n};\nstruct Derived : Base {\n    const char* tag() const override { return \"Derived\"; }\n};",
+      "prompt": "A game engine's `Entity` base logs spawns and despawns for a debug overlay by calling a virtual `kind()` from its constructor and destructor. What does creating and destroying one `Enemy` print?",
+      "code": "#include <iostream>\n\nstruct Entity {\n    Entity() { std::cout << \"spawned \" << kind() << '\\n'; }\n    virtual ~Entity() { std::cout << \"despawned \" << kind() << '\\n'; }\n    virtual const char* kind() const { return \"entity\"; }\n};\n\nstruct Enemy : Entity {\n    const char* kind() const override { return \"enemy\"; }\n};\n\nint main() {\n    Enemy goblin;\n}",
       "options": [
-        "\"Derived\", because the dynamic type of the full object is already Derived",
-        "\"Base\", because inside Base::Base() the object's dynamic type is Base",
-        "Undefined behavior whenever any virtual function is called from a constructor",
-        "Compile error: virtual functions cannot be called inside constructors"
+        "`spawned enemy` then `despawned enemy`",
+        "`spawned entity` then `despawned enemy`",
+        "`spawned entity` then `despawned entity`",
+        "Undefined behavior: calling a virtual function from a constructor or destructor is undefined"
+      ],
+      "answer": 2,
+      "explanation": "While `Entity`'s constructor or destructor runs, the object behaves as an `Entity`: a virtual call on it resolves to `Entity`'s own function, never to an override in a class whose part has not been built yet or has already been destroyed. That holds on the way out too, because `~Enemy` has finished before `~Entity` starts, so the second option is wrong as well. It is defined behavior; only a virtual call that would resolve to a pure virtual function is undefined there.",
+      "refs": [
+        "[class.cdtor]",
+        "[class.abstract]"
+      ]
+    },
+    {
+      "id": "inheritance-and-virtual-functions-name-hiding",
+      "kind": "tricky",
+      "prompt": "A teammate adds `write(double)` to `TimestampLogger` so callers can log elapsed seconds. The existing call `log.write(404)` in the HTTP handler is unchanged and still compiles. What does it print now?",
+      "code": "#include <iostream>\n\nstruct Logger {\n    virtual ~Logger() = default;\n    void write(int code) { std::cout << \"code \" << code << '\\n'; }\n    void write(const char* msg) { std::cout << \"msg \" << msg << '\\n'; }\n};\n\nstruct TimestampLogger : Logger {\n    void write(double seconds) { std::cout << \"t=\" << seconds << \"s\\n\"; }\n};\n\nint main() {\n    TimestampLogger log;\n    log.write(404);\n}",
+      "options": [
+        "`code 404`, because `write(int)` is an exact match and beats the conversion to `double`",
+        "`t=404s`, because `TimestampLogger::write` hides both `Logger::write` overloads and `404` converts to `double`",
+        "Nothing: the call is ambiguous between `write(int)` and `write(double)`",
+        "`code 404`, because the base class overloads are considered first for an `int` argument"
       ],
       "answer": 1,
-      "explanation": "Under [class.cdtor], while Base::Base() executes, Derived's subobject has not started its lifetime yet, so the dynamic type of *this is Base. Virtual dispatch therefore resolves tag() to Base::tag().",
-      "refs": ["[class.cdtor]"]
+      "explanation": "Name lookup stops at the first scope that declares `write`, which is `TimestampLogger`, so overload resolution only ever sees `write(double)`; the `int` converts and the call prints `t=404s`. The exact match in `Logger` would win only if it were a candidate, which it is not. Adding `using Logger::write;` to `TimestampLogger` brings the base overloads into the same set and restores `code 404`.",
+      "refs": [
+        "[class.member.lookup]",
+        "[namespace.udecl]"
+      ]
     },
     {
       "id": "inheritance-and-virtual-functions-q5",
       "kind": "standardese",
-      "prompt": "In virtual diamond inheritance below, what value does Join{}.id hold after construction?",
-      "code": "struct Common {\n    int id;\n    explicit Common(int i = 0) : id(i) {}\n};\nstruct Left : virtual Common { Left() : Common(1) {} };\nstruct Right : virtual Common { Right() : Common(2) {} };\nstruct Join : Left, Right {\n    Join() : Left(), Right() {}\n};",
+      "prompt": "A device driver models a servo as both a sensor and an actuator sharing one `Device` through virtual inheritance. A colleague says `bus_id` ends up as 2 because `Actuator` is constructed last. What does the program print?",
+      "code": "#include <iostream>\n\nstruct Device {\n    int bus_id;\n    explicit Device(int id = 0) : bus_id(id) {}\n};\n\nstruct Sensor : virtual Device { Sensor() : Device(1) {} };\nstruct Actuator : virtual Device { Actuator() : Device(2) {} };\n\nstruct Servo : Sensor, Actuator {\n    Servo() : Sensor(), Actuator() {}\n};\n\nint main() {\n    Servo s;\n    std::cout << s.bus_id << '\\n';\n}",
       "options": [
-        "0, because the most-derived class Join initializes Common and omits Common from its initializer list",
-        "1, because Left appears first in Join's base-specifier list",
-        "2, because Right overwrites Common after Left runs",
-        "Ill-formed: Join fails to compile unless it explicitly writes Common(0)"
+        "`0`: the most-derived class `Servo` initializes `Device`, and since it names no `Device` initializer, `Device()` runs",
+        "`1`: `Sensor` is the first base, so its `Device(1)` initializer is used",
+        "`2`: `Actuator` is constructed last and its `Device(2)` overwrites `bus_id`",
+        "Nothing: it does not compile until `Servo` writes `Device(...)` in its initializer list"
       ],
       "answer": 0,
-      "explanation": "Under [class.base.init], a virtual base subobject is always initialized by the constructor of the most-derived class (Join). Initializers for Common in Left and Right are ignored, so Join default-initializes Common via Common(0).",
-      "refs": ["[class.base.init]", "[class.mi]"]
+      "explanation": "A virtual base is initialized only by the constructor of the most-derived class; the mem-initializers for `Device` in `Sensor` and `Actuator` are ignored when those classes are bases of `Servo`. `Servo` does not mention `Device`, so `Device` is default-initialized, which calls `Device(0)` through the default argument. Nothing overwrites it, because `Device` is constructed exactly once, before both `Sensor` and `Actuator`. Naming `Device` in `Servo` would be required only if `Device` had no default constructor.",
+      "refs": [
+        "[class.base.init]",
+        "[class.mi]"
+      ]
     },
     {
       "id": "inheritance-and-virtual-functions-q6",
       "kind": "standardese",
-      "prompt": "Why does declaring a pure virtual destructor `virtual ~Stream() = 0;` still require providing an out-of-class body `Stream::~Stream() = default;`?",
-      "code": "struct Stream {\n    virtual ~Stream() = 0;\n};\nstruct FileStream : Stream {};",
+      "prompt": "This stream library compiles, but the link step fails with an undefined-symbol error for `Stream::~Stream()`. A colleague says pure virtual functions never need a body, so the build system must be misconfigured. What is the actual rule and fix?",
+      "code": "struct Stream {\n    virtual ~Stream() = 0;\n    virtual void write(const char* data) = 0;\n};\n\nstruct FileStream : Stream {\n    void write(const char*) override {}\n};\n\nint main() {\n    FileStream out;\n    out.write(\"header\");\n}",
       "options": [
-        "Only because linkers always emit vtable slots for destructors even on abstract classes",
-        "Because pure virtual functions can never have empty bodies in C++",
-        "Because FileStream's destructor implicitly invokes Stream::~Stream() non-virtually during teardown",
-        "It is optional unless a caller deletes through Stream*"
+        "Pure virtual destructors are not allowed; replace it with `virtual ~Stream() = default;`, which keeps `Stream` abstract",
+        "The body is needed only when an object is deleted through a `Stream*`; `main` never does that, so this is a toolchain bug",
+        "Every pure virtual function needs a definition, so both `~Stream` and `write` must get out-of-class bodies",
+        "`~FileStream` calls `Stream::~Stream()` directly, not through the vtable, so it must be defined, for example `Stream::~Stream() = default;` outside the class"
       ],
-      "answer": 2,
-      "explanation": "Every derived destructor implicitly calls each direct base class's destructor statically (not via virtual dispatch) when tearing down the base subobject ([class.dtor]). Without a definition for Stream::~Stream(), linking FileStream fails.",
-      "refs": ["[class.dtor]", "[class.abstract]"]
+      "answer": 3,
+      "explanation": "A pure virtual function needs a definition only if it is actually called, and a destructor of a base always is: every derived destructor implicitly calls its base destructors by their qualified names, bypassing virtual dispatch. Here `out` going out of scope runs `~FileStream`, which calls `Stream::~Stream()`. `write` is never called non-virtually, so it needs no body. A pure virtual destructor is legal and is the usual way to make a class abstract when it has no other natural pure function.",
+      "refs": [
+        "[class.dtor]",
+        "[class.abstract]",
+        "[basic.def.odr]"
+      ]
     }
   ]
 }

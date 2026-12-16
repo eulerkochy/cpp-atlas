@@ -59,6 +59,10 @@ There is one exception that the "it is just a reference" picture does not predic
 
 > **Standardese.** [over.match.funcs] says that for implicit object member functions declared without a ref-qualifier, even if the implicit object parameter is not const-qualified, an rvalue can be bound to it, provided that in all other respects the argument could be converted to its type.
 
+::quiz member-functions-and-this-const-overload
+
+::quiz member-functions-and-this-rvalue-object
+
 ## Ref-qualifiers: overloading on the object's value category
 
 C++11 added `&` and `&&` after the parameter list. With `&` the object parameter is an lvalue reference and the rvalue exception above no longer applies. With `&&` it is an rvalue reference, so the function is only viable on rvalues. The standard library uses this for accessors such as `std::optional::value`, which returns `T&&` when called on an rvalue optional so that the contained value can be moved out.
@@ -85,6 +89,8 @@ struct Holder {
 
 int main() { Holder{}.take(); }    // prints lvalue, then rvalue
 ```
+
+::quiz member-functions-and-this-star-this-lvalue
 
 ## Explicit object parameters (C++23)
 
@@ -144,6 +150,8 @@ const int& r = Limits::max;        // OK: odr-use, and a definition exists
 //                                 // ill-formed, no diagnostic required (link error)
 ```
 
+::quiz member-functions-and-this-static-constexpr
+
 ## Definitions in the class and the complete-class context
 
 A member function defined inside its class definition is implicitly an inline function, per [class.mfct] and [dcl.inline]. That is what lets header-only classes appear in many translation units without violating the one definition rule. The exception is C++20 modules: a member function defined in a class that is attached to a named module is not implicitly inline.
@@ -180,6 +188,8 @@ struct Counter {
 ```
 
 An explicit object member function has no `this` to capture, so a lambda inside it must capture `self` by reference or by copy like any other parameter.
+
+::quiz member-functions-and-this-capture-default
 
 ## What to remember
 

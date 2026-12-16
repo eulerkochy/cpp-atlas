@@ -60,6 +60,8 @@ int* dangling() {
 
 Equality between a past-the-end pointer and a pointer to some unrelated object is a trap of its own. If `a` and `b` happen to be adjacent, `a + 1` and `&b` may have the same address. [expr.eq] makes the result of `a + 1 == &b` unspecified in that case, which lets an optimizer fold it to `false` in one place and compute `true` in another; GCC has been observed doing exactly that.
 
+::quiz pointers-arrays-and-pointer-arithmetic-invalid-copy
+
 ## Array-to-pointer decay and where it stops
 
 An lvalue or rvalue of type "array of N `T`" converts to a prvalue `T*` pointing to the first element. This conversion happens in almost every expression, which is why arrays look like pointers. It does not happen in these places:
@@ -90,6 +92,10 @@ static_assert(!by_value(a) && by_ref(a));                 // T is int* vs int[4]
 ```
 
 `&a` and `a` usually hold the same address but have different types, so `&a + 1` steps over the whole array while `a + 1` steps over one `int`.
+
+::quiz pointers-arrays-and-pointer-arithmetic-address-of-array
+
+::quiz pointers-arrays-and-pointer-arithmetic-array-parameter
 
 ## Arithmetic stays inside one array
 
@@ -136,6 +142,8 @@ bool unrelated(int& x, int& y) {
 
 > **Standardese.** [expr.rel] says that when two pointers do not point into the same array or into the same object, neither is required to compare greater than the other, and [comparisons.general] separately requires `std::less` and its relatives to produce an implementation-defined strict total order consistent with the built-in operators.
 
+::quiz pointers-arrays-and-pointer-arithmetic-unrelated-less
+
 ## Pointer-interconvertibility, function pointers and nullptr
 
 Two objects are pointer-interconvertible when a `reinterpret_cast` between pointers to them yields a pointer to the other object: a standard-layout class object and its first non-static data member, a union and its members, and an object and itself. The strict-aliasing topic explains why other casts only relabel the pointer. C++20 added `std::is_pointer_interconvertible_with_class(&S::m)` to test the member case; GCC 16 supports it and libc++ in LLVM 21 does not yet.
@@ -157,6 +165,8 @@ void call() {
 
 static_assert(sizeof(std::nullptr_t) == sizeof(void*));   // guaranteed by [basic.fundamental]
 ```
+
+::quiz pointers-arrays-and-pointer-arithmetic-nullptr-overload
 
 ## References, and std::to_address
 

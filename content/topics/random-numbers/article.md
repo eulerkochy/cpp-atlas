@@ -55,11 +55,15 @@ int main() {
 
 > **Mental model.** An engine is a deterministic state machine. Same seed, same sequence, on every conforming implementation. Randomness in a program comes only from the seed, and the quality of a program's randomness cannot exceed the quality of its seed.
 
+::quiz rng-fresh-engine
+
 ## Why `rand() % n` is wrong
 
 `std::rand` hands out values in `[0, RAND_MAX]`, where `RAND_MAX` is at least 32767, from hidden global state that you seed with `srand`. Its algorithm and quality are left to the implementation. The remainder trick has a second flaw. Unless `RAND_MAX + 1` is a multiple of `n`, some residues occur more often than others. With a range of 32768 and `n = 6`, the numbers are `5461 * 6 + 2`, so results 0 and 1 are slightly more likely than the others. The effect is tiny for small `n` and severe when `n` is a large fraction of the range. Taking low bits of a weak generator can also be worse than the generator itself.
 
 `std::uniform_int_distribution` avoids the bias; implementations typically do this by consuming as many engine outputs as they need and rejecting values that fall in the uneven tail. It also works with engines whose range is not a power of two. Prefer it to any hand-written reduction.
+
+::quiz rng-modulo-bias
 
 ## Engines and adaptors
 
@@ -100,6 +104,8 @@ std::mt19937 make_engine() {
 
 `seed_seq` scrambles whatever it is given into as many 32-bit words as the engine asks for. It cannot create entropy that was not there, so eight words from a bad `random_device` are still a bad seed.
 
+::quiz rng-seed-modulo
+
 ## Distributions are not portable
 
 Engines are specified exactly; distributions are not. The standard says what distribution a class produces, such as uniform over `[a, b]`, but not which algorithm computes it or how many engine outputs it uses. As a result, the same engine and seed can yield different dice rolls on libstdc++ and libc++, and `std::shuffle` is just as unspecified. The raw engine output is the same everywhere.
@@ -115,6 +121,10 @@ Distributions can also hold **state**. A normal distribution, for example, commo
 `uniform_real_distribution<T>(a, b)` is **half-open**, `[a, b)`. The mathematics says `b` never appears, but floating-point rounding is a known trouble: the function `generate_canonical`, which underlies it, was specified in a way that let several implementations occasionally return exactly `1.0` for `float`, a defect tracked as LWG 2524. Code that divides by `1 - x` or uses `x` as an array index scaled by the size must not rely on the upper bound being excluded without a guard. A closed real interval is hard to build: using `nextafter(b)` as the upper limit does not always work because of rounding.
 
 `std::generate_canonical<double, 53>(gen)` yields a real in `[0, 1)` using the stated number of bits. It is the building block for most real-valued distributions, and the place the rounding problem comes from.
+
+::quiz rng-int-closed
+
+::quiz rng-reversed-bounds
 
 ## Shuffling, sampling, and threads
 

@@ -85,6 +85,10 @@ This means `base / user_supplied` can escape `base` when the supplied part start
 
 Equality compares element by element. `path("a//b") == path("a/b")` is true because repeated separators vanish, but `path("a/b/")` differs from `path("a/b")` because of the trailing empty element, and `a/./b` differs from `a/b` because `.` is an element. Comparison never normalizes.
 
+::quiz fs-append-absolute
+
+::quiz fs-stem-extension
+
 ## Lexical operations versus filesystem operations
 
 `lexically_normal` removes `.` elements and cancels `name/..` pairs, all as text. `lexically_relative` and `lexically_proximate` compute a path from one to another, also as text. They are fast, never fail, and are right whenever no symlinks are involved. If the result would be empty, `lexically_normal` returns `.`.
@@ -105,6 +109,8 @@ path "root/link/.."
 The difference matters for security checks. A containment test written with `lexically_normal` and `starts_with` can be defeated by a symlink inside the tree. Resolve with `weakly_canonical` before comparing, and remember that even this is a snapshot.
 
 > **Pitfall.** `lexically_normal` assumes `link/..` names the directory that contains `link`. If `link` is a symlink, the operating system instead gives the parent of the link's target, so the textual answer is a different directory.
+
+::quiz fs-normal-dotdot
 
 ## Two error-reporting channels
 
@@ -132,6 +138,8 @@ void demo(const fs::path& p) {
 
 Use the throwing form when failure is exceptional, and the `error_code` form in loops where failure is an expected case. Plain `exists(p)` returns false for a path that is not there without throwing, but throws if the error is something else, such as a permission failure on a parent directory.
 
+::quiz fs-error-code-overload
+
 ## Symlinks, status, and iteration
 
 `status` follows symlinks and `symlink_status` does not. Free functions such as `exists`, `is_directory`, and `is_regular_file` are built on `status`, so a dangling symlink is reported as non-existent, while `is_symlink` is built on `symlink_status` and still sees it. A `file_status` bundles a `file_type` and permission bits.
@@ -146,6 +154,8 @@ namespace fs = std::filesystem;
 ```
 
 `directory_iterator` visits the entries of one directory, in an unspecified order, and never yields `.` or `..`. `recursive_directory_iterator` descends into subdirectories, but by default it **skips directory symlinks**; the option `follow_directory_symlink` turns following on, and with it comes the risk of cycles. Dereferencing gives a `directory_entry`, which caches attributes, so `e.is_directory()` may avoid a system call but may also be stale. Call `refresh()` or use the free function when freshness matters. If a directory cannot be read, the default is an error; `skip_permission_denied` skips it instead.
+
+::quiz fs-dangling-symlink
 
 ## Races, copying, space, and time
 

@@ -75,6 +75,8 @@ That last sentence is easy to misread as a promise that references are always fi
 
 The node handle's `key()` and `mapped()` exist only for map nodes, and `value()` only for set nodes. All three have undefined behavior on an empty handle, and so does `get_allocator()`. Use `empty()` or `explicit operator bool` to check.
 
+::quiz node-handles-and-heterogeneous-lookup-rename-key
+
 ## The result of inserting a node
 
 For a unique container (`map`, `set`, and their unordered cousins), inserting a node can fail if an equivalent key is already present. `insert(node_type&&)` returns an `insert_return_type`, an aggregate with three members: `position`, an iterator; `inserted`, a bool; and `node`, a node handle.
@@ -97,6 +99,8 @@ void dup() {
 
 That third case is why the return type carries the node: otherwise a failed insertion would destroy the element you extracted, silently. Multiset and multimap cannot fail on duplicates, so their `insert(node_type&&)` returns a plain iterator. The hinted overload `insert(hint, nh)` also returns an iterator, and if insertion fails, the argument handle keeps ownership.
 
+::quiz node-handles-and-heterogeneous-lookup-failed-insert
+
 ## Merging containers
 
 `a.merge(b)` extracts every element of `b` whose key does not already exist in `a` and inserts it into `a`, using `a`'s comparator or hash. Elements with duplicate keys stay in `b`. No element is copied or moved, and pointers and references to the transferred elements remain valid, but refer into `a`. Do not keep using iterators to the transferred elements.
@@ -115,6 +119,8 @@ void merging() {
 
 The two containers may differ in comparison or hash, and a `map` can merge from a `multimap` and the reverse, as long as key, mapped type, and allocator types match. The same compatibility lets you insert a node extracted from a `std::map` into a `std::multimap`.
 
+::quiz node-handles-and-heterogeneous-lookup-merge-duplicates
+
 ## Allocators
 
 A node handle carries a copy of its source container's allocator, because it needs it for destruction. Inserting a node, and merging, requires the allocators to compare equal. The behavior is undefined otherwise, even though the code compiles.
@@ -122,6 +128,8 @@ A node handle carries a copy of its source container's allocator, because it nee
 This bites in practice with `std::pmr` containers: two `pmr::map` objects backed by different memory resources have unequal allocators, so moving a node between them is undefined behavior, even though each is a `pmr::map<int, int>`. Copy the element in that case. With the default `std::allocator`, which is always equal, the problem does not arise.
 
 > **Pitfall.** `extract` plus `insert` across containers is a pointer splice, which only works if the node's memory can legally be freed by the destination container. Unequal allocators violate that, and the standard declares it undefined instead of making the container reallocate.
+
+::quiz node-handles-and-heterogeneous-lookup-pmr-node-transfer
 
 ## Heterogeneous lookup
 
@@ -145,6 +153,8 @@ void lookup() {
 ```
 
 The overloads that gain a template form are `find`, `count`, `contains`, `lower_bound`, `upper_bound` and `equal_range`. Declaring the map with `std::less<>` changes its type, so it cannot be assigned to `std::map<std::string, int>`.
+
+::quiz node-handles-and-heterogeneous-lookup-plain-vs-transparent
 
 ### Unordered containers (C++20)
 

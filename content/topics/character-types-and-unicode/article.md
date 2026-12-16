@@ -56,6 +56,8 @@ static_assert(!std::is_same_v<char, signed char>);
 static_assert(!std::is_same_v<char, unsigned char>);
 ```
 
+::quiz chr-three-distinct
+
 `wchar_t` is the wide character type. Its size and its encoding are implementation-defined: it is 32 bits with UTF-32 on most Unix systems and 16 bits with UTF-16 on Windows. For that reason `wchar_t` is a poor choice for portable text.
 
 `char16_t` and `char32_t` came with C++11 and are meant for UTF-16 and UTF-32 code units. Each has the same size, signedness and alignment as `std::uint_least16_t` and `std::uint_least32_t`. `char8_t` arrived in C++20 for UTF-8 code units, with the same size, signedness and alignment as `unsigned char`. It is a separate type, and it does not get the permission that `char`, `unsigned char` and `std::byte` have to alias other objects.
@@ -102,6 +104,10 @@ Fixes are to use `std::u8string` and `std::u8string_view`, to cast through `rein
 
 > **Standardese.** [lex.ccon] says a character literal with a `u`, `U` or `u8` prefix must be encodable as a single code unit of its type, and in C++23 a literal that is not is ill-formed. [lex.string] gives each string prefix its element type and encoding, which is why `u8"..."` changed type in C++20 without any change to its bytes.
 
+::quiz chr-literal-lengths
+
+::quiz chr-u8-to-char-pointer
+
 ## Source, execution, and escapes
 
 Three encodings are in play when you compile: the encoding of the source file, the ordinary literal encoding, and the encoding of the program's locale at run time. Before C++23 the standard talked about a basic source character set and an implementation-defined mapping to the execution set. C++23 reworked this around the translation character set, which is Unicode, and the ordinary and wide literal encodings. It also requires implementations to support UTF-8 source files.
@@ -109,7 +115,7 @@ Three encodings are in play when you compile: the encoding of the source file, t
 Escapes let you avoid the question entirely for the source side. A universal-character-name, `\u` followed by four hex digits or `\U` followed by eight, names a code point whatever the source encoding is. C++23 added more forms.
 
 ```cpp
-const char8_t* a = u8"α";                     // alpha, as a universal-character-name
+const char8_t* a = u8"\u03b1";                // alpha, as a universal-character-name
 const char8_t* b = u8"\N{GREEK SMALL LETTER ALPHA}"; // C++23: named escape
 const char8_t* c = u8"\u{3b1}";                    // C++23: delimited escape
 const char*    d = "\x{41}\o{102}";                // C++23: delimited hex and octal, "AB"
@@ -132,6 +138,8 @@ bool is_letter(char c) {
 Even with the cast, `<cctype>` works one byte at a time in the current C locale. It cannot classify a multibyte UTF-8 character, and `std::toupper` cannot turn one code unit into two, so it cannot map `ß` to `SS`. For Unicode-aware classification and case mapping you need a library such as ICU.
 
 > **Pitfall.** The cast to `unsigned char` fixes the undefined behaviour, not the model. `<cctype>` still classifies single bytes, so a UTF-8 text with accented letters gets misclassified even though no rule is broken.
+
+::quiz chr-cctype-negative
 
 ## Code units, code points, grapheme clusters
 
@@ -157,6 +165,8 @@ auto g = std::format("{:>4}", "é");  // three spaces: one grapheme cluster, wi
 ```
 
 Precision truncates a string to a prefix of whole clusters whose estimated width fits, so with that estimate a precision of 1 applied to a width-2 character yields an empty string.
+
+::quiz chr-u8string-size
 
 ## Conversions and `std::text_encoding`
 

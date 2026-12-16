@@ -3,91 +3,149 @@
     {
       "id": "value-categories-q1",
       "kind": "warmup",
-      "prompt": "Inside `void f(Widget&& w)`, what is the value category of the expression `w` when passed to `g(w)`?",
-      "code": "struct Widget {};\nvoid g(Widget&);\nvoid g(Widget&&);\nvoid f(Widget&& w) {\n    g(w);\n}",
+      "prompt": "A reviewer comments on `OrderBook::add`: \"this still deep-copies every order's `fills` vector.\" The author replies that `order` is an `Order&&`, so `push_back` must pick the move overload. Who is right?",
+      "code": "#include <utility>\n#include <vector>\n\nstruct Order {\n    long id;\n    std::vector<long> fills;\n};\n\nclass OrderBook {\n    std::vector<Order> resting_;\npublic:\n    void add(Order&& order) {\n        resting_.push_back(order);\n    }\n};",
       "options": [
-        "xvalue, because w was declared as Widget&&",
-        "prvalue, because rvalue parameters hold temporaries",
-        "lvalue, because w is a named variable with an addressable location",
-        "glvalue that refuses to bind to either overload"
+        "The author: `order` has type `Order&&`, so `push_back(Order&&)` is selected and the vector is moved",
+        "The reviewer: the expression `order` is an lvalue because it names a variable, so `push_back(const Order&)` copies; write `push_back(std::move(order))`",
+        "The author: the compiler applies implicit move because `order` is not used after the call",
+        "Neither: the code is ill-formed, since an `Order&&` parameter cannot be passed to a `const Order&` parameter"
       ],
-      "answer": 2,
-      "explanation": "Value categories belong to expressions, not types. Even though w has declared type Widget&&, the id-expression w names an object with identity, making it an lvalue that calls g(Widget&).",
-      "refs": ["[basic.lval]"]
+      "answer": 1,
+      "explanation": "Value categories belong to expressions, not declarations. `order` has declared type `Order&&`, but the id-expression `order` names a variable and is an lvalue, so overload resolution picks `push_back(const Order&)` and copies `fills`. Implicit move applies only to the operand of `return`, `co_return` and `throw`, never to an ordinary function argument; `std::move(order)` turns it into an xvalue and selects the move overload.",
+      "refs": [
+        "[basic.lval]",
+        "[expr.prim.id.unqual]"
+      ]
     },
     {
       "id": "value-categories-q2",
       "kind": "warmup",
-      "prompt": "Which built-in increment expression is well-formed in C++ for `int i = 0;`?",
-      "code": "int i = 0;",
+      "prompt": "To make sequence numbers start at 0 instead of 1, a teammate changes `return ++seq_;` to `return seq_++;` in this generator. What happens?",
+      "code": "#include <cstdint>\n\nclass SequenceGenerator {\n    std::uint64_t seq_ = 0;\npublic:\n    std::uint64_t& next() { return seq_++; }  // was: return ++seq_;\n};",
       "options": [
-        "++ ++i",
-        "&(i++)",
-        "(i++) = 3",
-        "int& r = i++;"
+        "It compiles and returns a reference to `seq_`, which already holds the incremented value",
+        "It compiles, but returns a dangling reference to a temporary holding the old value, which is undefined behavior when read",
+        "It compiles and returns a reference to the old value, which the compiler keeps alive until the next call",
+        "It no longer compiles: built-in `seq_++` is a prvalue, and a non-const `std::uint64_t&` cannot bind to a prvalue"
+      ],
+      "answer": 3,
+      "explanation": "Built-in prefix `++seq_` yields the object `seq_` itself as an lvalue, so returning it by `std::uint64_t&` was fine. Built-in postfix `seq_++` yields a prvalue copy of the old value, and a non-const lvalue reference cannot bind to a prvalue, so both GCC and Clang reject the line. Dangling would need a `const` reference or a reference to a named local; here the code never compiles.",
+      "refs": [
+        "[expr.post.incr]",
+        "[expr.pre.incr]",
+        "[dcl.init.ref]"
+      ]
+    },
+    {
+      "id": "value-categories-conditional-binding",
+      "kind": "warmup",
+      "prompt": "After a teammate narrows `sell_fills_` from `long` to `int` to save space, the `counter` line in this fill counter stops compiling. Why?",
+      "code": "class FillCounter {\n    long buy_fills_ = 0;\n    int  sell_fills_ = 0;   // was: long sell_fills_ = 0;\npublic:\n    void on_fill(bool is_buy) {\n        long& counter = is_buy ? buy_fills_ : sell_fills_;\n        ++counter;\n    }\n};",
+      "options": [
+        "With two `long` lvalues the conditional was an lvalue; with `long` and `int` the operands go through the usual arithmetic conversions, so the result is a prvalue `long` that a non-const `long&` cannot bind to",
+        "A conditional expression is always a prvalue; the original line compiled only because of a GCC extension",
+        "The result is now an lvalue of type `int`, and an `int` lvalue cannot bind to `long&`",
+        "Both operands of `?:` must have exactly the same type, so the expression itself is ill-formed"
       ],
       "answer": 0,
-      "explanation": "Built-in prefix ++i increments i and returns i as an lvalue, so ++ ++i compiles and increments i twice. Built-in postfix i++ produces a prvalue copy, which cannot have its address taken, be assigned to, or bind to int&.",
-      "refs": ["[expr.pre.incr]", "[expr.post.incr]"]
+      "explanation": "When the second and third operands are lvalues of the same type, `?:` yields an lvalue that designates whichever operand was chosen, so `long&` could bind to it. With `long` and `int` lvalues, the usual arithmetic conversions produce a prvalue `long`, and a non-const lvalue reference cannot bind to a prvalue. Mixed arithmetic types are perfectly legal in `?:`; they just lose the lvalue-ness.",
+      "refs": [
+        "[expr.cond]"
+      ]
     },
     {
       "id": "value-categories-q3",
       "kind": "tricky",
-      "prompt": "What are the value category and exact type of the string literal `\"lucid\"`?",
-      "code": "auto ptr = &\"lucid\";",
+      "prompt": "In code review of a logger, a colleague claims `set_channel(\"risk-engine\")` cannot compile: \"a string literal is a temporary that decays to `const char*`, so `N` can't be deduced.\" What actually happens?",
+      "code": "#include <cstddef>\n\ntemplate <std::size_t N>\nvoid set_channel(const char (&name)[N]) {\n    static_assert(N <= 16, \"channel name too long\");\n    (void)name;\n}\n\nvoid init_logging() {\n    set_channel(\"risk-engine\");\n}",
       "options": [
-        "prvalue of type const char*",
-        "lvalue of type const char[6]",
-        "prvalue of type const char[6]",
-        "xvalue of type const char(&)[6]"
+        "The colleague is right: the literal decays to `const char*` and deduction of `N` fails",
+        "It compiles with `N == 11`: the literal is a prvalue array, materialized and bound to the `const` reference",
+        "It compiles with `N == 12`: the literal is an lvalue of type `const char[12]` with static storage duration, and binding a reference to an array suppresses decay",
+        "It compiles with `N == 11`: the null terminator is not part of the literal's type"
       ],
-      "answer": 1,
-      "explanation": "Unlike integer or floating literals (which are prvalues), string literals have static storage duration and are lvalues of array type const char[N] including the null terminator, which is why &\"lucid\" compiles.",
-      "refs": ["[expr.prim.literal]", "[lex.string]"]
+      "answer": 2,
+      "explanation": "A string literal is an lvalue of type `const char[N]`, with `N` counting the terminating null, and it lives for the whole program. Binding an array reference to it does not apply the array-to-pointer conversion, so `N` deduces as 12 for the 11 visible characters. Numeric literals are prvalues, which is where the \"literals are temporaries\" intuition comes from, but string literals are the exception.",
+      "refs": [
+        "[lex.string]",
+        "[expr.prim.literal]",
+        "[temp.deduct.call]"
+      ]
     },
     {
       "id": "value-categories-q4",
       "kind": "tricky",
-      "prompt": "Given `int x = 5;`, what types do `decltype(x)` and `decltype((x))` deduce?",
-      "code": "int x = 5;\nusing A = decltype(x);\nusing B = decltype((x));",
+      "prompt": "A formatter that adds parentheses around return operands rewrote `return port_;` as `return (port_);` in this config getter. What did that change?",
+      "code": "class Config {\n    int port_ = 8080;\npublic:\n    decltype(auto) port() const { return (port_); }  // was: return port_;\n};",
       "options": [
-        "A is int, B is int",
-        "A is int&, B is int&",
-        "A is int&&, B is int&",
-        "A is int, B is int&"
+        "The return type changed from `int` to `const int&`, a reference into the `Config` object",
+        "Nothing: redundant parentheses around a return operand are ignored",
+        "The return type changed from `int` to `int&`, which lets callers modify `port_`",
+        "The return type changed from `int` to `int&&`, because the operand of `return` is implicitly moved"
+      ],
+      "answer": 0,
+      "explanation": "`decltype(auto)` deduces the return type with `decltype` rules. For the unparenthesized member name `port_` that is its declared type, `int`; for `(port_)` it is the general expression rule, and in a `const` member function `(port_)` is an lvalue of type `const int`, so the type becomes `const int&`. Implicit move applies only to local variables and parameters, not members, so it is not `int&&`; a caller writing `const int& p = load_config().port();` now holds a dangling reference.",
+      "refs": [
+        "[dcl.type.decltype]",
+        "[dcl.spec.auto.general]"
+      ]
+    },
+    {
+      "id": "value-categories-discarded-guard",
+      "kind": "tricky",
+      "prompt": "A data race shows up under ThreadSanitizer in `TradeLog::record`, and the compiler warns about ignoring the result of a `nodiscard` constructor on the lock line. What does that line actually do?",
+      "code": "#include <mutex>\n#include <vector>\n\nclass TradeLog {\n    std::mutex mtx_;\n    std::vector<long> trade_ids_;\npublic:\n    void record(long id) {\n        std::lock_guard<std::mutex>{mtx_};\n        trade_ids_.push_back(id);\n    }\n};",
+      "options": [
+        "The lock is held until the end of `record`, because a temporary lives until the end of the enclosing block",
+        "Nothing: a discarded prvalue is never materialized, so the mutex is never locked",
+        "It is ill-formed, because `lock_guard` is not copyable and a discarded prvalue must be copied",
+        "A temporary `lock_guard` is materialized, locks the mutex, and is destroyed at the end of that statement, so `push_back` runs unlocked"
       ],
       "answer": 3,
-      "explanation": "Under [dcl.type.decltype], decltype applied to an unparenthesized id-expression returns its declared type (int). Parenthesizing it into (x) triggers the general expression rule, yielding int& for an lvalue.",
-      "refs": ["[dcl.type.decltype]"]
+      "explanation": "`std::lock_guard<std::mutex>{mtx_};` is an expression statement whose prvalue is discarded, and a discarded class prvalue undergoes temporary materialization, so the constructor does run and lock. A temporary is destroyed at the end of the full-expression that created it, which here is the same statement, so the mutex is unlocked before `push_back`. Give the guard a name (`std::lock_guard lock{mtx_};`) to hold it for the scope.",
+      "refs": [
+        "[expr.context]",
+        "[conv.rval]",
+        "[class.temporary]"
+      ]
     },
     {
       "id": "value-categories-q5",
       "kind": "standardese",
-      "prompt": "Given `struct S { int m; int& r; };` and `S make();`, what are the value categories of `make().m` and `make().r`?",
-      "code": "struct S { int m; int& r; };\nS make();",
+      "prompt": "A profiler shows that `a` and `b` in this report are initialized differently, though both read `.venue` from a function's return value. Which constructor initializes each?",
+      "code": "#include <string>\n\nstruct Fill     { std::string venue; };\nstruct FillView { std::string& venue; };\n\nFill     latest_fill();\nFillView latest_view();\n\nvoid report() {\n    std::string a = latest_fill().venue;\n    std::string b = latest_view().venue;\n}",
       "options": [
-        "make().m is an xvalue, and make().r is an lvalue",
-        "make().m is a prvalue, and make().r is an xvalue",
-        "Both make().m and make().r are xvalues",
-        "Both make().m and make().r are lvalues"
+        "Both are copy-constructed: member access always names an lvalue",
+        "`a` is move-constructed, because `latest_fill().venue` is an xvalue; `b` is copy-constructed, because a reference member access is an lvalue",
+        "Both are move-constructed, because both member accesses are on prvalues",
+        "`a` is constructed in place by guaranteed copy elision; `b` is copy-constructed"
       ],
-      "answer": 0,
-      "explanation": "Under [expr.ref], make() first undergoes temporary materialization ([conv.rval]) to become an xvalue. A non-static data member access on an rvalue yields an xvalue when the member has object type (m), whereas a member of reference type (r) always yields an lvalue.",
-      "refs": ["[expr.ref]", "[conv.rval]"]
+      "answer": 1,
+      "explanation": "Under [expr.ref], `latest_fill()` is materialized into an xvalue, and naming a non-static data member of object type on an xvalue gives an xvalue, so `std::string(std::string&&)` is chosen. A member of reference type always yields an lvalue, since the referenced string is not owned by the expiring object, so `b` copies. Guaranteed elision does not apply to `a`: `latest_fill().venue` is not a prvalue of the destination's type but a subobject of a temporary.",
+      "refs": [
+        "[expr.ref]",
+        "[conv.rval]"
+      ]
     },
     {
       "id": "value-categories-q6",
       "kind": "standardese",
-      "prompt": "In C++17 and later, which statement best describes a class prvalue such as `Widget{42}` before temporary materialization conversion occurs?",
+      "prompt": "`Session` holds a `std::mutex`, so it is neither copyable nor movable. A colleague says this compiles only because the optimizer applies RVO. In C++23, what does the standard say?",
+      "code": "#include <mutex>\n#include <string>\n#include <utility>\n\nstruct Session {\n    explicit Session(std::string u) : user(std::move(u)) {}\n    std::mutex lock;\n    std::string user;\n};\n\nSession open_session(std::string user) {\n    return Session{std::move(user)};\n}\n\nint main() {\n    Session s = open_session(\"ops\");\n}",
       "options": [
-        "It is a temporary object allocated in caller stack memory awaiting copy elision",
-        "It is an unmaterialized initialization recipe with no object identity or storage address yet",
-        "It is an expiring glvalue whose destructor runs at the next comma operator",
-        "It is an lvalue stored in static read-only memory"
+        "It is ill-formed: returning by value requires an accessible copy or move constructor",
+        "It compiles only when the compiler chooses to elide; a conforming compiler may reject it",
+        "It is well-formed: `Session{...}` and `open_session(\"ops\")` are prvalues, which are initializers rather than objects, so `s` is initialized directly and no copy or move exists to elide",
+        "It is well-formed because the compiler generates an implicit move constructor for `Session` that moves `user` and default-constructs `lock`"
       ],
-      "answer": 1,
-      "explanation": "C++17 redefined prvalues in [basic.lval] as unmaterialized value computations or initializers. A temporary object is only created if temporary materialization conversion ([conv.rval]) is triggered by reference binding, member access, or discarding.",
-      "refs": ["[basic.lval]", "[conv.rval]"]
+      "answer": 2,
+      "explanation": "Since C++17 a prvalue is not an object but a recipe for initializing one, and an object initialized from a prvalue of the same type is initialized directly by it. No temporary is materialized at any step, so no copy or move constructor is needed and none is checked. Under C++14 rules this code is ill-formed, which is why the \"it's just RVO\" intuition persists; and `Session` has no usable move constructor because `std::mutex` has none.",
+      "refs": [
+        "[basic.lval]",
+        "[dcl.init.general]",
+        "[conv.rval]"
+      ]
     }
   ]
 }

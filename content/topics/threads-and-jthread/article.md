@@ -72,6 +72,8 @@ Exceptions thrown while copying the arguments surface in the constructing thread
 
 > **Pitfall.** Decay-copying happens to the argument as written, not to the parameter type. Passing a `char` array to a function taking `const std::string&` copies a `char*`, and the `std::string` is only built when the new thread calls the function. If the array was a local in a function that has already returned, the new thread reads a dead buffer. Convert explicitly, as `std::string(buf)`, so that the string is what gets copied.
 
+::quiz threads-and-jthread-int-ref-arg
+
 ## Joinable means you owe a join
 
 A thread handle is joinable from successful construction until it is joined, detached, or moved from. A default-constructed handle is not joinable. Destroying a joinable `std::thread`, or move-assigning a new thread into one, calls `std::terminate`.
@@ -93,6 +95,8 @@ The termination rule was a deliberate choice. Joining implicitly could deadlock 
 
 > **Standardese.** [thread.thread.destr] says that if the handle is joinable when it is destroyed, `std::terminate` is called; otherwise the destructor has no effects. [thread.thread.member] adds that `join()` throws `std::system_error` with `resource_deadlock_would_occur` if a thread tries to join itself, and with `invalid_argument` if the handle is not joinable.
 
+::quiz threads-and-jthread-joinable-dtor
+
 ## Exceptions do not cross the thread boundary
 
 An exception thrown by the thread's function cannot propagate into the thread that created it, because that thread is off doing something else. If the function exits with an uncaught exception, `std::terminate` is called, and no `try` block around the thread's constructor or `join()` can intercept it. To report failure to another thread, catch inside the thread function and hand over a `std::exception_ptr`, or use a `std::promise` or `std::packaged_task`, which carry exceptions to a future. The topic futures-promises-and-async covers that machinery.
@@ -112,6 +116,8 @@ int main() {
   if (error) { /* std::rethrow_exception(error) here, in the joining thread */ }
 }
 ```
+
+::quiz threads-and-jthread-exception-escape
 
 ## std::jthread and cooperative cancellation
 
@@ -151,6 +157,8 @@ int main() {
 
 Callbacks are how you wire a stop request into code that blocks elsewhere, for instance by closing a socket or notifying a condition variable when stop is requested.
 
+::quiz threads-and-jthread-jthread-dtor
+
 ## Detaching, thread ids and hardware_concurrency
 
 `detach()` gives up ownership and lets the thread run to completion on its own. It is rarely what you want. A detached thread cannot be joined, so nothing tells you when it has finished with the objects it references, and lambdas that capture locals by reference become dangling as soon as the enclosing function returns. Shutdown is worse: when `main` returns, static objects are destroyed while detached threads may still be running. [basic.start.term] makes any use of the standard library that does not happen before that destruction undefined behavior, so a detached thread that is still writing to `std::cout` during shutdown is undefined behavior. If you must detach, signal completion with `std::notify_all_at_thread_exit` or a promise's `set_value_at_thread_exit`, which fire after the thread's `thread_local` objects are destroyed.
@@ -158,6 +166,8 @@ Callbacks are how you wire a stop request into code that blocks elsewhere, for i
 Each thread has a `std::thread::id`, available from `get_id()` on the handle or `std::this_thread::get_id()` inside the thread. A non-joinable handle reports a default-constructed id, which represents no thread. Ids are totally ordered, hashable, and printable, but the id of a finished thread may be reused for a new one.
 
 `std::thread::hardware_concurrency()` returns the number of hardware thread contexts as a hint, and returns 0 when the value is not computable or not well defined. Code that sizes a thread pool from it should clamp the result to at least 1.
+
+::quiz threads-and-jthread-hardware-concurrency
 
 ## thread_local objects and thread exit
 

@@ -84,9 +84,13 @@ static_assert(std::byteswap(std::uint16_t{0x1234}) == 0x3412);  // C++23
 
 The power-of-two helpers are `has_single_bit`, `bit_floor`, `bit_ceil` and `bit_width`. `bit_floor(37u)` is 32, `bit_ceil(37u)` is 64, and `bit_width(0u)` is 0. `bit_floor(0)` is 0, and `bit_ceil(0)` is 1.
 
-> **Standardese.** [bit.pow.two] says `bit_ceil(x)` is the smallest power of two not smaller than `x`, and that the behaviour is undefined if that value is not representable in the type. So `bit_ceil(0x80000001u)` is undefined for a 32-bit `unsigned`, and because the function is `constexpr`, constant evaluation rejects the call instead of returning a wrapped value.
+> **Standardese.** [bit.pow.two] says `bit_ceil(x)` is the smallest power of two not smaller than `x`, and that the behaviour is undefined if that value is not representable in the type. So `bit_ceil(0x80000001u)` is undefined for a 32-bit `unsigned`, and [bit.pow.two] also says such a call is not a core constant expression, so constant evaluation rejects it instead of returning a wrapped value.
 
 `std::byteswap`, added in C++23, reverses the bytes of any integer type, signed ones included. It does not know about endianness. To convert between a wire order and the host order, compare `std::endian::native` against `std::endian::little` or `std::endian::big`. If `native` equals neither, the platform is mixed-endian, which is rare but allowed.
+
+::quiz bit-pow2-helpers
+
+::quiz bit-rotl-uint8
 
 ## `bit_cast`
 
@@ -120,6 +124,8 @@ The classic form `(1u << n) - 1` for the low `n` bits fails at `n == 32`. Guard 
 
 The type of the result is the promoted type of the left operand alone. The type of the count does not matter.
 
+::quiz bit-shift-count-width
+
 ## Shifts: signedness and promotion
 
 Right shift of a negative signed number was implementation-defined before C++20. Since C++20 it is the arithmetic shift: the result rounds toward negative infinity. That differs from division, which truncates toward zero.
@@ -135,6 +141,8 @@ int main() {
 ```
 
 Left shift of a signed value used to be undefined for a negative left operand, and for results that did not fit even in the unsigned counterpart type. Since C++20 the result is the mathematical product reduced modulo 2 to the power of the width, interpreted as signed. So `-1 << 3` is `-8`, and `1 << 31` is `INT_MIN` for a 32-bit `int`. The count rules above still apply.
+
+::quiz bit-right-shift-negative
 
 Integer promotion is the second trap. Each operand of a shift or bitwise operator is promoted separately, so a `std::uint8_t` or `unsigned short` becomes `int` first.
 

@@ -3,16 +3,16 @@
     {
       "id": "cw-empty-function",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <functional>\n#include <cstdio>\n\nint main() {\n  std::function<int(int)> f;\n  try {\n    std::printf(\"%d\\n\", f(1));\n  } catch (const std::bad_function_call&) {\n    std::puts(\"empty\");\n  }\n}",
+      "prompt": "A UI toolkit's `Button` stores its click handler in a `std::function`, and some buttons never get one. A colleague says the `try` in `main` is pointless because calling an unset handler is undefined behavior anyway. What does this program actually do?",
+      "code": "#include <functional>\n#include <cstdio>\n\nstruct Button {\n  std::function<void(int)> on_click;\n  void click(int x) { on_click(x); }\n};\n\nint main() {\n  Button save;  // no handler assigned\n  try {\n    save.click(42);\n    std::puts(\"clicked\");\n  } catch (const std::bad_function_call&) {\n    std::puts(\"no handler\");\n  }\n}",
       "options": [
-        "`0`",
+        "It prints `clicked`: calling an empty `std::function` is a no-op",
+        "It prints `no handler`",
         "Undefined behavior: the wrapper holds no target",
-        "`empty`",
-        "It does not compile: `f` has no initializer"
+        "It does not compile: `on_click` has no default initializer"
       ],
-      "answer": 2,
-      "explanation": "Calling an empty `std::function` throws `std::bad_function_call`, so the handler prints `empty`. The tempting alternative, undefined behavior, is the rule for the newer `move_only_function` and `copyable_function`, which deliberately do not check.",
+      "answer": 1,
+      "explanation": "Calling an empty `std::function` is specified to throw `std::bad_function_call`, so the handler prints `no handler` and the colleague is wrong about this wrapper. The undefined-behavior rule they remember belongs to `move_only_function` and `copyable_function`, which deliberately skip the check. It is not a silent no-op either; to skip a missing handler, test `if (on_click)` before calling.",
       "refs": [
         "[func.wrap.func.inv]"
       ]
@@ -20,50 +20,52 @@
     {
       "id": "cw-function-move-only",
       "kind": "warmup",
-      "prompt": "Is this program well-formed in C++23?",
-      "code": "#include <functional>\n#include <memory>\n\nint main() {\n  auto p = std::make_unique<int>(1);\n  std::function<void()> f = [p = std::move(p)] {};\n}",
+      "prompt": "A job scheduler keeps pending work in a `std::vector<std::function<void()>>`. A new task type captures a `std::unique_ptr<Job>`, and the build breaks at `push_back`. Which change fixes it (C++23)?",
+      "code": "#include <functional>\n#include <memory>\n#include <vector>\n\nstruct Job { void run() {} };\n\nstd::vector<std::function<void()>> pending;\n\nvoid schedule(std::unique_ptr<Job> job) {\n  pending.push_back([job = std::move(job)] { job->run(); });  // error\n}",
       "options": [
-        "No: the target of a `std::function` must be copy constructible",
-        "Yes: the lambda is moved into the wrapper",
-        "Yes, but copying `f` later throws",
-        "Yes: only `std::bind` requires copyable callables"
+        "Wrap the lambda in `std::move(...)` so `push_back` moves it into the vector",
+        "Capture the pointer by reference, `[&job]`, so the closure holds no `unique_ptr`",
+        "Change the element type to `std::move_only_function<void()>`",
+        "Replace the lambda with `std::bind(&Job::run, std::move(job))`"
       ],
-      "answer": 0,
-      "explanation": "`std::function` is itself copyable, so it requires its target to be copy constructible, and a closure holding a `unique_ptr` is not, so the program is ill-formed. The wrapper to use is `std::move_only_function`, added in C++23.",
+      "answer": 2,
+      "explanation": "`std::function` is copyable, so it requires a copy constructible target, and a closure holding a `unique_ptr` is not; how the closure is passed in does not matter, so `std::move` changes nothing. `std::move_only_function` (C++23) accepts move-only targets and suits a queue whose tasks are moved and run once. Capturing `job` by reference compiles but dangles as soon as `schedule` returns, and a bind expression holding a `unique_ptr` is just as non-copyable.",
       "refs": [
-        "[func.wrap.func.con]"
+        "[func.wrap.func.con]",
+        "[func.wrap.move]"
       ]
     },
     {
       "id": "cw-bind-placeholders",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <functional>\n#include <cstdio>\n\nint sub(int a, int b) { return a - b; }\n\nint main() {\n  using namespace std::placeholders;\n  auto g = std::bind(sub, _2, _1);\n  std::printf(\"%d\\n\", g(1, 10));\n}",
+      "prompt": "Legacy order-book code adapts `spread(bid, ask)` to a market-data feed that delivers quotes as `(ask, bid)`. During a review someone asks what `from_feed(103, 100)` returns.",
+      "code": "#include <functional>\n#include <cstdio>\n\nint spread(int bid, int ask) { return ask - bid; }\n\nint main() {\n  using namespace std::placeholders;\n  auto from_feed = std::bind(spread, _2, _1);\n  std::printf(\"%d\\n\", from_feed(103, 100));\n}",
       "options": [
-        "`-9`",
-        "`1`",
-        "It does not compile: `g` is called with the arguments in the wrong order",
-        "`9`"
+        "`3`",
+        "`-3`",
+        "It does not compile: the placeholders must appear in order",
+        "`103`"
       ],
-      "answer": 3,
-      "explanation": "`_1` and `_2` name the first and second argument of the call to `g`. Here the bound call is `sub(_2, _1)`, which with arguments `(1, 10)` is `sub(10, 1)`, giving 9. The placeholders choose which call argument goes where; they are not positions in `sub`.",
+      "answer": 0,
+      "explanation": "A placeholder names an argument of the call to `from_feed`: `_1` is 103 and `_2` is 100. They are not positions in `spread`, so the bound call is `spread(_2, _1)`, which is `spread(100, 103)`, giving 3. The tempting `-3` reads `_2` as \"goes to the second parameter\", which is the opposite of what it means.",
       "refs": [
-        "[func.bind.place]"
+        "[func.bind.place]",
+        "[func.bind.bind]"
       ]
     },
     {
       "id": "cw-const-hole",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <functional>\n#include <cstdio>\n\nint main() {\n  std::function<int()> f = [n = 0]() mutable { return ++n; };\n  const auto& cf = f;\n  int a = cf();\n  int b = cf();\n  std::printf(\"%d %d\\n\", a, b);\n}",
+      "prompt": "In review of a ticketing service, someone comments: \"`issue_two` takes the ID generator by const reference, so it cannot advance it; both tickets will get ID 1.\" What does the program print?",
+      "code": "#include <functional>\n#include <cstdio>\n\nvoid issue_two(const std::function<int()>& next_id) {\n  int first = next_id();\n  int second = next_id();\n  std::printf(\"%d %d\\n\", first, second);\n}\n\nint main() {\n  std::function<int()> gen = [n = 0]() mutable { return ++n; };\n  issue_two(gen);\n}",
       "options": [
         "`1 1`: a const wrapper calls a copy of the lambda",
-        "`1 2`",
-        "Ill-formed: a `mutable` lambda cannot be called through a const `function`",
-        "Undefined behavior: the lambda is modified through a const object"
+        "It does not compile: a `mutable` lambda cannot be called through a const `std::function`",
+        "Undefined behavior: the lambda is modified through a const object",
+        "`1 2`"
       ],
-      "answer": 1,
-      "explanation": "`std::function::operator()` is a const member function, but it calls the stored callable as a non-const lvalue. The mutable lambda therefore updates its own state on each call and the output is `1 2`. This is the const-correctness hole that `move_only_function<int() const>` and `copyable_function<int() const>` close by refusing such a target.",
+      "answer": 3,
+      "explanation": "`std::function::operator()` is a const member function, but it calls the stored callable as a non-const lvalue, so the mutable lambda advances its own counter and the output is `1 2`. There is no copy and no undefined behavior: the target object is not itself const. This const-correctness hole is what `move_only_function<int() const>` and `copyable_function<int() const>` close, by refusing such a target at construction.",
       "refs": [
         "[func.wrap.func.inv]"
       ]
@@ -71,67 +73,70 @@
     {
       "id": "cw-bind-copies",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <functional>\n#include <cstdio>\n\nint sub(int a, int b) { return a - b; }\n\nint main() {\n  int x = 1;\n  auto v = std::bind(sub, x, 0);\n  auto r = std::bind(sub, std::ref(x), 0);\n  x = 5;\n  std::printf(\"%d %d\\n\", v(), r());\n}",
+      "prompt": "Bug report: after a config reload raises `max_retries` from 3 to 5, the downloader still gives up after the third attempt. Which change makes `should_retry` see the reloaded value?",
+      "code": "#include <functional>\n#include <cstdio>\n\nint max_retries = 3;  // updated by the config reloader\n\nbool below_limit(int attempt, int limit) { return attempt < limit; }\n\nusing namespace std::placeholders;\nauto should_retry = std::bind(below_limit, _1, max_retries);\n\nvoid on_reload() { max_retries = 5; }\n\nint main() {\n  on_reload();\n  std::printf(\"%d\\n\", should_retry(4));  // prints 0: gives up\n}",
       "options": [
-        "`1 5`",
-        "`5 5`",
-        "`1 1`",
-        "`5 1`"
+        "Use `std::bind_back(below_limit, max_retries)` instead, since it forwards rather than copies",
+        "Bind `std::ref(max_retries)` instead of `max_retries`",
+        "Change `below_limit` to take `const int& limit`, so the bound argument is passed by reference",
+        "Bind `&max_retries`, so the binder stores a pointer to the global"
       ],
-      "answer": 0,
-      "explanation": "`std::bind` stores a decayed copy of each bound argument made at the time of the `bind` call, so `v` holds 1 regardless of later changes to `x`. Wrapping the argument in `std::ref` stores a `reference_wrapper`, which is unwrapped on the call, so `r` sees 5.",
+      "answer": 1,
+      "explanation": "`std::bind` stores a decayed copy of each bound argument when `bind` is called, so `should_retry` holds its own 3 forever. `std::ref` stores a `reference_wrapper`, which is unwrapped at call time, so the reload is seen. `bind_back` also stores decayed copies of what it binds (it forwards only the call arguments), and a reference parameter would merely bind to the stored copy; a bound `&max_retries` makes the call fail to compile against an `int` parameter.",
       "refs": [
-        "[func.bind.bind]"
+        "[func.bind.bind]",
+        "[func.bind.partial]"
       ]
     },
     {
       "id": "cw-refwrapper-rebind",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <functional>\n#include <cstdio>\n\nint main() {\n  int a = 1, b = 2;\n  std::reference_wrapper<int> r = a;\n  r = b;\n  r.get() = 7;\n  std::printf(\"%d %d\\n\", a, b);\n}",
+      "prompt": "A turn-based game loop tracks the active player with a `std::reference_wrapper`. A teammate reads `active = bob;` as \"copy Bob's stats into Alice\". What does this print?",
+      "code": "#include <functional>\n#include <cstdio>\n\nstruct Player { int score = 0; };\n\nint main() {\n  Player alice, bob;\n  std::reference_wrapper<Player> active = alice;\n  active.get().score += 5;   // Alice's turn\n  active = bob;              // end of turn\n  active.get().score += 10;  // Bob's turn\n  std::printf(\"%d %d\\n\", alice.score, bob.score);\n}",
       "options": [
-        "`2 2`",
-        "`7 2`",
-        "`1 7`",
-        "`2 7`"
+        "`15 0`",
+        "`10 0`",
+        "`5 10`",
+        "It does not compile: a `Player` cannot be assigned to a `reference_wrapper`"
       ],
       "answer": 2,
-      "explanation": "Unlike a built-in reference, assigning to a `reference_wrapper` rebinds it, so `r = b` makes `r` refer to `b` and leaves `a` untouched. The next statement writes 7 through `r` into `b`, so the output is `1 7`. The tempting `2 7` reads the assignment as copying the value into `a`.",
+      "explanation": "Assigning to a `reference_wrapper` rebinds it; unlike a built-in reference it does not assign through to the referred object. After `active = bob`, `active` refers to `bob` and `alice` keeps her 5, so the output is `5 10`. The assignment compiles because `bob` converts implicitly to a `reference_wrapper<Player>`. The teammate's reading would give `10 0`, which is what a plain `Player&` would do.",
       "refs": [
-        "[refwrap.assign]"
+        "[refwrap.assign]",
+        "[refwrap.const]"
       ]
     },
     {
       "id": "cw-mof-const-signature",
       "kind": "standardese",
-      "prompt": "Is this program well-formed in C++23?",
-      "code": "#include <functional>\n\nint main() {\n  std::move_only_function<int() const> f = [n = 0]() mutable { return ++n; };\n}",
+      "prompt": "To close the const hole in `std::function`, a refactor changes a request-ID source from `std::function<int()>` to `std::move_only_function<int() const>`. The build now fails here (C++23). Why?",
+      "code": "#include <functional>\n\nstruct RequestIds {\n  std::move_only_function<int() const> next;\n};\n\nint main() {\n  RequestIds ids{[n = 0]() mutable { return ++n; }};\n}",
       "options": [
-        "Yes: the wrapper copies the lambda and calls the copy",
-        "Yes: `mutable` lambdas are exempt from the check",
-        "Yes, and calling `f` is undefined behavior",
-        "No: the target must be invocable as a const object"
+        "With `const` in the signature, the target must be invocable as a const object, and a `mutable` lambda is not",
+        "`move_only_function` cannot hold a lambda with captures",
+        "The lambda is an lvalue here, and `move_only_function` only accepts targets passed with `std::move`",
+        "`move_only_function` is a C++26 feature"
       ],
-      "answer": 3,
-      "explanation": "In `move_only_function<R(Args...) cv ref noexcept>` the qualifiers describe how the wrapper calls its target, and the constructor is constrained so the target must be invocable that way. A `mutable` lambda has a non-const call operator, so it cannot be called as `const`, the constructor is not viable, and the program is ill-formed. `std::function` would accept the same lambda.",
+      "answer": 0,
+      "explanation": "In `move_only_function<R(Args...) cv ref noexcept(noex)>` the qualifiers say how the wrapper calls its target, and the converting constructor is constrained on the target being invocable that way. A `mutable` lambda's call operator is non-const, so it is not invocable as const and the initialization is ill-formed. The lambda here is a prvalue, captures are fine, and the wrapper is C++23; `std::function` would accept it, which is exactly the hole.",
       "refs": [
+        "[func.wrap.move.class]",
         "[func.wrap.move.ctor]"
       ]
     },
     {
       "id": "cw-invoke-result",
       "kind": "standardese",
-      "prompt": "Given `struct S { int val; };`, which of these `static_assert`s fails in C++23?",
-      "code": "#include <functional>\n#include <type_traits>\n\nstruct S { int val; };\nusing std::is_same_v;\nusing std::invoke_result_t;\n\nstatic_assert(is_same_v<invoke_result_t<int S::*, S&>, int&>);\nstatic_assert(is_same_v<invoke_result_t<int S::*, const S&>, const int&>);\nstatic_assert(is_same_v<invoke_result_t<int S::*, S>, int>);\nstatic_assert(is_same_v<invoke_result_t<int S::*, std::reference_wrapper<S>>, int&>);\n\nint main() {}",
+      "prompt": "A generic table library computes sort keys with `std::invoke(proj, row)`, where `proj` may be a pointer to data member. A colleague wrote these assertions about the key type; which one fails in C++23?",
+      "code": "#include <functional>\n#include <type_traits>\n\nstruct Row { int qty; };\nusing std::is_same_v;\nusing std::invoke_result_t;\n\nstatic_assert(is_same_v<invoke_result_t<int Row::*, Row&>, int&>);\nstatic_assert(is_same_v<invoke_result_t<int Row::*, const Row&>, const int&>);\nstatic_assert(is_same_v<invoke_result_t<int Row::*, std::reference_wrapper<Row>>, int&>);\nstatic_assert(is_same_v<invoke_result_t<int Row::*, Row>, int>);\n\nint main() {}",
       "options": [
-        "The first: a data member pointer cannot be invoked",
-        "The third: invoking on an rvalue `S` yields `int&&`, not `int`",
-        "The second: constness is dropped",
-        "The fourth: `reference_wrapper` is not an object of class `S`"
+        "The first: a pointer to data member cannot be invoked",
+        "The second: constness of the row is dropped",
+        "The third: `reference_wrapper` is not an object of class `Row`",
+        "The fourth: invoking on an rvalue `Row` yields `int&&`, not `int`"
       ],
-      "answer": 1,
-      "explanation": "INVOKE for a pointer to data member returns an expression whose value category follows the object: an lvalue object gives an lvalue, a const lvalue gives a const lvalue, and an rvalue object gives an xvalue, so the type is `int&&` and the third `static_assert` is ill-formed. A `reference_wrapper` argument is unwrapped by INVOKE, so the fourth assertion holds.",
+      "answer": 3,
+      "explanation": "INVOKE on a pointer to data member yields the member access expression, whose value category follows the object: an lvalue row gives `int&`, a const lvalue gives `const int&`, and an rvalue row gives an xvalue, so the type is `int&&` and the fourth assertion fails. A `reference_wrapper` argument is unwrapped by INVOKE, so the third holds. A projection that returns this by `decltype(auto)` therefore hands back an rvalue reference into a temporary.",
       "refs": [
         "[func.require]",
         "[func.invoke]"

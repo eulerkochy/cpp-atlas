@@ -41,6 +41,8 @@ A qualifier on the outermost level, the object itself, is **top-level**. It cont
 
 > **Mental model.** Read a declaration from the name outward, right to left: `int const* const p` is "p is a const pointer to const int". Every `const` you meet guards exactly the thing immediately to its left, or the thing to its right if nothing is on its left.
 
+::quiz const-volatile-pointer-levels
+
 ## Where qualifiers attach and where they vanish
 
 Every non-function, non-reference type `T` has four versions: `T`, `const T`, `volatile T` and `const volatile T`. References and function types cannot be cv-qualified; if a typedef or `decltype` makes it look as if they are, the qualifier is silently ignored. Arrays are the odd case: a qualifier applied to an array type attaches to its elements, and the array type is then considered to have the same qualification, so `std::is_const_v<const int[3]>` is true.
@@ -65,6 +67,8 @@ void f(const int x) {      // defines f(int); x is const in here
 ```
 
 A default-initialized const object of class type needs a user-provided default constructor or a default member initializer for every member, so `struct W { int a; }; const W w;` is ill-formed while `struct W { int a = 0; };` is fine. A const variable at namespace scope that is not `inline`, `extern` or `volatile` has internal linkage, which the translation-units-and-linkage topic explains.
+
+::quiz const-volatile-parameter-top-level
 
 ## Qualification conversions across pointer levels
 
@@ -93,6 +97,8 @@ void attack() {
 
 The rule is that if a qualifier is added at some level, `const` must also be added at every level between it and the top, excluding the top level itself. Otherwise the intermediate pointer remains writable, and you could store a pointer to a const object into a slot that the original type sees as pointing to non-const.
 > **Standardese.** [conv.qual] describes the rule through cv-decompositions of similar types. Since C++20 (P0388) the same machinery also lets an array of known bound convert to an array of unknown bound inside a pointer, so `int(*)[3]` converts to `const int(*)[]`.
+
+::quiz const-volatile-double-pointer-conversion
 
 ## Const objects and undefined modification
 
@@ -142,6 +148,8 @@ public:
 ```
 
 > **Pitfall.** [res.on.data.races] promises that standard library functions do not modify objects reached only through const arguments, so callers reasonably treat const operations as safe to run concurrently. A `mutable` cache without a mutex or an atomic breaks that assumption and turns two concurrent const calls into a data race.
+
+::quiz const-volatile-mutable-counter
 
 ## volatile: observable accesses, not threads
 
@@ -193,6 +201,8 @@ int arr[n];              // OK: const integral with a constant initializer
 ```
 
 For member functions the link was cut in C++14: a `constexpr` non-static member function is no longer implicitly `const`, so calling one on a const object needs an explicit `const`. Constant evaluation in depth is the constant-expressions topic's subject.
+
+::quiz const-volatile-constexpr-pointer
 
 ## What to remember
 

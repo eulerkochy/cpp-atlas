@@ -18,6 +18,7 @@ import {
   TopicAtlasInset,
   type TopicAtlasInsetProps,
 } from "@/components/TopicAtlasInset";
+import { TopicChecklist } from "@/components/TopicChecklist";
 import { TopicMarkdown } from "@/components/TopicMarkdown";
 import { AllQuestions, TopicQuizRunner } from "@/components/TopicQuizRunner";
 import {
@@ -36,6 +37,7 @@ import {
   getTopic,
   standardRefToUrl,
 } from "@/lib/topics";
+import { extractInlineQuizIds } from "@/types/topics";
 
 const roundTenth = (n: number) => Math.round(n * 10) / 10;
 
@@ -349,6 +351,23 @@ async function TopicLoader({
     clauses: topic.standard,
   };
 
+  const questionIds = new Set(topic.questions.map((q) => q.id));
+  const inlineIds = extractInlineQuizIds(topic.body).filter((id) =>
+    questionIds.has(id)
+  );
+  const inlineSet = new Set(inlineIds);
+  const promptById = new Map(topic.questions.map((q) => [q.id, q.prompt]));
+  const checklistItems = [
+    ...inlineIds.map((id) => ({
+      id,
+      prompt: promptById.get(id) ?? id,
+      inline: true,
+    })),
+    ...topic.questions
+      .filter((q) => !inlineSet.has(q.id))
+      .map((q) => ({ id: q.id, prompt: q.prompt, inline: false })),
+  ];
+
   const readPanel = (
     <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_16rem] xl:gap-12">
       <aside className="hidden lg:block">
@@ -360,7 +379,14 @@ async function TopicLoader({
       </aside>
 
       <div className="min-w-0 space-y-10">
-        <TopicMarkdown content={topic.body} />
+        <TopicChecklist slug={topic.slug} items={checklistItems} />
+
+        <TopicMarkdown
+          content={topic.body}
+          questions={topic.questions}
+          topicSlug={topic.slug}
+          topicTitle={topic.title}
+        />
 
         <TopicViewSwitcher
           hasMap={Boolean(topic.map)}

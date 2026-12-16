@@ -64,6 +64,8 @@ void demo() {
 }
 ```
 
+::quiz three-way-comparison-category-conversion
+
 ## The built-in `<=>`
 
 For integers, enumerations and pointers, the built-in `<=>` yields `std::strong_ordering`. For floating-point operands it yields `std::partial_ordering`. Arithmetic operands go through the usual arithmetic conversions first, but with a twist that makes `<=>` stricter than `<`: if the conversion would be narrowing, other than integer to floating point, the program is ill-formed.
@@ -76,6 +78,8 @@ bool old_way = -1 < 1u;              // compiles: -1 becomes a huge unsigned, so
 ```
 
 When the narrowing operand is a variable rather than a constant, Clang rejects it but GCC only warns by default and needs `-pedantic-errors` to reject it, so do not use GCC's acceptance as evidence. For pointers, the built-in comparison has an unspecified result for pointers into unrelated objects, just as `<` does.
+
+::quiz three-way-comparison-nan-unordered
 
 ## Defaulted `<=>` and `==`
 
@@ -116,6 +120,10 @@ A defaulted comparison is also deleted when the class has a reference member or 
 
 > **Pitfall.** A hand-written `operator<=>` gives you `<`, `<=`, `>` and `>=` but not `==` or `!=`. Add `bool operator==(const T&) const = default;` or write `==` yourself.
 
+::quiz three-way-comparison-no-eq-from-spaceship
+
+::quiz three-way-comparison-deduced-category
+
 ## Rewritten and reversed candidates
 
 For a relational expression `a < b`, overload resolution considers, in addition to every `operator<`, the rewritten candidates `(a <=> b) < 0` and, reversed, `0 < (b <=> a)`. For `a != b` it considers `!(a == b)` and `!(b == a)`. For `a == b` it adds the reversed `b == a`. This is why one member `operator==(int) const` makes both `s == 42` and `42 == s` work.
@@ -137,6 +145,8 @@ static_assert(Id{1} != 2);      // rewritten: !(Id{1} == 2)
 When a rewritten or reversed candidate ties with an ordinary one on conversions, [over.match.best] prefers the ordinary candidate, and prefers a non-reversed rewrite over a reversed one. A rewritten `!=` or reversed `==` must return `bool`; if the selected `operator==` returns something else, the program is ill-formed.
 
 > **Standardese.** [over.match.oper] defines the rewritten candidates. For `x < y` and the other relational operators they are the `operator<=>` functions, tried as `x <=> y` and reversed as `y <=> x`. For `x != y` they are the `operator==` functions, tried both ways round. For `x == y` they are the reversed `y == x`, and for `x <=> y` the reversed `y <=> x`, used as `0 <=> (y <=> x)`.
+
+::quiz three-way-comparison-rewritten-ne
 
 ## What C++20 broke
 

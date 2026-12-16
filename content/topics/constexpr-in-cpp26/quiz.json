@@ -3,16 +3,16 @@
     {
       "id": "constexpr-in-cpp26-void-cast",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what is true of this program?",
-      "code": "constexpr int roundtrip() {\n  int x = 42;\n  void* p = &x;\n  return *static_cast<int*>(p);\n}\n\nstatic_assert(roundtrip() == 42);\n\nint main() {}",
+      "prompt": "A colleague builds a compile-time unit-conversion table on a tiny `function_ref`-style callback. A reviewer comments that the `void*` round-trip means `convert` can never appear in a `static_assert`. Under the C++26 draft, who is right?",
+      "code": "struct Scaler { int factor; };\n\nstruct Callback {\n  void* object;\n  int (*invoke)(void*, int);\n};\n\nconstexpr int invoke_scaler(void* obj, int value) {\n  return static_cast<Scaler*>(obj)->factor * value;\n}\n\nconstexpr int convert(int value) {\n  Scaler to_millis{1000};\n  Callback cb{&to_millis, invoke_scaler};\n  return cb.invoke(cb.object, value);\n}\n\nstatic_assert(convert(3) == 3000);\n\nint main() {}",
       "options": [
-        "Ill-formed: a cast from `void*` is never allowed in a constant expression",
-        "Ill-formed: `static_cast` from `void*` must be written as `reinterpret_cast`",
-        "Well-formed: the `void*` points to an `int`, so casting it back to `int*` is allowed",
-        "Undefined behavior, because the type information is lost in `void*`"
+        "The reviewer: a cast from `void*` to an object pointer type is never part of a core constant expression",
+        "The colleague: `obj` points to a `Scaler`, so casting it back to `Scaler*` is allowed in a constant expression",
+        "The reviewer: a call through a function pointer cannot be evaluated at compile time",
+        "Neither: it compiles, but the read through the cast pointer is undefined behavior, so the assertion's result is unspecified"
       ],
-      "answer": 2,
-      "explanation": "C++26 (P2738R1) allows a conversion from `void*` to an object pointer type in a constant expression when the pointer is null or points to an object whose type is similar to the target type. Here it points to an `int` and is cast to `int*`, so the assertion is a valid constant expression. The first option was the rule through C++23. A cast to an unrelated type such as `short*` is still not a constant expression, and `reinterpret_cast` is still banned outright.",
+      "answer": 1,
+      "explanation": "C++26 (P2738R1) allows a conversion from `void*` to an object pointer type during constant evaluation when the pointer is null or points to an object whose type is similar to the target. Here `obj` points to the local `Scaler`, so the cast and the read are fine and the assertion holds. The reviewer's rule was true through C++23, which is why it is tempting. Calls through pointers to constexpr functions have been allowed since C++11, and a cast to an unrelated type such as `int*` would still be rejected, not silently undefined.",
       "refs": [
         "[expr.const.core]",
         "[expr.static.cast]"
@@ -21,16 +21,16 @@
     {
       "id": "constexpr-in-cpp26-caught-exception",
       "kind": "warmup",
-      "prompt": "In C++26, is this program well-formed?",
-      "code": "#include <stdexcept>\n\nconstexpr int digit(char c) {\n  if (c < '0' || c > '9') throw std::invalid_argument(\"not a digit\");\n  return c - '0';\n}\n\nconstexpr int digit_or(char c, int fallback) {\n  try { return digit(c); }\n  catch (const std::invalid_argument&) { return fallback; }\n}\n\nstatic_assert(digit_or('x', -1) == -1);\n\nint main() {}",
+      "prompt": "On a compile-time config parser, a reviewer asks for the exceptions to be replaced with error codes \"because any `throw` makes `port_or` unusable in a `static_assert`\". The project builds as C++26. What actually happens with this code?",
+      "code": "#include <stdexcept>\n#include <string_view>\n\nconstexpr int parse_port(std::string_view text) {\n  if (text.empty()) throw std::invalid_argument(\"empty port\");\n  int port = 0;\n  for (char c : text) {\n    if (c < '0' || c > '9') throw std::invalid_argument(\"bad digit in port\");\n    port = port * 10 + (c - '0');\n    if (port > 65535) throw std::out_of_range(\"port above 65535\");\n  }\n  return port;\n}\n\nconstexpr int port_or(std::string_view text, int fallback) {\n  try { return parse_port(text); }\n  catch (const std::exception&) { return fallback; }\n}\n\nstatic_assert(port_or(\"8080\", 0) == 8080);\nstatic_assert(port_or(\"80x0\", 443) == 443);\n\nint main() {}",
       "options": [
-        "Yes: the exception is thrown and caught within the constant evaluation",
-        "No: a throw-expression is never a core constant expression",
-        "No: `std::invalid_argument` is not a literal type, so it cannot be constructed at compile time",
-        "Yes, but only because the compiler skips the `throw` in constant evaluation"
+        "Ill-formed: a throw-expression is never part of a core constant expression",
+        "Only the first assertion is valid: once a `throw` is evaluated the call is not constant, even if a handler catches it",
+        "Well-formed: the exception is thrown and caught inside the evaluation, so both assertions pass",
+        "Ill-formed: `std::invalid_argument` owns a string, so it cannot be constructed during constant evaluation"
       ],
-      "answer": 0,
-      "explanation": "P3068R6 lets an exception be thrown and caught during constant evaluation, provided the exception object and any copies of it are destroyed before the evaluation ends. Here the handler in `digit_or` catches it, so the whole call is a constant expression with value -1. The `std::invalid_argument` objection was true before C++26, but P3378R2 made the `<stdexcept>` classes constexpr. An exception that escaped, as in `constexpr int bad = digit('x');`, would still make the initialization ill-formed.",
+      "answer": 2,
+      "explanation": "P3068R6 lets an exception be thrown, unwound and caught during constant evaluation, provided the exception object is destroyed before the evaluation ends. In the second assertion the handler in `port_or` catches the `invalid_argument`, so the call is a constant expression with value 443. The objection about `std::invalid_argument` held before C++26, but P3378R2 made the `<stdexcept>` classes constexpr. Only an exception that escapes, as in `constexpr int p = parse_port(\"80x0\");`, still makes the initialization ill-formed. GCC 16 accepts both assertions; Clang 21 does not implement constexpr exceptions and rejects the second.",
       "refs": [
         "[expr.const.core]",
         "[except.throw]",
@@ -40,16 +40,16 @@
     {
       "id": "constexpr-in-cpp26-static-assert-message",
       "kind": "warmup",
-      "prompt": "In C++26, what happens, and what text does the standard's recommended practice say the diagnostic should include?",
-      "code": "#include <cstddef>\n\nstruct Msg {\n  constexpr std::size_t size() const { return 5; }\n  constexpr const char* data() const { return \"hello world\"; }\n};\n\nstatic_assert(sizeof(char) == 2, Msg{});\n\nint main() {}",
+      "prompt": "A bug report says the CI error for this packet-layout check shows a cut-off message. The project builds as C++26. What text does the standard's recommended practice say the diagnostic should include?",
+      "code": "#include <cstddef>\n\nstruct LayoutMessage {\n  constexpr std::size_t size() const { return 6; }\n  constexpr const char* data() const { return \"packet header exceeds 16 bytes\"; }\n};\n\nconstexpr std::size_t max_header_bytes = 16;\nconstexpr std::size_t header_bytes = 4 + 4 + 8 + 2;  // seq, timestamp, checksum, flags\n\nstatic_assert(header_bytes <= max_header_bytes, LayoutMessage{});\n\nint main() {}",
       "options": [
-        "Ill-formed, and the diagnostic should include `hello world`",
-        "Ill-formed, and the diagnostic should include `hello`",
-        "Ill-formed, because a `static_assert` message must be a string literal",
-        "Well-formed, because the message object makes the assertion non-fatal"
+        "`packet header exceeds 16 bytes`, because `data()` points to a null-terminated string",
+        "No message: the declaration is ill-formed because the message object is not a string literal",
+        "No message: the declaration is ill-formed because `size()` disagrees with the string's length",
+        "`packet`: the first `size()` code units starting at `data()`"
       ],
-      "answer": 1,
-      "explanation": "`sizeof(char)` is 1 by definition, so the assertion fails and the program is ill-formed. Since C++26 (P2741R3), the message can be any constant expression with `size()` and `data()` members. Its text is the first `size()` code units starting at `data()`, which here is `hello`, not the whole null-terminated string. The string-literal-only rule held through C++23.",
+      "answer": 3,
+      "explanation": "18 is greater than 16, so the assertion fails and the program is ill-formed either way; the question is what the message is. Since C++26 (P2741R3) the message may be any constant expression with `size()` and `data()` members, and its text is exactly `size()` code units starting at `data()`, which here is `packet`. Nothing requires `size()` to match the null-terminated length, so the stale `6` is the bug, and the string-literal-only rule ended with C++23.",
       "refs": [
         "[dcl.pre]"
       ]
@@ -57,16 +57,16 @@
     {
       "id": "constexpr-in-cpp26-ref-to-local",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft N5050, which of the two declarations in `f` is ill-formed?",
-      "code": "void f() {\n  int x = 0;\n  constexpr int& r = x;         // #1\n  static constexpr int& s = x;  // #2\n  (void)r; (void)s;\n}\n\nint main() {}",
+      "prompt": "In a game loop, a developer adds two `constexpr` references to a local frame budget. GCC 16 rejects both lines. Under the C++26 draft N5050, which declaration is actually ill-formed?",
+      "code": "void run_frame() {\n  int frame_budget_us = 16'666;\n  constexpr int& budget = frame_budget_us;         // #1\n  static constexpr int& cached = frame_budget_us;  // #2\n  (void)budget; (void)cached;\n}\n\nint main() {}",
       "options": [
-        "Neither",
-        "Only #1",
+        "Both, because a `constexpr` reference must refer to an object with static storage duration",
         "Only #2",
-        "Both"
+        "Neither",
+        "Only #1"
       ],
-      "answer": 2,
-      "explanation": "P2686R5 made an automatic object constexpr-referenceable from points in the same function invocation, so a `constexpr` reference to the local `x` is allowed (#1). A `static` reference outlives the invocation, and the draft checks it against the nearest namespace-scope point after the declaration, where `x` is not constexpr-referenceable, so #2 is ill-formed. N5050 uses this exact pair as an example in [dcl.constexpr]. \"Both\" is the C++23 answer, and it is also what GCC 16 does, because GCC has not implemented this part of P2686.",
+      "answer": 1,
+      "explanation": "P2686R5 made an automatic object constexpr-referenceable from points in the same function invocation, so #1 may bind to the local. A `static` reference outlives the invocation, so the draft also checks it at the nearest following namespace-scope point, where `frame_budget_us` is not constexpr-referenceable, and #2 is ill-formed. N5050 uses the same pair as an example. \"Both\" is the C++23 rule and is also what GCC 16 does, because GCC has not implemented this part of P2686; Clang 21 has not either.",
       "refs": [
         "[dcl.constexpr]",
         "[expr.const.init]"
@@ -75,16 +75,16 @@
     {
       "id": "constexpr-in-cpp26-current-exception",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft N5050, is this program well-formed?",
-      "code": "#include <exception>\n\nconstexpr bool handling() {\n  try {\n    throw 1;\n  } catch (...) {\n    return std::current_exception() != nullptr;\n  }\n}\n\nstatic_assert(handling());\n\nint main() {}",
+      "prompt": "A developer adds `std::current_exception()` to the handler of a compile-time validator so the error can be passed to the logger later, citing P3068's list of new constexpr functions. Under the C++26 draft N5050, what happens to the `static_assert`?",
+      "code": "#include <exception>\n#include <stdexcept>\n\nconstexpr bool valid_retry_count(int retries) {\n  try {\n    if (retries < 0) throw std::invalid_argument(\"negative retry count\");\n    return true;\n  } catch (...) {\n    std::exception_ptr err = std::current_exception();  // hand to the logger later\n    (void)err;\n    return false;\n  }\n}\n\nstatic_assert(!valid_retry_count(-1));\n\nint main() {}",
       "options": [
-        "Yes: P3068 made `std::current_exception` constexpr",
-        "No: a `catch (...)` handler cannot appear in a constexpr function",
-        "Yes, but the value of `handling()` is unspecified",
-        "No: `std::current_exception` is not constexpr, so calling it is not a constant expression"
+        "It is ill-formed: `std::current_exception` is not constexpr in N5050, so the call disqualifies the evaluation",
+        "It compiles: P3068 made `std::current_exception` constexpr, and `err` is destroyed before the evaluation ends",
+        "It is ill-formed: a `catch (...)` handler may not appear in a constexpr function",
+        "It compiles, but only because `err` is never rethrown"
       ],
-      "answer": 3,
-      "explanation": "P3068 originally marked `std::current_exception` and `std::uncaught_exceptions` constexpr. Because both read global exception state, P3842R2 removed that before C++26 was finalized, and in N5050 only an exposition-only constexpr helper remains. Calling a non-constexpr function disqualifies the expression, so the `static_assert` is ill-formed. Throwing, catching and `throw;` are still fine, which is why the first option is tempting. GCC 16 rejects the call to the non-constexpr function.",
+      "answer": 0,
+      "explanation": "P3068 originally marked `std::current_exception` and `std::uncaught_exceptions` constexpr, but because both read global exception state, P3842R2 removed that before C++26 was finalized. Calling a non-constexpr function disqualifies the evaluation, so the `static_assert` is ill-formed. The second option is tempting because throwing, catching, `throw;`, `make_exception_ptr` and `rethrow_exception` all remain usable. GCC 16 rejects the call for exactly this reason.",
       "refs": [
         "[propagation]",
         "[exception.syn]",
@@ -94,16 +94,16 @@
     {
       "id": "constexpr-in-cpp26-cmath",
       "kind": "tricky",
-      "prompt": "In C++26, on an implementation that uses IEEE 754 `double`, which of these declarations is ill-formed?",
-      "code": "#include <cmath>\n\nconstexpr double a = std::sqrt(2.0);\nconstexpr double b = std::sqrt(-1.0);\n\nint main() {}",
+      "prompt": "A sensor-calibration table uses `std::sqrt(-1.0)` as a NaN sentinel for uncalibrated channels. The project builds as C++26 on an implementation with IEEE 754 `double`. Which declaration is ill-formed?",
+      "code": "#include <cmath>\n\nconstexpr double gain = std::sqrt(2.0);\nconstexpr double missing = std::sqrt(-1.0);  // sentinel for an uncalibrated channel\n\nint main() {}",
       "options": [
-        "Neither: both calls return a value, so both are constant",
-        "Only `b`: it raises `FE_INVALID`",
-        "Only `a`: its result is inexact, so it is not a constant",
+        "Neither: both calls return a value, so both are constants",
+        "Only `gain`: its result is inexact, so it is not a constant",
+        "Only `missing`: `sqrt(-1.0)` raises `FE_INVALID`, which makes it a non-constant library call",
         "Both: `<cmath>` functions are not constexpr"
       ],
-      "answer": 1,
-      "explanation": "P1383R2 made most of `<cmath>` constexpr. [library.c] says a call is a non-constant library call if it raises a floating-point exception other than `FE_INEXACT`. `sqrt(2.0)` raises only `FE_INEXACT`, so `a` is fine. `sqrt(-1.0)` raises `FE_INVALID` under Annex F, so `b` is not constant-initialized, even though at run time the call would just return a NaN. The \"Both\" answer describes C++23, where only a small set of functions such as `fabs` were constexpr.",
+      "answer": 2,
+      "explanation": "P1383R2 made most of `<cmath>` constexpr, and [library.c] says a call is a non-constant library call if it raises a floating-point exception other than `FE_INEXACT`. `sqrt(2.0)` raises only `FE_INEXACT`, so `gain` is fine, while `sqrt(-1.0)` raises `FE_INVALID` under Annex F, so `missing` is not constant-initialized even though at run time the call just returns a NaN. Use `std::numeric_limits<double>::quiet_NaN()` for the sentinel. \"Both\" describes C++23; GCC 16 rejects only `missing`, while Clang 21 with libc++ still rejects both because it has not implemented P1383.",
       "refs": [
         "[library.c]",
         "[c.math]",
@@ -113,16 +113,16 @@
     {
       "id": "constexpr-in-cpp26-static-assert-unevaluated",
       "kind": "standardese",
-      "prompt": "Under the C++26 draft, is this declaration well-formed?",
-      "code": "#include <cstddef>\n\nstd::size_t runtime_size();\n\nstruct RT {\n  std::size_t size() const { return runtime_size(); }\n  const char* data() const { return \"x\"; }\n};\n\nstatic_assert(sizeof(int) >= 1, RT{});\n\nint main() {}",
+      "prompt": "A shared header compiles with GCC 16, but Clang 21 reports `-Winvalid-static-assert-message` as an error, because the message type gets its length from a function defined at build time. Under the C++26 draft, is the declaration well-formed?",
+      "code": "#include <cstddef>\n\nstd::size_t build_label_length();  // defined in a generated .cpp file\n\nstruct BuildLabel {\n  std::size_t size() const { return build_label_length(); }\n  const char* data() const { return \"telemetry-v2\"; }\n};\n\nstatic_assert(sizeof(long long) >= sizeof(int), BuildLabel{});\n\nint main() {}",
       "options": [
-        "Yes: the condition is true, so the message is an unevaluated operand",
-        "No: `size()` must be a converted constant expression",
-        "No: `RT` is not a literal type",
-        "Yes, but only if `runtime_size()` is defined"
+        "No: `size()` must be a converted constant expression even when the assertion passes",
+        "No: `BuildLabel` has no constexpr members, so it cannot be a `static_assert` message",
+        "Yes: the condition is true, so the message is an unevaluated operand and only its conversions are checked",
+        "Yes, but only if `build_label_length` is defined in the same translation unit"
       ],
-      "answer": 0,
-      "explanation": "[dcl.pre] only requires that `M.size()` be implicitly convertible to `std::size_t` and that `M.data()` be implicitly convertible to `const char*`, which is true here. The constant-expression requirements on `size()` and `data()` apply only when the assertion fails. When the condition is true, the declaration has no effect and the message is an unevaluated operand, so nothing is odr-used. GCC 16 accepts the declaration. Clang 21 reports it through a warning that is an error by default, `-Winvalid-static-assert-message`, which is stricter than the draft.",
+      "answer": 2,
+      "explanation": "[dcl.pre] requires only that `M.size()` be implicitly convertible to `std::size_t` and `M.data()` to `const char*`. The constant-expression requirements on them apply only when the assertion fails. When the condition is true, the message is an unevaluated operand, so nothing is odr-used and `build_label_length` need not be defined anywhere. GCC 16 follows the draft here; Clang 21's default error is stricter than the draft.",
       "refs": [
         "[dcl.pre]",
         "[expr.context]"
@@ -131,15 +131,16 @@
     {
       "id": "constexpr-in-cpp26-is-within-lifetime",
       "kind": "standardese",
-      "prompt": "Which statement about `std::is_within_lifetime` matches the C++26 draft?",
+      "prompt": "Reviewing a one-byte `OptBool`, a teammate proposes dropping the `if consteval` branch and calling `std::is_within_lifetime(&b)` everywhere, \"so run time and compile time share one path\". Which statement about the C++26 draft's `std::is_within_lifetime` settles the review?",
+      "code": "#include <type_traits>\n\nstruct OptBool {\n  union { bool b; char c; };\n  constexpr OptBool() : c(2) {}\n  constexpr OptBool(bool x) : b(x) {}\n  constexpr bool has_value() const {\n    if consteval { return std::is_within_lifetime(&b); }\n    else { return c != 2; }\n  }\n};",
       "options": [
-        "It is `constexpr`, and at run time it inspects the object's bytes to find the active union member",
-        "It reads `*p` and returns `false` instead of failing if the read would be undefined",
-        "It is `consteval`, returns whether `p` points to an object within its lifetime, and does not read the object",
-        "It works for any pointer, including pointers to globals that are not usable in constant expressions"
+        "It is `constexpr`, so the single path works: at run time it inspects the object's bytes to find the active member",
+        "It reads `*p` and returns `false` instead of failing when the read would be undefined",
+        "It works on any pointer, including pointers to globals that are not usable in constant expressions",
+        "It is `consteval` and answers without reading the object, so a run-time path still needs the sentinel check"
       ],
-      "answer": 2,
-      "explanation": "[meta.const.eval] declares `template<class U = void, class T> consteval bool is_within_lifetime(const T* p) noexcept`. It returns true if `p` points to an object within its lifetime, without performing a read, which is how it can detect the active member of a union. Because it is `consteval`, run-time code needs `if consteval` and a separate path. A call is ill-formed unless `p` points to an object usable in constant expressions or to one whose complete object's lifetime began within the evaluation. That rules out the last option.",
+      "answer": 3,
+      "explanation": "[meta.const.eval] declares `template<class U = void, class T> consteval bool is_within_lifetime(const T* p) noexcept`. It returns whether `p` points to an object within its lifetime without reading it, which is how it detects the active union member during constant evaluation. Because it is `consteval`, there is no run-time version, so `has_value()` keeps `if consteval` and the byte check. A call is also ill-formed unless `p` points to an object usable in constant expressions or one whose complete object's lifetime began within the evaluation, which rules out the third option.",
       "refs": [
         "[meta.const.eval]",
         "[basic.life]"

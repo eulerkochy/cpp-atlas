@@ -3,16 +3,16 @@
     {
       "id": "ii-reserve-then-push",
       "kind": "warmup",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3};\n  v.reserve(100);\n  auto it = v.begin();\n  v.push_back(4);\n  std::cout << *it << '\\n';\n}",
+      "prompt": "A reviewer flags this telemetry batcher: \"`push_back` invalidates iterators, so `first` is dangling.\" The author points at the `reserve(64)`. Who is right?",
+      "code": "#include <iostream>\n#include <vector>\n\nstruct Sample { int sensor_id; double value; };\n\nint main() {\n  std::vector<Sample> batch;\n  batch.reserve(64);\n  batch.push_back({7, 21.5});\n  auto first = batch.begin();\n  for (int i = 0; i < 10; ++i)\n    batch.push_back({i, i * 1.0});\n  std::cout << first->sensor_id << '\\n';\n}",
       "options": [
-        "It prints 1",
-        "Undefined behavior: `push_back` invalidates all iterators",
-        "It prints 4",
-        "Implementation-defined"
+        "The reviewer: every `push_back` invalidates all iterators, so reading through `first` is undefined behavior",
+        "The author: no append reallocates while the size stays within the reserved capacity, so `first` is valid and it prints 7",
+        "The author, but only because `Sample` is trivially copyable; with a `std::string` member the vector could still reallocate",
+        "Neither: the read is defined, but which sensor id it prints is unspecified"
       ],
-      "answer": 0,
-      "explanation": "After `reserve(100)`, no reallocation takes place until the size would exceed the capacity. Appending a fourth element therefore leaves every iterator before the insertion point valid, so `it` still refers to the element 1. Only `end()` is invalidated. The second option would be right if `push_back` had to reallocate.",
+      "answer": 1,
+      "explanation": "After `reserve(64)` the standard guarantees no reallocation until the size would exceed `capacity()`, and eleven elements fit. Without reallocation, `push_back` invalidates only iterators at or after the insertion point, which for an append means just `end()`, so `first` still names the sample with id 7. The reviewer's rule is the one for a reallocating append, and the element type plays no part in when reallocation happens.",
       "refs": [
         "[vector.capacity]",
         "[vector.modifiers]"
@@ -21,15 +21,15 @@
     {
       "id": "ii-list-erase",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <iterator>\n#include <list>\n\nint main() {\n  std::list<int> l{1, 2, 3};\n  auto a = l.begin();\n  auto b = std::next(a);\n  auto c = std::next(b);\n  l.erase(b);\n  std::cout << *a << ' ' << *c << '\\n';\n}",
+      "prompt": "In an LRU cache, a colleague insists that after evicting one entry from the `std::list`, every iterator stored in the lookup map must be rebuilt. What does this program do?",
+      "code": "#include <iostream>\n#include <list>\n#include <string>\n#include <unordered_map>\n\nint main() {\n  std::list<std::string> recency{\"index.html\", \"app.js\", \"logo.png\"};\n  std::unordered_map<std::string, std::list<std::string>::iterator> where;\n  for (auto it = recency.begin(); it != recency.end(); ++it) where[*it] = it;\n\n  recency.erase(where[\"app.js\"]);  // evict\n  where.erase(\"app.js\");\n\n  std::cout << *where[\"index.html\"] << ' ' << *where[\"logo.png\"] << '\\n';\n}",
       "options": [
-        "Undefined behavior: `erase` invalidates every iterator",
-        "Undefined behavior: `erase` invalidates iterators after the erased element",
-        "1 3"
+        "It prints `index.html logo.png`: only the evicted node's iterator was invalidated",
+        "Undefined behavior: `list::erase` invalidates every iterator into the list",
+        "Undefined behavior for `logo.png` only: iterators after the erased node are invalidated"
       ],
-      "answer": 2,
-      "explanation": "`list` has one node per element and erasing one node touches only its neighbours' links. Only iterators and references to the erased element are invalidated, so `a` and `c` are still valid and the output is `1 3`. The other options describe `vector::erase`, where elements after the erase point shift.",
+      "answer": 0,
+      "explanation": "A `list` keeps one node per element, and erasing a node only relinks its neighbours; no other node moves. So `list::erase` invalidates only iterators and references to the erased element, and the stored iterators for the other two files stay valid. The \"after the erased element\" rule belongs to `vector`, where later elements shift down; this stability is exactly why LRU caches pair a `list` with a map of iterators.",
       "refs": [
         "[list.modifiers]",
         "[container.reqmts]"
@@ -38,16 +38,16 @@
     {
       "id": "ii-range-for-push-back",
       "kind": "warmup",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3};\n  for (int x : v)\n    if (x == 2) v.push_back(4);\n}",
+      "prompt": "A game loop crashed when slimes split mid-tick. The fix under review adds the `reserve` line so that `push_back` can no longer reallocate. Is the loop correct now?",
+      "code": "#include <vector>\n\nstruct Entity { int hp; bool splits; };\n\nvoid tick(std::vector<Entity>& world) {\n  world.reserve(world.size() * 2);  // the proposed fix\n  for (Entity& e : world)\n    if (e.splits && e.hp > 1) {\n      e.hp /= 2;\n      world.push_back({e.hp, false});\n    }\n}\n\nint main() {\n  std::vector<Entity> world{{10, true}, {4, false}, {6, true}};\n  tick(world);\n}",
       "options": [
-        "It visits 1, 2, 3 and then 4",
-        "Undefined behavior: the loop's cached `end()` iterator is invalidated",
-        "It visits 1, 2, 3 and stops, because the range was fixed on entry",
-        "Ill-formed: a container cannot be modified inside a range-for"
+        "Yes: without reallocation every iterator and reference the loop uses stays valid",
+        "Yes, and the spawned entities are visited too, because range-for re-reads `end()` on each iteration",
+        "No: modifying a container inside a range-for over it is ill-formed",
+        "No: range-for saved `end()` before the loop, and every `push_back` invalidates it, so the loop still has undefined behavior"
       ],
-      "answer": 1,
-      "explanation": "A range-for evaluates `begin()` and `end()` once, then keeps using those iterators. `push_back` invalidates `end()` even when it does not reallocate, and invalidates every iterator when it does, so the loop increments and compares invalidated iterators. The third option is the intuition the standard does not back, and the fourth is wrong because the code compiles.",
+      "answer": 3,
+      "explanation": "A range-for evaluates `begin()` and `end()` once and then compares against the saved end iterator. `push_back` invalidates the past-the-end iterator even when it does not reallocate, so the next comparison uses an invalidated iterator. The `reserve` keeps `e` and the loop's current iterator valid, which is why the first option is tempting, but `end()` is the one iterator it cannot save. An index loop over `world.size()` captured up front, or collecting spawns in a separate vector, fixes it.",
       "refs": [
         "[vector.modifiers]",
         "[stmt.ranged]"
@@ -56,16 +56,16 @@
     {
       "id": "ii-deque-erase-front",
       "kind": "tricky",
-      "prompt": "What does the standard guarantee this program prints?",
-      "code": "#include <deque>\n#include <iostream>\n\nint main() {\n  std::deque<int> d{1, 2, 3, 4};\n  auto it = d.begin() + 2;  // refers to 3\n  d.erase(d.begin());\n  std::cout << *it << '\\n';\n}",
+      "prompt": "An order dispatcher holds an iterator and a reference into its `std::deque` of pending orders, then pops the filled order off the front. A reviewer who knows `vector` well says both are now stale. What does the standard guarantee?",
+      "code": "#include <deque>\n#include <iostream>\n#include <string>\n\nstruct Order { int id; std::string symbol; };\n\nint main() {\n  std::deque<Order> pending{{101, \"AAPL\"}, {102, \"MSFT\"}, {103, \"NVDA\"}, {104, \"TSLA\"}};\n  auto next_big = pending.begin() + 2;  // order 103\n  Order& last = pending.back();         // order 104\n  pending.pop_front();                  // order 101 filled\n  std::cout << next_big->id << ' ' << last.id << '\\n';\n}",
       "options": [
-        "4",
-        "Unspecified",
-        "Undefined behavior: erase invalidates all deque iterators",
-        "3"
+        "It prints `104 104`: the remaining orders shift down one slot, as in a vector",
+        "Undefined behavior: any erase from a deque invalidates all iterators, though `last` survives",
+        "It prints `103 104`: erasing the first element invalidates only iterators and references to that element",
+        "Undefined behavior: `pop_front` invalidates every iterator and reference into the deque"
       ],
-      "answer": 3,
-      "explanation": "Erasing the first element of a `deque` (but not the last) invalidates only iterators and references to the erased element, because the other elements do not move. `it` still refers to the element 3. The third option is the rule for erasing in the middle, where every iterator is invalidated; the first imagines elements shifting down as in a `vector`.",
+      "answer": 2,
+      "explanation": "Removing the first element of a `deque` (when it is not also the last) invalidates only iterators and references to the erased element, because nothing shifts: the front slot is simply abandoned. So `next_big` still names order 103 and `last` still names order 104. Invalidating every iterator is the rule for an insertion at either end or an erase in the middle, and the vector-style shift never happens at the front of a deque.",
       "refs": [
         "[deque.modifiers]"
       ]
@@ -73,16 +73,16 @@
     {
       "id": "ii-rehash-ref",
       "kind": "tricky",
-      "prompt": "Which of the two uses after `reserve` is valid?",
-      "code": "#include <iostream>\n#include <unordered_map>\n\nint main() {\n  std::unordered_map<int, int> m{{1, 10}};\n  auto it = m.find(1);\n  int& r = it->second;\n  m.reserve(1000);\n  std::cout << r << '\\n';          // use A\n  std::cout << it->second << '\\n'; // use B\n}",
+      "prompt": "A request handler looks up session 42, then a burst of logins inserts four thousand new sessions before it records the request. Which of the two updates can the code rely on?",
+      "code": "#include <iostream>\n#include <string>\n#include <unordered_map>\n\nstruct Session { std::string user; int requests = 0; };\n\nint main() {\n  std::unordered_map<int, Session> sessions{{42, {\"ada\"}}};\n  auto it = sessions.find(42);\n  Session& s = it->second;\n  for (int id = 1000; id < 5000; ++id)  // burst of new logins\n    sessions.emplace(id, Session{\"guest\"});\n  ++s.requests;                         // use A\n  ++it->second.requests;                // use B\n  std::cout << s.requests << '\\n';\n}",
       "options": [
-        "Both",
-        "Only A",
         "Only B",
-        "Neither"
+        "Neither",
+        "Both",
+        "Only A"
       ],
-      "answer": 1,
-      "explanation": "`reserve` may rehash, and a rehash invalidates all iterators but not pointers or references to elements, because the elements live in nodes that are not moved. Use A is valid and use B is undefined behavior. The tempting answer \"Both\" assumes that if the element survives, the iterator does too.",
+      "answer": 3,
+      "explanation": "Inserting into an unordered container may rehash, and with thousands of insertions under the default `max_load_factor` of 1.0 it will. A rehash invalidates all iterators, because they walk the bucket array that is rebuilt, but not pointers or references, because the element nodes do not move. Use A is therefore always valid and use B is undefined behavior once a rehash occurred. \"Both\" assumes that an iterator survives whenever its element does.",
       "refs": [
         "[unord.req]",
         "[container.reqmts]"
@@ -91,16 +91,16 @@
     {
       "id": "ii-vector-swap",
       "kind": "tricky",
-      "prompt": "What does the standard guarantee this program prints?",
-      "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> a{1, 2, 3}, b{4, 5};\n  auto it = a.begin();\n  a.swap(b);\n  std::cout << *it << ' ' << (it == b.begin()) << '\\n';\n}",
+      "prompt": "A renderer keeps a `cursor` into the displayed frame buffer and swaps the two buffers to present a frame. A teammate expects `cursor` to point into the new frame afterwards. What does the standard guarantee this prints?",
+      "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> front{1, 2, 3};  // frame being displayed\n  std::vector<int> back{7, 8};      // frame just drawn\n  auto cursor = front.begin();\n  front.swap(back);                 // present the new frame\n  std::cout << *cursor << ' ' << (cursor == back.begin()) << '\\n';\n}",
       "options": [
-        "4 0",
-        "1 0",
+        "7 0",
         "1 1",
-        "Undefined behavior: swap invalidates iterators"
+        "1 0",
+        "Undefined behavior: `swap` invalidates iterators into both vectors"
       ],
-      "answer": 2,
-      "explanation": "Unless a container says otherwise, `swap` invalidates no references, pointers or iterators to elements; they keep referring to the same elements, which now belong to the other container. So `it` still names the element 1, which is now the first element of `b`, and the comparison is true. `std::array` is the exception, since its swap exchanges elements.",
+      "answer": 1,
+      "explanation": "`vector::swap` exchanges the internal buffers, and the container requirements say it invalidates no iterators, pointers or references: they keep referring to the same elements, which now belong to the other container. `cursor` still names the element 1, now the first element of `back`, so the comparison is true. The teammate's expectation, `7`, would hold only for `std::array`, whose swap exchanges element values instead of storage.",
       "refs": [
         "[container.reqmts]"
       ]
@@ -108,16 +108,16 @@
     {
       "id": "ii-vector-erase-at-or-after",
       "kind": "standardese",
-      "prompt": "After the erase, which of the iterators `a` and `c` may the program still use?",
-      "code": "#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4};\n  [[maybe_unused]] auto a = v.begin();\n  auto b = a + 1;\n  [[maybe_unused]] auto c = a + 2;\n  v.erase(b);\n}",
+      "prompt": "An order book erases an empty price level from its bid ladder, then reads through two iterators saved before the erase. By [vector.modifiers], which of the two reads is defined?",
+      "code": "#include <vector>\n\nstruct Level { int price; int qty; };\n\nint main() {\n  std::vector<Level> bids{{101, 5}, {100, 0}, {99, 8}, {98, 2}};\n  auto best = bids.begin();\n  auto empty = best + 1;\n  auto next = best + 2;\n  bids.erase(empty);  // drop the level with no quantity\n  [[maybe_unused]] int a = best->qty;  // read A\n  [[maybe_unused]] int c = next->qty;  // read C\n}",
       "options": [
-        "Only `a`",
-        "Both `a` and `c`",
-        "Only `c`",
-        "Neither"
+        "Only A",
+        "Both: `next` now names the level at 98, since the tail shifted down",
+        "Both: `next` still names the level at 99",
+        "Neither: `erase` invalidates every iterator into the vector"
       ],
       "answer": 0,
-      "explanation": "`vector::erase` invalidates iterators and references at or after the point of the erase. `a` precedes it and stays valid; `c` is after it, so using `c` is undefined behavior even though, on typical implementations, it would point at the element 4. The shifted element is what makes \"Both\" tempting.",
+      "explanation": "`vector::erase` invalidates iterators and references at or after the point of the erase. `best` precedes it and stays valid; `next` is after it, so read C is undefined behavior. On typical implementations `next` would happen to land on the shifted level at 98, which makes the second option tempting, but the standard gives that observation no meaning.",
       "refs": [
         "[vector.modifiers]"
       ]
@@ -125,16 +125,16 @@
     {
       "id": "ii-move-ctor-pointer",
       "kind": "standardese",
-      "prompt": "What does the standard guarantee this program prints?",
-      "code": "#include <iostream>\n#include <utility>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3};\n  int* p = v.data();\n  std::vector<int> w = std::move(v);\n  std::cout << *p << ' ' << (p == w.data()) << '\\n';\n}",
+      "prompt": "A logger keeps a pointer to the first line of its staging batch, then moves the batch to the writer. In C++23, what does the standard guarantee this prints?",
+      "code": "#include <iostream>\n#include <string>\n#include <utility>\n#include <vector>\n\nstruct LogBatch { std::vector<std::string> lines; };\n\nint main() {\n  LogBatch staging{{\"boot\", \"listen :8080\"}};\n  const std::string* first = &staging.lines[0];\n  LogBatch outgoing = std::move(staging);  // hand the batch to the writer\n  std::cout << *first << ' ' << (first == &outgoing.lines[0]) << '\\n';\n}",
       "options": [
-        "Undefined behavior: the moved-from vector released its storage",
-        "1 0, because the elements were copied",
-        "1 1",
-        "Unspecified"
+        "Undefined behavior: `staging.lines` gave up its storage when it was moved from",
+        "`boot 0`: the strings were moved into newly allocated storage",
+        "`boot 1`",
+        "Unspecified: the moved-from vector is in a valid but unspecified state"
       ],
       "answer": 2,
-      "explanation": "The container requirements say that, apart from `array`, no move constructor invalidates references, pointers or iterators (other than `end()`) into the source. They keep referring to the same elements, which now belong to `w`. So `p` is valid and equals `w.data()`. The moved-from `v` itself is left in a valid but unspecified state, which is a separate matter from its former elements.",
+      "explanation": "The container requirements say that no move constructor of a container other than `array` invalidates references, pointers or iterators (other than `end()`) to elements of the source; they now refer to the same elements in the destination. The defaulted move of `LogBatch` move-constructs the vector, so `first` still points at \"boot\", now `outgoing.lines[0]`. The \"valid but unspecified\" rule describes the moved-from `staging.lines` object itself, not the elements it used to own.",
       "refs": [
         "[container.reqmts]"
       ]

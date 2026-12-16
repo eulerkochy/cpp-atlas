@@ -68,6 +68,8 @@ int main() {
 
 > **Pitfall.** Round-trip through `void*` only with the exact type you started from. Store a `B*`, get back a `B*`, then `static_cast` to `C*` if you must.
 
+::quiz multiple-and-virtual-inheritance-pointer-compare
+
 ## Ambiguity and name lookup
 
 Member name lookup in a class with several bases looks in each base and merges the results. If the name is found in two different base subobjects, the lookup is ambiguous, and the program is ill-formed when the name is used. This happens **before** overload resolution, so different parameter lists do not help.
@@ -86,6 +88,8 @@ void use(Device& d) {
 ```
 
 Two using-declarations bring both sets into the derived scope, after which ordinary overload resolution applies. Static members, nested types and enumerators found through several paths are not ambiguous when they denote the same entity, because no particular subobject is needed.
+
+::quiz multiple-and-virtual-inheritance-lookup-ambiguity
 
 ## The diamond and virtual base classes
 
@@ -108,6 +112,8 @@ Shared bases also create **dominance**. A name declared in a derived class hides
 
 For virtual functions, the final overrider must be unique. If both `Left` and `Right` override a virtual function of a shared `Top`, `Bottom` must override it too, or the class is ill-formed.
 
+::quiz multiple-and-virtual-inheritance-diamond-conversion
+
 ## Who initializes a virtual base
 
 Because the shared subobject belongs to no single path, [class.base.init] gives its initialization to the **most derived class**. Mem-initializers naming a virtual base in intermediate classes are ignored when those classes are not the most derived. If the most derived class does not name the virtual base, the virtual base is default-initialized, and the program is ill-formed if it has no default constructor.
@@ -128,6 +134,10 @@ int main() { Bottom b; }   // prints Top 3; Top(1) and Top(2) are ignored
 Virtual bases are also constructed first, before any non-virtual base, in the order of a depth-first, left-to-right walk of the base class graph. For `struct M : N, L, R` where only `L` and `R` derive virtually from `V`, the constructors run in the order `V`, `N`, `L`, `R`, `M`, and destruction reverses it.
 
 > **Standardese.** [class.base.init] says that a mem-initializer whose mem-initializer-id denotes a virtual base class is ignored during execution of a constructor of any class that is not the most derived class.
+
+::quiz multiple-and-virtual-inheritance-vbase-init
+
+::quiz multiple-and-virtual-inheritance-construction-order
 
 ## Casts across the graph and empty bases
 

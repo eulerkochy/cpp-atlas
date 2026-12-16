@@ -3,16 +3,16 @@
     {
       "id": "strict-weak-ordering-and-comparators-case-insensitive-set",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <algorithm>\n#include <cctype>\n#include <cstdio>\n#include <set>\n#include <string>\n\nstruct CaseLess {\n  bool operator()(const std::string& a, const std::string& b) const {\n    auto lower = [](unsigned char c) { return std::tolower(c); };\n    return std::ranges::lexicographical_compare(a, b, {}, lower, lower);\n  }\n};\n\nint main() {\n  std::set<std::string, CaseLess> s{\"Apple\"};\n  auto [it, inserted] = s.insert(\"APPLE\");\n  std::printf(\"%zu %d %s\\n\", s.size(), inserted, it->c_str());\n}",
+      "prompt": "An HTTP client keeps the names of a request's headers in a case-insensitive set. A unit test adds `\"CONTENT-TYPE\"` when `\"Content-Type\"` is already present and logs the result. What does it print?",
+      "code": "#include <algorithm>\n#include <cctype>\n#include <cstdio>\n#include <set>\n#include <string>\n\nstruct CaseLess {\n  bool operator()(const std::string& a, const std::string& b) const {\n    auto lower = [](unsigned char c) { return std::tolower(c); };\n    return std::ranges::lexicographical_compare(a, b, {}, lower, lower);\n  }\n};\n\nint main() {\n  std::set<std::string, CaseLess> header_names{\"Content-Type\"};\n  auto [it, inserted] = header_names.insert(\"CONTENT-TYPE\");\n  std::printf(\"%zu %d %s\\n\", header_names.size(), inserted, it->c_str());\n}",
       "options": [
-        "`2 1 APPLE`",
-        "`1 0 Apple`",
-        "`1 1 APPLE`",
-        "`1 0` followed by either spelling; which one is kept is unspecified"
+        "`2 1 CONTENT-TYPE`",
+        "`1 1 CONTENT-TYPE`",
+        "`1 0 Content-Type`",
+        "`1 0` followed by either spelling; which one the set keeps is unspecified"
       ],
-      "answer": 1,
-      "explanation": "`std::set` decides whether a key is already present by equivalence under its comparator, `!comp(a, b) && !comp(b, a)`, and the two strings are equivalent when compared case-insensitively. The insertion is rejected, `inserted` is false, and the returned iterator points at the existing element, which keeps its original spelling. `2 1 APPLE` is what you would expect if the set used `operator==`, which it never does. Which element survives is not unspecified: the existing element is never replaced by a rejected insertion.",
+      "answer": 2,
+      "explanation": "`std::set` decides whether a key is already present by equivalence under its comparator, `!comp(a, b) && !comp(b, a)`, and the two spellings are equivalent when compared case-insensitively. The insertion is rejected, `inserted` is false, and the returned iterator points at the element already there, which keeps its original spelling. `2 1 CONTENT-TYPE` is what you would get if the set used `operator==`, which it never does. Nothing is unspecified here: a rejected insertion never replaces the existing element.",
       "refs": [
         "[associative.reqmts.general]",
         "[alg.sorting.general]"
@@ -21,16 +21,16 @@
     {
       "id": "strict-weak-ordering-and-comparators-or-of-keys",
       "kind": "warmup",
-      "prompt": "Which strict weak ordering law does this comparator break?",
-      "code": "struct Pt { int x, y; };\n\nbool comp(const Pt& a, const Pt& b) {\n  return a.x < b.x || a.y < b.y;\n}",
+      "prompt": "A 2D renderer sorts its draw calls with this comparator, meant as \"lower layer first, then lower depth\". A reviewer writes: \"this is not a strict weak ordering, `std::sort` can crash on it.\" Which law does it break?",
+      "code": "struct DrawCall { int layer; int depth; };\n\nbool draw_before(const DrawCall& a, const DrawCall& b) {\n  return a.layer < b.layer || a.depth < b.depth;\n}",
       "options": [
-        "Irreflexivity: `comp(p, p)` can be true",
-        "None; it is a valid lexicographic comparison",
-        "Only transitivity of incomparability",
-        "Asymmetry: `comp({1, 2}, {2, 1})` and `comp({2, 1}, {1, 2})` are both true"
+        "Asymmetry: for `{1, 5}` and `{2, 3}`, `draw_before` is true in both directions",
+        "Irreflexivity: `draw_before(d, d)` is true for any draw call `d`",
+        "None: it is a lexicographic comparison, so the reviewer is wrong",
+        "Only transitivity of incomparability; the other three laws hold"
       ],
-      "answer": 3,
-      "explanation": "With `a = {1, 2}` and `b = {2, 1}`, the first call is true because `1 < 2` on `x`, and the second is true because `1 < 2` on `y`, so each point claims to come before the other. Irreflexivity holds, since neither `p.x < p.x` nor `p.y < p.y` can be true. A real lexicographic comparison only looks at `y` when the `x` values tie, which is what `std::tie(a.x, a.y) < std::tie(b.x, b.y)` does.",
+      "answer": 0,
+      "explanation": "With `a = {1, 5}` and `b = {2, 3}`, `draw_before(a, b)` is true because `1 < 2` on the layer, and `draw_before(b, a)` is true because `3 < 5` on the depth, so each claims to be drawn first. Irreflexivity holds, since neither `d.layer < d.layer` nor `d.depth < d.depth` can be true. A real lexicographic comparison looks at the depth only when the layers tie, which is what `std::tie(a.layer, a.depth) < std::tie(b.layer, b.depth)` does.",
       "refs": [
         "[alg.sorting.general]",
         "[concept.strictweakorder]"
@@ -39,16 +39,16 @@
     {
       "id": "strict-weak-ordering-and-comparators-stable-projection",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <algorithm>\n#include <cstdio>\n#include <string>\n#include <vector>\n\nstruct P { std::string name; int age; };\n\nint main() {\n  std::vector<P> ps{{\"bo\", 30}, {\"al\", 25}, {\"cy\", 30}, {\"di\", 25}};\n  std::ranges::stable_sort(ps, {}, &P::age);\n  for (auto& p : ps) std::printf(\"%s \", p.name.c_str());\n}",
+      "prompt": "A game's leaderboard arrives in alphabetical order by player name. To rank it by score, highest first, while keeping players with the same score in alphabetical order, the code re-sorts it as below. What does it print?",
+      "code": "#include <algorithm>\n#include <cstdio>\n#include <functional>\n#include <string>\n#include <vector>\n\nstruct Player { std::string name; int score; };\n\nint main() {\n  std::vector<Player> board{{\"al\", 30}, {\"bo\", 25}, {\"cy\", 30}, {\"di\", 25}};\n  std::ranges::stable_sort(board, std::ranges::greater{}, &Player::score);\n  for (const auto& p : board) std::printf(\"%s \", p.name.c_str());\n}",
       "options": [
-        "`al di bo cy `",
-        "`al bo cy di `",
-        "`di al cy bo `",
-        "Any order with the 25s before the 30s"
+        "`bo di al cy `",
+        "`cy al di bo `",
+        "Some order with both 30s before both 25s; the order within a score is unspecified",
+        "`al cy bo di `"
       ],
-      "answer": 0,
-      "explanation": "The projection makes the algorithm compare ages only, so `al` and `di` are equivalent, as are `bo` and `cy`. `stable_sort` keeps equivalent elements in their original relative order: `al` came before `di` and `bo` before `cy`. The last option describes `std::ranges::sort`, which makes no promise about the order within a group of equivalent elements.",
+      "answer": 3,
+      "explanation": "The projection makes the algorithm compare scores only, so `al` and `cy` are equivalent, as are `bo` and `di`. `greater` reverses the order of the groups, not the order inside a group: `stable_sort` keeps equivalent elements in their original relative order, so `al` stays before `cy` and `bo` before `di`. The \"unspecified\" option describes `std::ranges::sort`, which makes no promise about elements within a group of equivalent ones.",
       "refs": [
         "[stable.sort]",
         "[alg.sorting.general]"
@@ -57,16 +57,16 @@
     {
       "id": "strict-weak-ordering-and-comparators-find-vs-contains",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <algorithm>\n#include <cctype>\n#include <cstdio>\n#include <set>\n#include <string>\n\nstruct CaseLess {\n  bool operator()(const std::string& a, const std::string& b) const {\n    auto lower = [](unsigned char c) { return std::tolower(c); };\n    return std::ranges::lexicographical_compare(a, b, {}, lower, lower);\n  }\n};\n\nint main() {\n  std::set<std::string, CaseLess> s{\"Apple\"};\n  std::string key = \"APPLE\";\n  bool a = s.contains(key);\n  bool b = std::ranges::find(s, key) != s.end();\n  std::printf(\"%d %d\\n\", a, b);\n}",
+      "prompt": "A refactor replaced `header_names.contains(name)` with `std::ranges::find(header_names, name) != header_names.end()` \"to use the ranges style everywhere\". Since then, some requests go out with two `Content-Type` headers. This reproduction prints the old check and then the new one. What does it print?",
+      "code": "#include <algorithm>\n#include <cctype>\n#include <cstdio>\n#include <set>\n#include <string>\n\nstruct CaseLess {\n  bool operator()(const std::string& a, const std::string& b) const {\n    auto lower = [](unsigned char c) { return std::tolower(c); };\n    return std::ranges::lexicographical_compare(a, b, {}, lower, lower);\n  }\n};\n\nint main() {\n  std::set<std::string, CaseLess> header_names{\"Content-Type\"};\n  std::string name = \"content-type\";\n  bool old_check = header_names.contains(name);\n  bool new_check = std::ranges::find(header_names, name) != header_names.end();\n  std::printf(\"%d %d\\n\", old_check, new_check);\n}",
       "options": [
         "`1 1`",
-        "`0 0`",
         "`1 0`",
+        "`0 0`",
         "`0 1`"
       ],
-      "answer": 2,
-      "explanation": "`contains` searches the tree with the container's comparator, so it finds the element equivalent to `\"APPLE\"`. `std::ranges::find` knows nothing about the set's ordering and compares each element with `==`, and `\"Apple\" == \"APPLE\"` is false. The two answers disagree because one uses equivalence and the other equality.",
+      "answer": 1,
+      "explanation": "`contains` searches the tree with the container's comparator, so it finds the element equivalent to `\"content-type\"`. `std::ranges::find` knows nothing about the set's ordering: it walks the elements comparing with `==`, and `\"Content-Type\" == \"content-type\"` is false. The refactor swapped a lookup by equivalence for a search by equality, so the header looks absent and gets added again; it also turned an O(log N) lookup into a linear scan.",
       "refs": [
         "[associative.reqmts.general]",
         "[alg.find]"
@@ -75,15 +75,15 @@
     {
       "id": "strict-weak-ordering-and-comparators-nan-fix",
       "kind": "tricky",
-      "prompt": "`v` is a `std::vector<double>` that may contain NaN. Which comparator makes `std::sort(v.begin(), v.end(), comp)` well-defined for every possible content of `v`?",
+      "prompt": "A telemetry service crashes inside `std::sort` on a `std::vector<double>` of sensor readings; a failed sensor reports NaN. Which change makes `std::sort(readings.begin(), readings.end(), comp)` well-defined whatever the readings contain?",
       "options": [
-        "`[](double a, double b) { return a < b; }`",
+        "Keep `[](double a, double b) { return a < b; }` but call `std::stable_sort`, which has no unguarded loops",
         "`[](double a, double b) { return !(a >= b); }`",
-        "`[](double a, double b) { return std::partial_order(a, b) < 0; }`",
-        "`[](double a, double b) { return std::strong_order(a, b) < 0; }`"
+        "`[](double a, double b) { return std::strong_order(a, b) < 0; }`",
+        "`[](double a, double b) { return std::partial_order(a, b) < 0; }`"
       ],
-      "answer": 3,
-      "explanation": "`std::strong_order` on IEEE floating-point types implements a total order over all values, including NaNs and signed zeros, so it is a strict weak ordering on any input. `a < b` and `std::partial_order(a, b) < 0` are the same relation, under which NaN is incomparable with everything, which breaks transitivity of incomparability. `!(a >= b)` is true in both directions when either operand is NaN, which breaks asymmetry, and for NaN against itself it breaks irreflexivity too.",
+      "answer": 2,
+      "explanation": "`std::strong_order` on IEEE floating-point types is a total order over every value, NaNs and signed zeros included, so it is a strict weak ordering on any input. `std::partial_order(a, b) < 0` is the same relation as `a < b`, under which NaN ties with everything, breaking transitivity of incomparability. `!(a >= b)` is true in both directions when either operand is NaN, breaking asymmetry. The strict weak ordering requirement applies to `std::stable_sort` just as to `std::sort`, so switching algorithms leaves the behavior undefined.",
       "refs": [
         "[cmp.alg]",
         "[alg.sorting.general]"
@@ -92,51 +92,53 @@
     {
       "id": "strict-weak-ordering-and-comparators-concept-syntactic",
       "kind": "tricky",
-      "prompt": "What happens when this translation unit is compiled?",
+      "prompt": "To stop `<=` comparators reaching a generic sorted container, a colleague proposes adding `static_assert(std::strict_weak_order<Compare, Key, Key>);` to it. Before approving, you compile this check in C++20. What happens?",
       "code": "#include <concepts>\n#include <functional>\n\nstatic_assert(std::strict_weak_order<std::ranges::less, int, int>);        // 1\nstatic_assert(std::strict_weak_order<std::ranges::less_equal, int, int>);  // 2",
       "options": [
-        "Both assertions pass",
-        "Assertion 2 fails because `<=` is reflexive",
-        "Assertion 2 fails because `less_equal` is not a `relation`",
-        "It is ill-formed, no diagnostic required, and the compiler rejects it"
+        "Assertion 2 fails because `<=` is not irreflexive, so the proposal works",
+        "Assertion 2 fails because `ranges::less_equal` is not a `relation` on `int`",
+        "The file is ill-formed, no diagnostic required, so the compiler may accept or reject it",
+        "Both assertions pass, so the proposed `static_assert` would not catch `<=`"
       ],
-      "answer": 0,
-      "explanation": "`strict_weak_order<R, T, U>` is defined as `relation<R, T, U>`: the irreflexivity and transitivity laws are semantic requirements that the compiler cannot check. `ranges::less_equal` is a predicate callable with two `int`s, so it satisfies the concept and the assertion passes. Passing it to `std::ranges::sort` would compile too, while still breaking the requirement the concept documents.",
+      "answer": 3,
+      "explanation": "`strict_weak_order<R, T, U>` is defined as `relation<R, T, U>`, which only asks that `R` be a predicate callable with every combination of `T` and `U`. Irreflexivity and the transitivity laws are semantic requirements that no compiler checks, so `ranges::less_equal` satisfies the concept and assertion 2 passes. Testing whether a concept is satisfied, as a `static_assert` does, does not depend on whether it is modeled, so the file is simply well-formed.",
       "refs": [
         "[concept.strictweakorder]",
-        "[concepts.equality]"
+        "[concept.relation]"
       ]
     },
     {
       "id": "strict-weak-ordering-and-comparators-equivalence-def",
       "kind": "standardese",
-      "prompt": "Given a set `s` with comparator `comp`, which element does `s.find(k)` locate according to the standard?",
+      "prompt": "A hand-rolled sorted-vector symbol table must answer `contains` exactly as `std::set<std::string, CaseLess>` would, by the standard's definition of a matching key. What belongs in the marked spot of the `return`?",
+      "code": "#include <algorithm>\n#include <cctype>\n#include <string>\n#include <vector>\n\nstruct CaseLess {\n  bool operator()(const std::string& a, const std::string& b) const {\n    auto lower = [](unsigned char c) { return std::tolower(c); };\n    return std::ranges::lexicographical_compare(a, b, {}, lower, lower);\n  }\n};\n\nstruct SymbolTable {\n  std::vector<std::string> names;  // kept sorted by CaseLess\n  CaseLess comp;\n\n  bool contains(const std::string& key) const {\n    auto it = std::lower_bound(names.begin(), names.end(), key, comp);\n    return it != names.end() /* && ? */;\n  }\n};",
       "options": [
-        "An element `e` with `e == k`",
-        "An element `e` with `!comp(e, k) && !comp(k, e)`",
-        "An element `e` with `!comp(k, e)`",
-        "The first element `e` with `!comp(e, k)`"
+        "`&& *it == key`",
+        "`&& !comp(key, *it)`",
+        "Nothing: `it != names.end()` alone is enough",
+        "`&& !comp(*it, key)`"
       ],
       "answer": 1,
-      "explanation": "Associative containers look up keys by equivalence, which [alg.sorting.general] defines as `!comp(a, b) && !comp(b, a)`; `operator==` is never used, so a set with a case-insensitive comparator finds keys that are not equal. `!comp(k, e)` alone accepts any element that is not greater than `k`, and the first `e` with `!comp(e, k)` is what `lower_bound` returns, which may be greater than `k`. Only the two-sided test identifies an equivalent key.",
+      "explanation": "Associative containers match keys by equivalence, which [alg.sorting.general] defines as `!comp(a, b) && !comp(b, a)`. `lower_bound` already guarantees `!comp(*it, key)`, so adding `!comp(key, *it)` completes the two-sided test. For the same reason, appending `!comp(*it, key)` adds nothing, and like a bare `it != names.end()` it accepts any element that sorts after `key`. `*it == key` uses equality, which a `std::set` with this comparator never does: it would report `\"Main\"` absent from a table holding `\"main\"`.",
       "refs": [
         "[associative.reqmts.general]",
-        "[alg.sorting.general]"
+        "[alg.sorting.general]",
+        "[lower.bound]"
       ]
     },
     {
       "id": "strict-weak-ordering-and-comparators-less-equal-set",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <functional>\n#include <set>\n\nint main() {\n  std::set<int, std::less_equal<int>> s;\n  s.insert(1);\n  s.insert(1);\n  return static_cast<int>(s.size());\n}",
+      "prompt": "So that a job scheduler can hold two jobs with the same run time, a colleague declares the set with `std::less_equal` instead of switching to `std::multiset`, reasoning that \"equal keys are never equivalent now, so both get stored\". What does the standard say about this code?",
+      "code": "#include <functional>\n#include <set>\n\nint main() {\n  std::set<long, std::less_equal<long>> run_times_ms;\n  run_times_ms.insert(1500);\n  run_times_ms.insert(1500);\n  return static_cast<int>(run_times_ms.size());\n}",
       "options": [
-        "It is ill-formed: `std::less_equal` does not meet the requirements of `Compare`, so the declaration is rejected",
-        "It is well-defined and returns 2, because the keys are never equivalent",
+        "It has undefined behavior",
+        "It is well-defined and returns 2, because no two keys are ever equivalent",
         "It is well-defined and returns 1",
-        "It has undefined behavior"
+        "It is ill-formed: `std::less_equal` does not meet the `Compare` requirements, so the declaration is rejected"
       ],
-      "answer": 3,
-      "explanation": "[associative.reqmts.general] requires the comparator of an associative container to induce a strict weak ordering on the keys, and `<=` is not irreflexive. Breaking a requirement on a user-supplied template argument is undefined behavior by [res.on.functions], so no outcome is guaranteed. Mainstream implementations will happily store two 1s, which makes the second option tempting, but that is an observation about implementations, not a guarantee. Nothing in the type system checks the semantics, so the program does compile.",
+      "answer": 0,
+      "explanation": "[associative.reqmts.general] requires the comparator of an associative container to induce a strict weak ordering on the keys, and `<=` is not irreflexive. A template argument that does not meet a library requirement gives undefined behavior by [res.on.functions], so no result is guaranteed. Mainstream implementations do store two 1500s, which makes the colleague's reasoning look confirmed, but they then cannot find either key with `find`. Nothing in the type system checks these semantics, so the code compiles.",
       "refs": [
         "[associative.reqmts.general]",
         "[res.on.functions]"

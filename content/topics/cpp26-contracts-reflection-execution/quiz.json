@@ -3,90 +3,142 @@
     {
       "id": "cpp26-contracts-reflection-execution-q1",
       "kind": "warmup",
-      "prompt": "Which four evaluation semantics are defined for P2900 contract assertions in C++26?",
+      "prompt": "The matching-engine team installs the violation handler below so every broken precondition is written to the incident log. Ops wants a violation in production to be logged through this handler and then to stop the process. Which evaluation semantic should the build select (GCC 16 spells it `-fcontract-evaluation-semantic=...`)?",
+      "code": "#include <contracts>\n#include <cstdio>\n\nvoid handle_contract_violation(const std::contracts::contract_violation& v) {\n    std::fprintf(stderr, \"contract violated at %s:%u\\n\",\n                 v.location().file_name(), v.location().line());\n}\n\nlong fill_order(long qty, long resting)\n    pre(qty > 0)\n    pre(qty <= resting)\n{\n    return resting - qty;\n}\nint main() { return (int)fill_order(5, 3); }",
       "options": [
-        "ignore, observe, enforce, and quick_enforce",
-        "debug, release, audit, and assume",
-        "off, warn, throw_on_fail, and abort",
-        "constexpr_only, runtime_check, log, and trap"
+        "`quick_enforce`, because it is the terminating semantic meant for production",
+        "`enforce`",
+        "`observe`, because it is the only semantic that calls the handler",
+        "`ignore`, with the handler doing the termination itself"
       ],
-      "answer": 0,
-      "explanation": "P2900 defines four evaluation semantics: ignore (compile-checked, not evaluated at runtime), observe (evaluate and invoke handler, then continue), enforce (evaluate, invoke handler, then terminate), and quick_enforce (evaluate and terminate immediately without calling the handler).",
-      "refs": ["[basic.contract]"]
+      "answer": 1,
+      "explanation": "`enforce` evaluates the predicate and, on violation, calls the violation handler and then terminates the program, which is exactly log-then-stop. `quick_enforce` also terminates but skips the handler, so nothing would reach the incident log. `observe` does call the handler, but execution continues once it returns, and `ignore` never evaluates the predicate at all. With GCC 16 and `fill_order(5, 3)`, `enforce` prints the log line and aborts, while `quick_enforce` aborts silently.",
+      "refs": [
+        "[basic.contract]"
+      ]
     },
     {
       "id": "cpp26-contracts-reflection-execution-q2",
       "kind": "warmup",
-      "prompt": "In P2996 static reflection, what is the type of the expression ^^MyStruct, and when can it exist?",
-      "code": "struct MyStruct { int x; };\nconstexpr auto r = ^^MyStruct;",
+      "prompt": "To tag log lines, a colleague stores the reflection of the type last written by the logger in a namespace-scope variable, planning to update it at run time. What does the compiler say about this C++26 code?",
+      "code": "#include <meta>\n\nstruct Order { long id; int qty; };\n\nstd::meta::info last_logged_type = ^^Order;  // namespace-scope, not constexpr\n\nvoid log_order(const Order&) {}",
       "options": [
-        "std::type_info, usable at runtime",
-        "std::meta::info, a consteval-only scalar type usable strictly in constant evaluation",
-        "std::string_view containing \"MyStruct\"",
-        "std::tuple<int> describing its members"
+        "It compiles: `std::meta::info` is a runtime handle, much like `std::type_info`",
+        "It compiles, but the value is unspecified at run time because reflections are erased after translation",
+        "It compiles only if `Order` is a literal type",
+        "Ill-formed: `std::meta::info` is a consteval-only type, so the variable must be `constexpr` (or exist only during constant evaluation)"
       ],
-      "answer": 1,
-      "explanation": "The reflection operator ^^ yields a value of std::meta::info, which is a consteval-only type in [expr.reflect] and [meta.reflection]. It cannot persist as a runtime object or be stored outside constant evaluation.",
-      "refs": ["[expr.reflect]", "[meta.reflection]"]
+      "answer": 3,
+      "explanation": "`^^Order` has type `std::meta::info`, a consteval-only type: objects of such types may exist only during constant evaluation, so a plain runtime variable of that type is ill-formed. GCC 16 (`-std=c++26 -freflection`) rejects it and suggests adding `constexpr`; Clang 21 has no `-freflection` at all. The `std::type_info` comparison is the tempting mistake: reflection is purely compile-time, and anything needed at run time (a name, a size) must be extracted into an ordinary value first.",
+      "refs": [
+        "[expr.reflect]",
+        "[meta.reflection]"
+      ]
+    },
+    {
+      "id": "cpp26-contracts-reflection-execution-enum-name",
+      "kind": "warmup",
+      "prompt": "A feed handler uses this reflection-based `enum_name` to log order sides, including a corrupt value from the wire. The author worries that `value` is a runtime parameter. What does the program print (C++26, GCC 16 with `-freflection`)?",
+      "code": "#include <meta>\n#include <print>\n#include <string_view>\n\nenum class Side { Bid, Ask };\n\ntemplate <typename E>\nconstexpr std::string_view enum_name(E value) {\n    template for (constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^E))) {\n        if (value == [:e:]) return std::meta::identifier_of(e);\n    }\n    return \"<unknown>\";\n}\n\nint main() {\n    Side incoming = static_cast<Side>(7);  // corrupt byte from the wire\n    std::println(\"{} {}\", enum_name(Side::Ask), enum_name(incoming));\n}",
+      "options": [
+        "`Ask <unknown>`",
+        "Nothing: `value == [:e:]` is ill-formed because `value` is not a constant expression",
+        "`Side::Ask <unknown>`",
+        "`1 7`"
+      ],
+      "answer": 0,
+      "explanation": "`template for` expands the loop body once per enumerator at compile time, so each `[:e:]` is the constant `Side::Bid` or `Side::Ask`; comparing it with the runtime `value` is an ordinary runtime comparison. Only the reflections must be constant, not `value`. `identifier_of` gives the unqualified name `Ask`, and the out-of-range value 7 matches no enumerator, so it falls through to `<unknown>`.",
+      "refs": [
+        "[meta.reflection]",
+        "[stmt.expand]"
+      ]
     },
     {
       "id": "cpp26-contracts-reflection-execution-q3",
       "kind": "tricky",
-      "prompt": "Why does GCC 16 (-std=c++26 -fcontracts) reject the following P2900 postcondition?",
-      "code": "int safe_div(int a, int b)\n    pre(b != 0)\n    post(r: r * b <= a)\n{\n    return a / b;\n}",
+      "prompt": "A rate limiter gains a postcondition during review, and GCC 16 (`-std=c++26 -fcontracts`) now rejects it. Which diagnosis is right?",
+      "code": "int remaining_tokens(int budget, int spent)\n    pre(spent >= 0)\n    post(r: r <= budget)\n{\n    return spent > budget ? 0 : budget - spent;\n}",
       "options": [
-        "post cannot refer to two parameters in the same expression",
-        "a and b are integer types rather than references",
-        "Any non-reference parameter referenced inside a postcondition specifier must be declared const",
-        "post must appear before pre on the declaration"
+        "The result name needs a type: write `post(int r: r <= budget)`",
+        "A postcondition may name only the result, never a parameter; move the check into a `contract_assert` before the `return`",
+        "`budget` is a by-value parameter named in a postcondition, so it must be declared `const` (in every declaration of the function)",
+        "`post` must be written before `pre`"
       ],
       "answer": 2,
-      "explanation": "Under P2900 [dcl.contract.func], if a postcondition names a by-value parameter of the function, that parameter must be const-qualified on the definition (e.g., const int a, const int b); otherwise the function could mutate its local copy and make the postcondition ambiguous.",
-      "refs": ["[dcl.contract.func]"]
+      "explanation": "P2900 requires a non-reference parameter that a postcondition uses to be `const`, on every declaration, so the body cannot change the value the postcondition reads after the call. GCC reports \"a value parameter used in a postcondition must be const\", and `const int budget` fixes it. Postconditions can name parameters; that is the point of the rule. The result name takes no type, and `pre` and `post` specifiers may appear in any order.",
+      "refs": [
+        "[dcl.contract.func]"
+      ]
     },
     {
       "id": "cpp26-contracts-reflection-execution-q4",
       "kind": "tricky",
-      "prompt": "In P2300 std::execution, what work runs when you evaluate only the pipeline expression auto s = std::execution::just(10) | std::execution::then(fn);?",
-      "code": "auto s = std::execution::just(10)\n       | std::execution::then([](int x) { side_effect(); return x + 1; });",
+      "prompt": "Bug report: after porting the telemetry flush to `std::execution`, no batches reach the server, and there is no error. What is wrong with this C++26 code?",
+      "code": "#include <execution>\n#include <vector>\n\nnamespace ex = std::execution;\n\nvoid upload(const std::vector<int>& batch);\n\nvoid flush_telemetry(ex::scheduler auto sched, std::vector<int>& batch) {\n    auto job = ex::schedule(sched)\n             | ex::then([&batch] { upload(batch); });\n    // Bug report: upload() is never called.\n}",
       "options": [
-        "side_effect() runs eagerly on the calling thread",
-        "side_effect() is queued on the default system thread pool immediately",
-        "Nothing executes yet: senders are lazy descriptions that do not run until connected to a receiver and started (or consumed by std::this_thread::sync_wait)",
-        "Compilation fails because just() cannot precede then()"
+        "Nothing ever starts: `job` is a lazy sender that is destroyed at the end of the function without being connected and started; pass it to a consumer such as `std::this_thread::sync_wait(std::move(job))`",
+        "`upload` runs on a scheduler thread after `flush_telemetry` returns, so the lambda reads a dangling reference to `batch`",
+        "Destroying `job` requests stop, so the work completes through `set_stopped` before `upload` is reached",
+        "`then` must be given an argument, so the lambda is dropped because `schedule` sends no value"
+      ],
+      "answer": 0,
+      "explanation": "Senders are descriptions of work: building `schedule(sched) | then(...)` runs nothing and enqueues nothing. Work begins only when the sender is connected to a receiver and the resulting operation state is started, which consumers such as `sync_wait` do. The dangling-reference theory assumes the lambda ran, but it never did, and no stop request is involved because no operation existed. A sender from `schedule` completes with no values, which matches a `then` callable that takes no arguments. Neither GCC 16 nor Clang 21 ships the P2300 senders yet, so this is the standard's behaviour, not an observed run.",
+      "refs": [
+        "[exec.snd]",
+        "[exec.opstate]"
+      ]
+    },
+    {
+      "id": "cpp26-contracts-reflection-execution-constification",
+      "kind": "tricky",
+      "prompt": "To count how often the risk check runs, a developer puts a counter bump into the precondition. GCC 16 rejects the code. Why?",
+      "code": "#include <contracts>\n#include <cstddef>\n\nstruct RiskStats {\n    std::size_t checks = 0;\n    std::size_t bump_checks() { return ++checks; }\n};\n\nstruct Order { long qty; };\n\nvoid submit(const Order& order, RiskStats& stats)\n    pre(stats.bump_checks() > 0 && order.qty > 0)\n{\n    // route the order to the exchange\n}",
+      "options": [
+        "Preconditions may not call member functions; only operators and free functions are allowed",
+        "It compiles; the counter is bumped only when the build uses `observe` or `enforce`",
+        "Inside a contract predicate, `stats` is treated as a `const` lvalue, so the non-const `bump_checks()` cannot be called",
+        "A precondition cannot name a reference parameter, because its binding could change"
       ],
       "answer": 2,
-      "explanation": "P2300 senders are lazy work descriptions. Constructing and piping senders builds a typed expression graph without starting execution or allocating work until connect(sender, receiver) produces an operation state and start(op) (or sync_wait) runs it.",
-      "refs": ["[exec.snd]", "[exec.opstate]"]
+      "explanation": "Contract predicates are constified: names of variables used inside them, including reference parameters such as `stats`, behave as `const` lvalues, so calling a non-const member function is ill-formed. GCC reports that passing `const RiskStats` as `this` discards qualifiers. The second option describes exactly why the rule exists: a side effect that happens only under some evaluation semantics would make program behaviour depend on build flags. Member functions and reference parameters are fine as long as the calls are const.",
+      "refs": [
+        "[basic.contract]"
+      ]
     },
     {
       "id": "cpp26-contracts-reflection-execution-q5",
       "kind": "standardese",
-      "prompt": "Under C++26 P2795 (Erroneous Behavior), what happens at runtime when a program reads an uninitialized local int x; without [[indeterminate]]?",
-      "code": "int f() {\n    int x;\n    return x;\n}",
+      "prompt": "A game-loop helper leaves `damage` unassigned on the non-critical path, and a reviewer cites P2795. Under C++26, what is the status of the read on `apply_hit(10, false)`?",
+      "code": "#include <print>\n\nint apply_hit(int base, bool critical) {\n    int damage;\n    if (critical) damage = base * 2;\n    return damage;  // non-critical path reads damage before any write\n}\n\nint main() { std::println(\"{}\", apply_hit(10, false)); }",
       "options": [
-        "Unbounded undefined behavior, allowing compilers to eliminate surrounding checks",
-        "Ill-formed diagnostic required: the program fails to compile",
-        "Throws std::logic_error at runtime",
-        "Erroneous behavior: the program contains a bug, yet runtime execution is well-defined because x receives an implementation-determined erroneous value rather than causing UB"
+        "Undefined behavior, as in C++23, so the optimizer may assume `critical` is always true",
+        "Ill-formed: C++26 requires a diagnostic for reading an uninitialized local",
+        "Well-defined and guaranteed to return 0, because C++26 zero-initializes such locals",
+        "Erroneous behavior: `damage` holds an implementation-chosen erroneous value; the implementation may diagnose it, but it may not treat the path as impossible"
       ],
       "answer": 3,
-      "explanation": "P2795 [basic.indet] classifies reading an uninitialized automatic variable (not marked [[indeterminate]]) as erroneous behavior rather than undefined behavior. Implementations initialize it to an erroneous value (such as zero or a fixed pattern), eliminating UB time-travel optimizations.",
-      "refs": ["[basic.indet]", "[intro.abstract]"]
+      "explanation": "In C++26 an automatic variable without an initializer and without `[[indeterminate]]` starts with an erroneous value, and reading it is erroneous behavior: still a bug that implementations are encouraged to diagnose (and may terminate on), but not undefined behavior, so the optimizer cannot reason backwards from it. The value is chosen by the implementation and is not guaranteed to be zero, even if GCC 16 happens to print 0 here. The code is well-formed; Clang only warns with `-Wsometimes-uninitialized`.",
+      "refs": [
+        "[basic.indet]",
+        "[intro.abstract]"
+      ]
     },
     {
       "id": "cpp26-contracts-reflection-execution-q6",
       "kind": "standardese",
-      "prompt": "What are the exact three completion channels a P2300 receiver handles in std::execution?",
+      "prompt": "A market-data subscription is modelled as a P2300 sender. When the user unsubscribes, a stop is requested through the stop token in the receiver's environment, and the sender honours it. How does the operation complete?",
       "options": [
-        "set_value, set_error, and set_stopped",
-        "on_next, on_error, and on_complete",
-        "resolve, reject, and finally",
-        "return_value, throw_exception, and cancel_token"
+        "`set_value` with no arguments, meaning \"finished, nothing more to deliver\"",
+        "`set_stopped`, the dedicated cancellation channel",
+        "`set_error` with an `exception_ptr` describing the cancellation",
+        "It does not complete: a cancelled operation never calls its receiver"
       ],
-      "answer": 0,
-      "explanation": "In [exec.recv], every P2300 sender completes by invoking exactly one of three receiver customization points: set_value(rcvr, args...), set_error(rcvr, err), or set_stopped(rcvr) (representing cooperative cancellation).",
-      "refs": ["[exec.recv]", "[exec.set.value]"]
+      "answer": 1,
+      "explanation": "A receiver has exactly three completion channels, `set_value`, `set_error` and `set_stopped`, and every started operation calls exactly one of them once. Cancellation has its own channel so that it is neither a success nor a failure: error handlers such as `upon_error` do not see it, and `sync_wait` maps it to an empty `optional`. Encoding cancellation as an error (the habit from exception-based code) or never completing would break structured concurrency, whose parents wait for every child to finish.",
+      "refs": [
+        "[exec.recv]",
+        "[exec.set.stopped]"
+      ]
     }
   ]
 }

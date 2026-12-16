@@ -3,16 +3,16 @@
     {
       "id": "fs-append-absolute",
       "kind": "warmup",
-      "prompt": "On a POSIX system, what does this program print?",
-      "code": "#include <filesystem>\n#include <iostream>\n\nint main() {\n  std::filesystem::path p = \"/usr/lib\";\n  std::cout << (p / \"/opt\").string() << '\\n';\n}",
+      "prompt": "A security report against a static file server says a request for `/etc/passwd` returned the system password file. The handler joins the document root and the request path as below. On POSIX, what path does `resolve_request` return for that request?",
+      "code": "#include <filesystem>\n#include <iostream>\n#include <string>\n\nnamespace fs = std::filesystem;\n\nfs::path resolve_request(const fs::path& doc_root, const std::string& url_path) {\n  return doc_root / url_path;\n}\n\nint main() {\n  std::cout << resolve_request(\"/srv/www\", \"/etc/passwd\").string() << '\\n';\n}",
       "options": [
-        "`/usr/lib/opt`",
-        "`/usr/lib//opt`",
-        "`/usr/lib`",
-        "`/opt`"
+        "`/srv/www/etc/passwd`",
+        "`/srv/www//etc/passwd`",
+        "`/etc/passwd`",
+        "It throws `filesystem_error`, because an absolute path cannot be appended"
       ],
-      "answer": 3,
-      "explanation": "`operator/` follows the rules of `append`: if the right-hand operand is absolute, it replaces the left-hand path instead of being joined to it. The result is `/opt`. Plain string concatenation would give the first option, which is what `+=` on a path does for relative text.",
+      "answer": 2,
+      "explanation": "`operator/` is `append`, and when the right-hand path is absolute it replaces the left-hand path entirely, so the result is `/etc/passwd`. The first option is what string concatenation with one separator would give, and it is what the handler's author assumed. Appending never consults the disk and never throws for this; the fix is to reject absolute and `..`-containing request paths as text, then check the joined result against the real root.",
       "refs": [
         "[fs.path.append]"
       ]
@@ -20,16 +20,16 @@
     {
       "id": "fs-stem-extension",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <filesystem>\n#include <iostream>\n\nint main() {\n  std::filesystem::path p = \"/tmp/archive.tar.gz\";\n  std::cout << p.stem().string() << ' ' << p.extension().string() << '\\n';\n}",
+      "prompt": "A log rotator renames `nightly.tar.gz` to a dated name built from `stem()` and `extension()`. A colleague expects the output `nightly-2026-12-16.tar.gz`. What does it actually print?",
+      "code": "#include <filesystem>\n#include <iostream>\n\nnamespace fs = std::filesystem;\n\nfs::path dated_name(const fs::path& p, const char* date) {\n  fs::path out = p.parent_path() / p.stem();\n  out += '-';\n  out += date;\n  out += p.extension();\n  return out;\n}\n\nint main() {\n  std::cout << dated_name(\"/var/backups/nightly.tar.gz\", \"2026-12-16\").string() << '\\n';\n}",
       "options": [
-        "`archive .tar.gz`",
-        "`archive.tar .gz`",
-        "`archive.tar.gz .gz`",
-        "`archive .gz`"
+        "`/var/backups/nightly.tar-2026-12-16.gz`",
+        "`/var/backups/nightly-2026-12-16.tar.gz`",
+        "`/var/backups/nightly-2026-12-16.gz`",
+        "`/var/backups/nightly.tar.gz-2026-12-16`"
       ],
-      "answer": 1,
-      "explanation": "The extension is the part of the filename from the last dot, so it is `.gz`, and the stem is everything before that, which is `archive.tar`. Peeling several extensions requires calling `stem()` repeatedly.",
+      "answer": 0,
+      "explanation": "The extension is the part of the filename from the last dot, so `extension()` is `.gz` and `stem()` is `nightly.tar`. The date therefore lands between `.tar` and `.gz`. The colleague assumed the extension starts at the first dot; to handle a double extension, call `stem()` again on the stem, or match known suffixes as strings.",
       "refs": [
         "[fs.path.decompose]"
       ]
@@ -37,34 +37,34 @@
     {
       "id": "fs-dangling-symlink",
       "kind": "warmup",
-      "prompt": "On a POSIX system, what does this program print?",
-      "code": "#include <filesystem>\n#include <iostream>\n\nnamespace fs = std::filesystem;\n\nint main() {\n  fs::path dir = fs::temp_directory_path() / \"atlas_dangling_demo\";\n  fs::remove_all(dir);\n  fs::create_directory(dir);\n  fs::create_symlink(dir / \"missing\", dir / \"link\");\n  std::cout << fs::exists(dir / \"link\") << ' ' << fs::is_symlink(dir / \"link\") << '\\n';\n  fs::remove_all(dir);\n}",
+      "prompt": "Bug report: a deploy tool's `repoint_current` throws \"File exists\" from `create_directory_symlink`, but only after old release directories were garbage-collected. `current` is a symlink to a release directory. Which diagnosis and fix are right?",
+      "code": "#include <filesystem>\n\nnamespace fs = std::filesystem;\n\nvoid repoint_current(const fs::path& current, const fs::path& release) {\n  if (fs::exists(current))\n    fs::remove(current);\n  fs::create_directory_symlink(release, current);  // throws: File exists\n}",
       "options": [
-        "`0 1`",
-        "`1 1`",
-        "`0 0`",
-        "`1 0`"
+        "`fs::remove` follows the symlink and tries to delete the missing release directory instead of the link; use `fs::remove_all`",
+        "Another deploy process recreated the link in between; wrap the call in a retry loop",
+        "`create_directory_symlink` cannot replace an existing entry; pass `copy_options::overwrite_existing`",
+        "`exists` follows the link, so a dangling `current` reports false and is never removed; drop the test and call `fs::remove(current)` unconditionally"
       ],
-      "answer": 0,
-      "explanation": "`exists` and `is_regular_file` use `status`, which follows symlinks, so a symlink whose target is missing is reported as not existing. `is_symlink` uses `symlink_status`, which looks at the link itself, and finds one. To ask about the link, use the `symlink_status` family.",
+      "answer": 3,
+      "explanation": "`exists` is built on `status`, which follows symlinks, so a link whose target was deleted is reported as not existing, while the link itself still occupies the name. `fs::remove` acts on the link, not its target, and simply returns false when nothing is there, so the test is unnecessary as well as wrong. `create_directory_symlink` takes no `copy_options`, and the failure is deterministic rather than a race.",
       "refs": [
         "[fs.op.exists]",
-        "[fs.op.is.symlink]"
+        "[fs.op.remove]"
       ]
     },
     {
       "id": "fs-normal-dotdot",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <filesystem>\n#include <iostream>\n\nint main() {\n  std::filesystem::path p = \"a/b/../..\";\n  std::cout << '[' << p.lexically_normal().string() << \"]\\n\";\n}",
+      "prompt": "A build tool normalizes each target's output subdirectory and treats an empty result as \"write to the build root\". A generated target has the subdirectory `gen/proto/../..`. What does this check print?",
+      "code": "#include <filesystem>\n#include <iostream>\n\nint main() {\n  std::filesystem::path sub = \"gen/proto/../..\";\n  auto norm = sub.lexically_normal();\n  std::cout << norm.empty() << \" [\" << norm.string() << \"]\\n\";\n}",
       "options": [
-        "`[]`",
-        "`[.]`",
-        "`[a/b/../..]`",
-        "`[..]`"
+        "`1 []`",
+        "`0 [.]`",
+        "`0 [gen/proto/../..]`",
+        "`0 [..]`"
       ],
       "answer": 1,
-      "explanation": "Normalization removes `b/..` and then `a/..`, leaving nothing. The standard says that if the result would be empty it is a single dot. An empty path means no path at all, so the dot is the way to name the current directory.",
+      "explanation": "Normalization cancels `proto/..` and then `gen/..`, which would leave nothing, and the standard says an empty result becomes a single dot. So `empty()` is false and the build tool's special case never fires; it should compare against `\".\"` as well. Nothing remains to step above the start, so `..` is not produced.",
       "refs": [
         "[fs.path.generic]"
       ]
@@ -72,16 +72,16 @@
     {
       "id": "fs-dotdot-through-symlink",
       "kind": "tricky",
-      "prompt": "On a POSIX system, what does this program print?",
-      "code": "#include <filesystem>\n#include <iostream>\n\nnamespace fs = std::filesystem;\n\nint main() {\n  fs::path root = fs::temp_directory_path() / \"atlas_dotdot_demo\";\n  fs::remove_all(root);\n  fs::create_directories(root / \"real\" / \"sub\");\n  fs::create_directory_symlink(root / \"real\" / \"sub\", root / \"link\");\n\n  fs::path p = root / \"link\" / \"..\";\n  std::cout << fs::equivalent(p, root / \"real\") << ' '\n            << fs::equivalent(p.lexically_normal(), root / \"real\") << '\\n';\n  fs::remove_all(root);\n}",
+      "prompt": "A release manager resolves `current/..` to find the releases directory, where `current` is a symlink to `releases/v42`. A reviewer suggests replacing the OS lookup with `lexically_normal()` \"since it is cheaper and gives the same answer\". On POSIX, what does this check print?",
+      "code": "#include <filesystem>\n#include <iostream>\n\nnamespace fs = std::filesystem;\n\nint main() {\n  fs::path root = fs::temp_directory_path() / \"atlas_release_demo\";\n  fs::remove_all(root);\n  fs::create_directories(root / \"releases\" / \"v42\");\n  fs::create_directory_symlink(root / \"releases\" / \"v42\", root / \"current\");\n\n  fs::path up = root / \"current\" / \"..\";\n  std::cout << fs::equivalent(up, root / \"releases\") << ' '\n            << fs::equivalent(up.lexically_normal(), root / \"releases\") << '\\n';\n  fs::remove_all(root);\n}",
       "options": [
-        "`0 1`",
         "`1 1`",
-        "`0 0`",
-        "`1 0`"
+        "`0 1`",
+        "`1 0`",
+        "`0 0`"
       ],
-      "answer": 3,
-      "explanation": "The operating system resolves `link/..` by following the link first, so it names the parent of `real/sub`, which is `real`. Lexical normalization knows nothing about links and cancels `link/..`, leaving `root`, which is a different directory. That is why `lexically_normal` is unsafe on paths that may contain symlinks, and why `canonical` exists.",
+      "answer": 2,
+      "explanation": "The operating system resolves `current/..` by following the link first, so it names the parent of `releases/v42`, which is `releases`. `lexically_normal` knows nothing about links and cancels `current/..` as text, leaving `root`, a different directory. The reviewer's shortcut is only valid when no component before a `..` can be a symlink; `canonical` or `weakly_canonical` gives the real answer.",
       "refs": [
         "[fs.path.generic]",
         "[fs.op.equivalent]"
@@ -90,16 +90,16 @@
     {
       "id": "fs-path-equality",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <filesystem>\n#include <iostream>\n\nint main() {\n  using std::filesystem::path;\n  std::cout << (path(\"a//b\") == path(\"a/b\")) << ' '\n            << (path(\"a/b/\") == path(\"a/b\")) << ' '\n            << (path(\"a/./b\") == path(\"a/b\")) << '\\n';\n}",
+      "prompt": "A file watcher deduplicates its watch list by putting the configured directories into a `std::set<fs::path>`. Users wrote the same log directory four ways. How many entries does the set end up with?",
+      "code": "#include <filesystem>\n#include <iostream>\n#include <set>\n\nnamespace fs = std::filesystem;\n\nint main() {\n  std::set<fs::path> watched{\"logs/app\", \"logs//app\", \"logs/app/\", \"logs/./app\"};\n  std::cout << watched.size() << '\\n';\n}",
       "options": [
-        "`1 1 1`",
-        "`0 0 0`",
-        "`1 0 0`",
-        "`1 1 0`"
+        "1",
+        "2",
+        "4",
+        "3"
       ],
-      "answer": 2,
-      "explanation": "Path comparison goes element by element, and repeated separators do not create extra elements, so `a//b` equals `a/b`. A trailing separator does produce a final empty element, and `.` is an element, so the other two comparisons are false. Comparison never normalizes.",
+      "answer": 3,
+      "explanation": "Path comparison goes element by element, and repeated separators do not create extra elements, so `logs//app` is equivalent to `logs/app`. A trailing separator adds a final empty element and `.` is an element of its own, so `logs/app/` and `logs/./app` are distinct keys, giving 3. Comparison never normalizes; deduplicate on `lexically_normal()` (which still keeps the trailing separator) or on `weakly_canonical()` when the directories exist.",
       "refs": [
         "[fs.path.compare]",
         "[fs.path.itr]"
@@ -108,16 +108,16 @@
     {
       "id": "fs-u8string-cpp20",
       "kind": "standardese",
-      "prompt": "Is this well-formed in C++20?",
-      "code": "#include <filesystem>\n#include <string>\n\nint main() {\n  std::filesystem::path p(u8\"caf\\u00e9\");\n  std::string s = p.u8string();\n  (void)s;\n}",
+      "prompt": "Moving a config exporter from `-std=c++17` to `-std=c++20` breaks the build at the line below, which writes a path into a JSON document. What does the standard say about this function in C++20?",
+      "code": "#include <filesystem>\n#include <string>\n\nstd::string to_json_string(const std::filesystem::path& p) {\n  std::string s = p.u8string();\n  return s;\n}",
       "options": [
-        "Yes: `u8string()` returns a `std::string` holding UTF-8",
-        "Yes, but only if the file name is ASCII",
-        "No: `u8string()` returns `std::u8string`, which does not convert to `std::string`",
-        "No: a `path` cannot be constructed from a `u8` literal"
+        "Ill-formed: `u8string()` now returns `std::u8string`, which has no conversion to `std::string`; copy the bytes across explicitly",
+        "Well-formed: `u8string()` still returns a `std::string` holding UTF-8, and only `u8path` changed",
+        "Well-formed but deprecated, so the error comes from `-Werror` and silencing the deprecation fixes it",
+        "Ill-formed only on Windows, where the native encoding is UTF-16"
       ],
-      "answer": 2,
-      "explanation": "C++20 changed `path::u8string()` to return `std::u8string`, because UTF-8 text now has its own character type. A `std::u8string` cannot be converted to `std::string`. In C++17, where `u8` literals are `char`, the same code compiles. Construction from a `u8` literal is fine in both versions.",
+      "answer": 0,
+      "explanation": "C++20 gave UTF-8 text its own character type, and `path::u8string()` now returns `std::basic_string<char8_t>`, which does not convert to `std::string` on any platform. In C++17 it returned `std::string`, so the same code compiled. The deprecation in C++20 applies to the `u8path` factory, not to `u8string()`. A fix is to build the `std::string` from the `u8string`'s bytes, for example from `reinterpret_cast<const char*>(u.data())` and `u.size()`.",
       "refs": [
         "[fs.path.native.obs]",
         "[fs.path.type.cvt]"
@@ -126,16 +126,16 @@
     {
       "id": "fs-error-code-overload",
       "kind": "standardese",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdint>\n#include <filesystem>\n#include <iostream>\n#include <system_error>\n\nint main() {\n  std::error_code ec;\n  std::uintmax_t n = std::filesystem::file_size(\"/no/such/file/anywhere\", ec);\n  std::cout << static_cast<bool>(ec) << ' '\n            << (n == static_cast<std::uintmax_t>(-1)) << '\\n';\n}",
+      "prompt": "A disk-usage tool occasionally reports one byte less than expected for a directory, and in other runs absurd totals. Files can vanish between listing and sizing, and the code ignores `ec` after the call. Reduced to one missing file, what does the standard guarantee this prints?",
+      "code": "#include <cstdint>\n#include <filesystem>\n#include <iostream>\n#include <system_error>\n\nint main() {\n  std::uintmax_t total = 4096;\n  std::error_code ec;\n  total += std::filesystem::file_size(\"/no/such/file/anywhere\", ec);\n  std::cout << static_cast<bool>(ec) << ' ' << total << '\\n';\n}",
       "options": [
-        "`1 1`",
-        "`1 0`",
-        "`0 0`",
-        "Nothing: it throws `std::filesystem::filesystem_error`"
+        "`1 4096`: on error the non-throwing overload returns 0",
+        "`1 4095`",
+        "Nothing: `file_size` throws `filesystem_error` because the file does not exist",
+        "Undefined behavior: the return value is unspecified when `ec` is set"
       ],
-      "answer": 0,
-      "explanation": "The overload taking an `error_code&` reports failure through the argument and never throws a `filesystem_error`; the standard specifies that `file_size` returns `static_cast<uintmax_t>(-1)` on error. Without the `ec` argument, the same call throws. The `ec` argument is set to the system's error code.",
+      "answer": 1,
+      "explanation": "The overload taking `std::error_code&` reports failure through `ec` instead of throwing, and [fs.op.file.size] specifies that it returns `static_cast<uintmax_t>(-1)` on error. Unsigned addition wraps, so adding that sentinel to 4096 gives 4095, which explains the off-by-one totals. The return value is specified, not unspecified, and only the overload without `ec` would throw; the fix is to test `ec` before using the result.",
       "refs": [
         "[fs.err.report]",
         "[fs.op.file.size]"

@@ -65,6 +65,8 @@ Reflections keep aliases apart. With `using Int = int;`, `^^Int` reflects the ty
 
 > **Pitfall.** `^^` takes the longest token sequence that forms a type-id. So `r == ^^int && ok` parses as `r == ^^(int&&) ok` and does not compile. The draft's own example shows this, and also `^^int & true`. Write `(^^int) && ok`.
 
+::quiz reflection-longest-type-id
+
 ## Why it is compile-time only
 
 N5050 introduces **consteval-only types** in [basic.types.general]. `std::meta::info` is one, and so is any pointer, reference, array, or class that contains one, including `std::vector<std::meta::info>`. Every object of such a type must be a `constexpr` variable, a template parameter object, or an object whose lifetime begins and ends inside one constant evaluation. A function whose type mentions a consteval-only type must be an immediate function.
@@ -90,6 +92,8 @@ int main() {
 A plain `constexpr` function with an `info` parameter is ill-formed, because it is not immediate. A `constexpr` function *template*, or a lambda, escalates to an immediate function automatically when it touches a reflection.
 
 > **Standardese.** [expr.const.imm] defines an immediate function as one declared `consteval`, or an immediate-escalating function whose type is consteval-only or whose body uses an immediate-escalating expression. Only lambdas, defaulted special members, and specializations of `constexpr` templates are immediate-escalating. That is why `constexpr bool f(std::meta::info)` is an error while `template<class T> constexpr bool f(T)` is fine.
+
+::quiz reflection-runtime-info
 
 ## Querying with `<meta>`
 
@@ -134,6 +138,8 @@ static_assert(!has_name(^^int));
 ### Access is an explicit argument
 
 Every member query takes a `std::meta::access_context`. `access_context::current()` checks access as if from the point where you wrote the call. `unprivileged()` checks from the global namespace, and `unchecked()` ignores access entirely. A reflection library cannot quietly read private members. The caller has to opt in, and a code reviewer can see where they did.
+
+::quiz reflection-access-context
 
 ## From metadata back to code
 
@@ -230,6 +236,8 @@ int main() { dump(Config{}); }  // prints port, padded to 6 columns, then max_co
 
 The annotation value must be usable as a template argument. `Rename{"name"}` with a `const char*` member fails, because a pointer to a string literal is not a permitted constant. Wrap the text with `std::define_static_string` instead.
 
+::quiz reflection-template-for-tuple
+
 ## Generating types with `define_aggregate`
 
 C++26 reflection can create one kind of declaration: the definition of a previously incomplete class as a plain aggregate. `data_member_spec` describes a member (type, name, alignment, bit-width, `no_unique_address`, annotations). `define_aggregate` takes an incomplete class and a list of member descriptions, and produces an **injected declaration** that completes the class.
@@ -270,6 +278,8 @@ int main() {
 ```
 
 That is a struct-of-arrays transform in about fifteen lines, with member names preserved. Inside the `consteval` block, an ordinary `for` loop over a `std::vector` is fine, because the whole block is one constant evaluation.
+
+::quiz reflection-define-aggregate-context
 
 ## Limits worth knowing
 

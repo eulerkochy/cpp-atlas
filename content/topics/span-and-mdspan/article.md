@@ -69,6 +69,8 @@ The explicit cases carry a precondition. `std::span<int, 4> s3(v)` is undefined 
 
 Class template argument deduction follows the source: `std::span s(arr)` for `int arr[4]` gives `span<int, 4>`, while `std::span s(vec)` gives `span<int>`.
 
+::quiz span-and-mdspan-static-extent-size
+
 ## Constness is shallow
 
 `const std::span<int>` is a constant view, not a view of constants. Like a `T* const`, it cannot be rebound to different elements, but the elements are still writable. To forbid writes you change the element type.
@@ -89,6 +91,10 @@ void shallow(std::vector<int>& v) {
 The same logic governs construction from a range. A `span<int>` cannot be built from a `const vector<int>`, because that would drop `const`. A `span<const int>` can be built from either.
 
 A span also makes a good function parameter. A function taking `std::span<const int>` accepts a `vector<int>`, an `std::array<int, N>` and a built-in array alike, with no template and no copy, and it states in the signature that the function reads but does not own the data. Passing a braced list needs C++26, which added an `initializer_list` constructor.
+
+::quiz span-and-mdspan-shallow-const
+
+::quiz span-and-mdspan-const-source
 
 ## Slicing, preconditions and the C++26 change
 
@@ -121,6 +127,8 @@ void invalidated(std::vector<int>& v) {
 A `span` is a **borrowed range**: its iterators stay valid even after the span object is gone, because they point at the elements, not at the span. That is why the range algorithms can return iterators into a temporary span, while they refuse to do so for a temporary `std::vector`. The topic on borrowed ranges covers this in depth.
 
 `std::as_bytes(s)` returns a `span<const std::byte>` over the same memory, and `std::as_writable_bytes(s)` a writable one, which requires a non-const element type. The result has `s.size_bytes()` elements. These are views of the object representation, so they carry the usual aliasing rules but need no cast.
+
+::quiz span-and-mdspan-rvalue-vector
 
 ## `std::mdspan`: extents, layouts and accessors
 
@@ -158,6 +166,8 @@ void strided(const int* data) {
 ```
 
 The **accessor policy** controls how an offset turns into an element. The default accessor returns `T&` for `data_handle[i]`. A custom accessor can wrap atomics, apply a scale, or work with a handle that is not a raw pointer, which is how GPU and memory-mapped data are exposed through the same interface. An `mdspan<T>` converts implicitly to an `mdspan<const T>`.
+
+::quiz span-and-mdspan-mdspan-layout
 
 ## Sub-views and library support
 

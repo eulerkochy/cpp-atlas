@@ -75,6 +75,8 @@ struct Box {
 
 Traits such as `std::is_nothrow_move_constructible_v` and `std::is_nothrow_invocable_v` are usually clearer than spelling out the expression, and they are implemented with the operator.
 
+::quiz noexcept-operator-unevaluated
+
 ## What happens when a noexcept function throws
 
 If an exception tries to leave a function with a non-throwing specification, `std::terminate` is called. The exception is not propagated, and no handler outside the function ever sees it. Handlers inside the function work normally; the boundary only matters for exceptions that would cross it.
@@ -125,6 +127,8 @@ static_assert(!std::is_nothrow_destructible_v<Holds>);         // inherited from
 
 > **Pitfall.** A destructor you write yourself is still implicitly `noexcept`. A `throw` in it, even one meant to report a failed flush, calls `std::terminate` unless you write `noexcept(false)`, and even then it terminates if the destructor runs during unwinding.
 
+::quiz noexcept-implicit-destructor
+
 ## Why move constructors should be noexcept
 
 When `std::vector` reallocates, it must relocate existing elements to the new buffer while keeping the strong guarantee for `push_back`: if something throws, the original vector is untouched. Moving elements destroys that option, because a move that throws halfway leaves some elements moved-from in the old buffer. So the library uses `std::move_if_noexcept`, which moves only when the move constructor is non-throwing or the type cannot be copied, and copies otherwise.
@@ -152,6 +156,8 @@ int main() {
 
 A move constructor that cannot actually throw, but is not declared `noexcept`, silently turns every reallocation into a deep copy. A defaulted move constructor gets this right automatically when all members have non-throwing moves; a hand-written one needs the keyword.
 
+::quiz noexcept-vector-copies
+
 ## noexcept in the type system
 
 Since C++17, the exception specification is part of the function type: `void() noexcept` and `void()` are distinct types, as are pointers to them. A **function pointer conversion** goes one way only: a pointer to a `noexcept` function converts to a pointer to the potentially-throwing type, never the reverse.
@@ -175,6 +181,10 @@ You still cannot overload on the specification: declaring `void f();` and `void 
 Virtual functions follow the same direction. If a virtual function is non-throwing, every overrider must be non-throwing too, since callers through the base have been promised it. An overrider may add `noexcept` to a potentially-throwing base function.
 
 Lambdas take the specifier after the parameter list, and a captureless `noexcept` lambda converts to a `noexcept` function pointer.
+
+::quiz noexcept-pointer-conversion
+
+::quiz noexcept-virtual-override
 
 ## The road from throw() to noexcept
 

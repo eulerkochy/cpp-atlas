@@ -52,7 +52,7 @@ Under `[dcl.init.general]`, C++ selects an initialization algorithm purely from 
 
 Writing `int n;` inside a function performs **default-initialization** (`[dcl.init.general]`): for non-class scalars with automatic storage duration, no initialization occurs at all, leaving `n` with an indeterminate value whose read causes Undefined Behavior (reclassified as erroneous behavior in C++26). For class types, default-initialization invokes the default constructor.
 
-Writing `T x{};` or `T()` performs **value-initialization**. If `T` is a scalar, it is zero-initialized. If `T` is a class *without* a user-provided or deleted default constructor (including aggregates and classes with `T() = default;` declared inside the class body only when defaulted—wait carefully on that boundary: specifically, if the default constructor is neither user-provided nor deleted, the object is **zero-initialized first** and then default-initialized!). If `T` defines a user-provided default constructor `T() {}`, zero-initialization is skipped and any unmentioned scalar member remains indeterminate.
+Writing `T x{};` or `T()` performs **value-initialization**. If `T` is a scalar, it is zero-initialized. If `T` is a class whose default constructor is neither user-provided nor deleted (this includes aggregates and classes that declare `T() = default;` inside the class body), the object is **zero-initialized first** and then default-initialized. If `T` defines a user-provided default constructor `T() {}`, zero-initialization is skipped and any unmentioned scalar member remains indeterminate.
 
 Meanwhile, **zero-initialization** applies automatically before any dynamic initialization to all variables with static or thread-local storage duration, guaranteeing deterministic starting bytes at program or thread startup.
 
@@ -73,6 +73,8 @@ int check_zeroing() {
     return p.count;
 }
 ```
+
+::quiz initialization-forms-q4
 
 ## Direct versus copy initialization
 
@@ -97,6 +99,10 @@ void check_explicit() {
     (void)b;
 }
 ```
+
+::quiz initialization-forms-q1
+
+::quiz initialization-forms-q3
 
 ## List initialization, narrowing, and greedy initializer_list
 
@@ -128,6 +134,8 @@ void check_vector_braces() {
 ```
 
 > **Pitfall.** Writing `std::vector<int> v{10, 2};` constructs a 2-element vector `[10, 2]`, not ten copies of `2`. Always use parentheses `v(10, 2)` when passing element-count or capacity arguments to types that also offer an `initializer_list` constructor.
+
+::quiz initialization-forms-q2
 
 ## Aggregates and C++20 changes
 
@@ -164,6 +172,8 @@ void check_cpp20_aggregates() {
     (void)p;
 }
 ```
+
+::quiz initialization-forms-designated-order
 
 ## What to remember
 

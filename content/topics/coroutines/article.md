@@ -88,6 +88,10 @@ struct Task {
 };
 ```
 
+::quiz coroutines-lazy-start
+
+::quiz coroutines-q1
+
 ## The awaitable protocol and symmetric transfer
 
 Every `co_await expr` evaluates a three-step customization pipeline. First, if `promise_type` defines `await_transform`, the compiler transforms `expr` via `promise.await_transform(expr)`. Second, if the resulting awaitable provides a member or non-member `operator co_await`, that operator yields the awaiter. Third, the compiler calls `awaiter.await_ready()`: if `true`, execution skips suspension and calls `await_resume()` immediately; if `false`, the coroutine saves its registers and suspension index, enters the suspended state, and calls `awaiter.await_suspend(h)`.
@@ -99,6 +103,8 @@ The return type of `await_suspend(std::coroutine_handle<Promise> h)` governs wha
 - **`std::coroutine_handle<>`** triggers **symmetric transfer**: the compiler tail-calls `.resume()` on the returned handle (or `std::noop_coroutine()` to bounce back to the resumer) without pushing a new stack frame. Calling `continuation.resume()` inside a `void`-returning `await_suspend` consumes O(N) call stack frames across loops of `co_await` calls and risks stack overflow, whereas returning `continuation` runs in constant stack space.
 
 > **Standardese.** Under `[expr.await]`, the coroutine state is already suspended *before* `await_suspend(h)` executes. If `await_suspend` hands `h` off to another thread pool or executor, that worker may resume and destroy `h` concurrently—so never touch `this`, `h.promise()`, or frame locals after publishing `h`.
+
+::quiz coroutines-q6
 
 ## Lifetime hazards across suspension points
 
@@ -137,6 +143,8 @@ auto make_coro = [](int x) -> DemoTask {
 };
 ```
 
+::quiz coroutines-q4
+
 ## C++23 std::generator and recursive co_yield
 
 Writing a custom `promise_type` just to produce lazy sequences is verbose and error-prone. `co_yield expr` is pure syntax sugar for `co_await promise.yield_value(expr)`, and C++23 `<generator>` packages that pattern into `std::generator<Ref, V, Allocator>`, a standard synchronous `std::ranges::view` compatible with range pipelines.
@@ -168,6 +176,8 @@ Each promise customization hook maps cleanly to a distinct phase of the coroutin
 | `await_transform(e)` | Before `operator co_await` on every `co_await e` | Lets promises intercept or wrap arbitrary awaited expressions |
 | `yield_value(v)` | On every `co_yield v` | Lowers directly to `co_await promise.yield_value(v)` |
 | `await_suspend(h)` | After `h` is suspended and `await_ready()` is false | Returning `coroutine_handle<>` triggers constant-stack symmetric transfer |
+
+::quiz coroutines-q2
 
 ## What to remember
 

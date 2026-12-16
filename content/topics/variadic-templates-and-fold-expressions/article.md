@@ -60,6 +60,8 @@ template<class... Ts> auto capture(Ts... xs) {
 
 A primary class, variable or alias template may have at most one template parameter pack, and it must come last. Function templates are more relaxed: a pack may be followed by template parameters that can be deduced from the function parameters or that have defaults.
 
+::quiz variadic-templates-and-fold-expressions-sizeof-pack
+
 ## Patterns and where they can expand
 
 The pattern is everything that belongs to the `...`. It may be as simple as the pack name or an arbitrarily complex expression or type. Moving the `...` changes the meaning completely.
@@ -94,6 +96,8 @@ template<class... Fs> struct overloaded : Fs... {  // pack expansion in the base
 ```
 
 > **Pitfall.** `xs + 1...` does not compile. The preprocessor reads `1...` as a single preprocessing number, which is not a valid token. Write `(xs + 1)...` or put a space before the dots.
+
+::quiz variadic-templates-and-fold-expressions-pp-number
 
 ## Recursion, then folds
 
@@ -151,6 +155,10 @@ static_assert(all() && sum() == 0);
 
 > **Standardese.** [temp.variadic] says that when a unary fold is instantiated with an empty pack, `&&` yields `true`, `||` yields `false`, the comma operator yields `void()`, and for any other operator the instantiation is ill-formed.
 
+::quiz variadic-templates-and-fold-expressions-left-right-minus
+
+::quiz variadic-templates-and-fold-expressions-empty-plus
+
 ## Folding over the comma, and evaluation order
 
 `(f(xs), ...)` is the idiomatic "do this for every element". The comma operator sequences its left operand before its right, and that holds however the expression is grouped, so both the right fold and the left fold call `f` on the elements from first to last. That is a guarantee.
@@ -169,6 +177,8 @@ template<class... Ts> void show(Ts... xs) {
 ```
 
 If the pattern's type might overload the comma operator, cast to `void`: `(void(f(xs)), ...)`. Overloaded commas are rare, but generic code that calls user functions is exactly where they show up.
+
+::quiz variadic-templates-and-fold-expressions-comma-order
 
 ## Packs and deduction
 

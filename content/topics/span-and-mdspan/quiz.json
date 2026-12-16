@@ -3,33 +3,34 @@
     {
       "id": "span-and-mdspan-shallow-const",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <span>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3};\n  const std::span<int> cs = v;\n  cs[0] = 42;\n  std::cout << v[0] << '\\n';\n}",
+      "prompt": "In an audio mixer, a reviewer approves this helper with the comment \"the parameter is `const`, so the caller's buffer is safe from accidental writes\". What does the program print?",
+      "code": "#include <iostream>\n#include <span>\n#include <vector>\n\nvoid clamp_peaks(const std::span<float> samples) {\n  for (float& s : samples)\n    if (s > 1.0f) s = 1.0f;\n}\n\nint main() {\n  std::vector<float> track{0.5f, 1.5f, 0.25f};\n  clamp_peaks(track);\n  std::cout << track[1] << '\\n';\n}",
       "options": [
-        "`42`",
-        "`1`",
-        "Nothing: the program is ill-formed because `cs` is const",
-        "Undefined behavior"
+        "`1.5`: the function clamps a copy of the samples",
+        "Nothing: binding `float&` to an element of a `const` span is ill-formed",
+        "`1`: the span is const, but its elements are plain `float` and are written through",
+        "Undefined behavior: writing through a `const` object"
       ],
-      "answer": 0,
-      "explanation": "Constness of a `span` is shallow, like a pointer: `const std::span<int>` is a constant view, but the elements are still `int`, so `operator[]` returns `int&`. To forbid writes you need `std::span<const int>`. The program therefore compiles and prints `42`.",
+      "answer": 2,
+      "explanation": "Constness of a `span` is shallow, like `float* const`: the view cannot be rebound, but `element_type` is still `float`, so iteration yields `float&` and the writes land in `track`. The reviewer wanted `std::span<const float>`, which would make the `float&` loop ill-formed. Nothing is copied, because a span holds only a pointer and a size.",
       "refs": [
-        "[views.span]"
+        "[views.span]",
+        "[span.elem]"
       ]
     },
     {
       "id": "span-and-mdspan-const-source",
       "kind": "warmup",
-      "prompt": "Which line is ill-formed?",
-      "code": "#include <span>\n#include <vector>\n\nvoid f(const std::vector<int>& cr) {\n  std::vector<int> v{1, 2, 3};\n  std::span<const int> a = v;   // (1)\n  std::span<int> b = cr;        // (2)\n  std::span<int> c = v;         // (3)\n  int arr[3] = {1, 2, 3};\n  std::span<int, 3> d = arr;    // (4)\n}",
+      "prompt": "A refactor changes `std::uint32_t crc32(const std::vector<std::uint8_t>&)` to take `std::span<std::uint8_t>` \"so it also accepts arrays\". Which call site stops compiling?",
+      "code": "#include <array>\n#include <cstdint>\n#include <span>\n#include <vector>\n\nstd::uint32_t crc32(std::span<std::uint8_t> bytes);\n\nstruct Packet {\n  std::vector<std::uint8_t> payload;\n};\n\nvoid send_all(std::vector<std::uint8_t>& frame, const Packet& pkt) {\n  std::array<std::uint8_t, 4> header{};\n  std::uint8_t trailer[2] = {0x0d, 0x0a};\n  crc32(frame);        // (1)\n  crc32(header);       // (2)\n  crc32(trailer);      // (3)\n  crc32(pkt.payload);  // (4)\n}",
       "options": [
         "(1)",
         "(2)",
         "(3)",
         "(4)"
       ],
-      "answer": 1,
-      "explanation": "A `std::span<int>` can only be built from a range whose elements are convertible without dropping `const`, and `cr` gives `const int`. Line (1) adds `const`, which is allowed, (3) is an exact match, and (4) is an array of the right static size, which converts implicitly.",
+      "answer": 3,
+      "explanation": "`pkt` is a `const Packet&`, so `pkt.payload` is a `const std::vector<std::uint8_t>` whose elements are `const std::uint8_t`, and a `span<std::uint8_t>` cannot be built from it without dropping `const`. The other three are non-const contiguous sources and convert implicitly. The fix is to take `std::span<const std::uint8_t>`, which the old `const&` signature promised anyway.",
       "refs": [
         "[span.cons]"
       ]
@@ -37,16 +38,16 @@
     {
       "id": "span-and-mdspan-mdspan-layout",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <mdspan>\n#include <vector>\n\nint main() {\n  std::vector<int> v(12);\n  for (int i = 0; i < 12; ++i) v[i] = i;\n  std::mdspan m(v.data(), 3, 4);\n  std::cout << m[1, 2] << '\\n';\n}",
+      "prompt": "A thermal-camera driver stores a 3-row by 4-column frame row by row in a `std::vector`. A colleague porting the analysis code from Fortran wraps it in an `mdspan` and reads row 1, column 2. What does this print?",
+      "code": "#include <iostream>\n#include <mdspan>\n#include <vector>\n\nint main() {\n  std::vector<int> frame(12);\n  for (int i = 0; i < 12; ++i) frame[i] = i;  // value = position in memory\n  std::mdspan pixels(frame.data(), 3, 4);\n  std::cout << pixels[1, 2] << '\\n';\n}",
       "options": [
         "`7`",
-        "`6`",
         "`9`",
-        "`5`"
+        "`5`",
+        "`6`"
       ],
-      "answer": 1,
-      "explanation": "The default layout is `std::layout_right`, which is row-major: the last index varies fastest, so element `[1, 2]` of a 3 by 4 view lives at offset `1 * 4 + 2 = 6`. The value `7` is what `layout_left`, the column-major layout, would give for `1 + 2 * 3`.",
+      "answer": 3,
+      "explanation": "The default layout is `std::layout_right`, which is row-major like a C array: the last index varies fastest, so `[1, 2]` of a 3 by 4 view is at offset `1 * 4 + 2 = 6`. The tempting `7` is the column-major answer, `1 + 2 * 3`, which you get only by asking for `std::layout_left`.",
       "refs": [
         "[mdspan.layout.right]",
         "[mdspan.mdspan]"
@@ -55,16 +56,16 @@
     {
       "id": "span-and-mdspan-rvalue-vector",
       "kind": "tricky",
-      "prompt": "What can be said about this code in C++23?",
-      "code": "#include <span>\n#include <vector>\n\nint sum() {\n  std::span<const int> s = std::vector<int>{1, 2, 3};\n  int total = 0;\n  for (int x : s) total += x;\n  return total;\n}",
+      "prompt": "AddressSanitizer reports `heap-use-after-free` in this inference code. A teammate says it cannot be the span line, because \"binding a temporary to a local extends its lifetime\". Who is right?",
+      "code": "#include <span>\n#include <vector>\n\nstd::vector<float> load_weights() { return {0.25f, 0.5f, 0.25f}; }\n\nfloat weighted_sum(const float* inputs) {\n  std::span<const float> w = load_weights();\n  float acc = 0;\n  for (std::size_t i = 0; i < w.size(); ++i) acc += w[i] * inputs[i];\n  return acc;\n}",
       "options": [
-        "Well-formed, but the loop reads a destroyed vector: undefined behavior",
-        "Ill-formed: a span cannot be built from an rvalue vector",
-        "Well-formed and well-defined: the temporary vector's lifetime is extended",
-        "Well-formed and well-defined: the span copies the elements"
+        "The teammate: the vector lives as long as `w`, so the bug is elsewhere",
+        "ASan: the declaration compiles, but the vector is destroyed at the end of it, so the loop reads freed memory",
+        "Neither: the code is ill-formed, because a span cannot be built from an rvalue vector",
+        "The teammate: the span copies the three floats when it is built from a temporary"
       ],
-      "answer": 0,
-      "explanation": "A `span` can be built from an rvalue range only when its element type is `const` (or the range is a borrowed range), because then the usual hazard is considered acceptable, so the declaration compiles. The span stores only a pointer and a size, so no lifetime extension applies, and the vector is destroyed at the end of the declaration. The loop then reads freed memory. With `std::span<int>` the declaration would be ill-formed.",
+      "answer": 1,
+      "explanation": "Lifetime extension applies only when a reference binds directly to the temporary; here the vector is passed to a span constructor, which keeps a pointer and a size, so the vector dies at the end of the full-expression. The declaration is well-formed because `span<const T>` accepts rvalue ranges (the constraint is a borrowed range or a const element type). With `std::span<float>` the same line would be ill-formed, which is the hint the library gives you.",
       "refs": [
         "[span.cons]",
         "[class.temporary]"
@@ -73,16 +74,16 @@
     {
       "id": "span-and-mdspan-subspan-ub",
       "kind": "tricky",
-      "prompt": "`s` is a `std::span<int>` over exactly 3 elements. In C++23, which call has undefined behavior?",
-      "code": "#include <array>\n#include <span>\n\nvoid f() {\n  std::array<int, 3> a{1, 2, 3};\n  std::span<int> s = a;\n  auto p = s.first(3);      // (1)\n  auto q = s.last(0);       // (2)\n  auto r = s.subspan(3);    // (3)\n  auto t = s.subspan(1, 3); // (4)\n}",
+      "prompt": "A network frame parser receives `frame`, a `std::span<const std::byte>` of exactly 8 bytes: a 2-byte header and a 6-byte body. In C++23, which call has undefined behavior?",
+      "code": "#include <cstddef>\n#include <span>\n\nvoid parse(std::span<const std::byte> frame) {  // frame.size() == 8\n  auto whole   = frame.first(8);       // (1)\n  auto none    = frame.last(0);        // (2)\n  auto body    = frame.subspan(2, 8);  // (3)\n  auto trailer = frame.subspan(8);     // (4)\n  (void)whole; (void)none; (void)body; (void)trailer;\n}",
       "options": [
         "(1)",
         "(2)",
         "(3)",
         "(4)"
       ],
-      "answer": 3,
-      "explanation": "`subspan(offset, count)` requires `offset <= size()` and, when `count` is given, `count <= size() - offset`. Here `offset == 1` leaves 2 elements, so asking for 3 breaks the precondition. Calls (1) and (2) take the full size and zero, and (3) uses `offset == size()`, which is valid and gives an empty span, so it is not the off-by-one trap it looks like.",
+      "answer": 2,
+      "explanation": "`subspan(offset, count)` requires `offset <= size()` and `count <= size() - offset`; after skipping the 2-byte header only 6 bytes remain, so asking for 8 is a precondition violation and undefined behavior, not an exception. Call (4) looks like the off-by-one, but `offset == size()` is allowed and yields an empty span. Calls (1) and (2) take all bytes and none, both within bounds.",
       "refs": [
         "[span.sub]"
       ]
@@ -90,16 +91,16 @@
     {
       "id": "span-and-mdspan-first-static",
       "kind": "tricky",
-      "prompt": "What is the type of `s.first<2>()` when `s` is a `std::span<int>` with dynamic extent?",
-      "code": "#include <span>\n#include <type_traits>\n\nvoid f(std::span<int> s) {\n  auto t = s.first<2>();\n}",
+      "prompt": "In a file-format reader, `buf` is a `std::span<const std::byte>` with dynamic extent. A reviewer asks whether `magic` can be passed to `bool is_png(std::span<const std::byte, 4>)` without an explicit conversion. What is the type of `magic`?",
+      "code": "#include <cstddef>\n#include <span>\n\nbool is_png(std::span<const std::byte, 4> magic);\n\nbool sniff(std::span<const std::byte> buf) {\n  auto magic = buf.first<4>();\n  return is_png(magic);\n}",
       "options": [
-        "`std::span<int>`",
-        "Ill-formed: the template form needs a static-extent span",
-        "`std::span<int, 2>`",
-        "`std::span<int, std::dynamic_extent>`, with the 2 checked at run time"
+        "`std::span<const std::byte, 4>`, with the precondition `buf.size() >= 4` left to the caller",
+        "`std::span<const std::byte>`, so the call to `is_png` is ill-formed",
+        "Ill-formed: `first<4>()` is only available on a static-extent span",
+        "`std::span<const std::byte, 4>`, and `first<4>()` throws if `buf` is shorter"
       ],
-      "answer": 2,
-      "explanation": "The template overloads `first<Count>`, `last<Count>` and `subspan<Offset, Count>` always return a span with a static extent, even when the source has a dynamic one. They carry a precondition `Count <= size()`, which is not checked by the type system. The function-argument overloads such as `first(2)` return a dynamic-extent span.",
+      "answer": 0,
+      "explanation": "The template forms `first<Count>()`, `last<Count>()` and `subspan<Offset, Count>()` always return a static extent, even from a dynamic span, so the call to `is_png` compiles with no conversion. Because `buf.size()` is not known at compile time, `Count <= size()` is a precondition, and violating it is undefined behavior rather than an exception. Only the function-argument form `first(4)` returns a dynamic span.",
       "refs": [
         "[span.sub]"
       ]
@@ -107,16 +108,16 @@
     {
       "id": "span-and-mdspan-mdspan-subscript",
       "kind": "standardese",
-      "prompt": "In C++23, what is the status of `m[1][2]` below?",
-      "code": "#include <mdspan>\n#include <vector>\n\nint main() {\n  std::vector<int> v(12);\n  std::mdspan m(v.data(), 3, 4);\n  int x = m[1][2];\n  (void)x;\n}",
+      "prompt": "While porting a heat-diffusion solver from `double grid[3][4]` to `std::mdspan`, a colleague keeps the old `grid[r][c]` syntax. In C++23, what happens?",
+      "code": "#include <mdspan>\n#include <vector>\n\ndouble corner(std::vector<double>& cells) {\n  std::mdspan grid(cells.data(), 3, 4);\n  return grid[2][3];\n}",
       "options": [
-        "Ill-formed: `operator[]` of a rank-2 `mdspan` requires two indices",
-        "Well-formed: `m[1]` is a row view that is then subscripted",
-        "Undefined behavior",
-        "Well-formed, but returns an element of the wrong row"
+        "It compiles: `grid[2]` is a row view, which is subscripted again",
+        "It compiles, but reads the wrong element because the layout is column-major",
+        "Ill-formed: `mdspan::operator[]` requires exactly as many indices as the rank, so `grid[2]` has no viable overload",
+        "Undefined behavior: `grid[2]` reads past the end of the first row"
       ],
-      "answer": 0,
-      "explanation": "C++23 allows a multidimensional `operator[]`, and `mdspan::operator[]` is constrained so that the number of indices equals the rank. `m[1]` with one index therefore has no viable overload and the program is ill-formed. A row view requires `std::submdspan`, which arrives in C++26.",
+      "answer": 2,
+      "explanation": "`mdspan::operator[]` uses the C++23 multidimensional subscript and is constrained so that the number of indices equals `rank()`; the array and span overloads need a `rank()`-sized index pack too. With one `int` there is no viable overload, so the program is ill-formed and must be written `grid[2, 3]`. A real row view needs `std::submdspan`, which is C++26.",
       "refs": [
         "[mdspan.mdspan.members]"
       ]
@@ -124,16 +125,16 @@
     {
       "id": "span-and-mdspan-static-extent-size",
       "kind": "standardese",
-      "prompt": "In C++23, what is the status of the declaration of `s`?",
-      "code": "#include <span>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3};\n  std::span<int, 4> s(v);\n}",
+      "prompt": "A graphics helper takes a 4 by 4 transform as `std::span<float, 16>`. A caller has a `std::vector<float>` that, after a bug in a loader, holds only 9 values (a 3 by 3 matrix), and silences the compile error with an explicit conversion. In C++23, what is the status of this call?",
+      "code": "#include <span>\n#include <vector>\n\nvoid apply_transform(std::span<float, 16> m);\n\nvoid draw(std::vector<float>& matrix) {  // matrix.size() == 9\n  apply_transform(std::span<float, 16>(matrix));\n}",
       "options": [
-        "Ill-formed: a span of static extent cannot be built from a vector",
-        "Well-formed, and throws `std::length_error` at run time",
-        "Undefined behavior: the range size must equal the static extent",
-        "Well-formed, and `s.size()` is 3"
+        "Ill-formed: a static-extent span can never be built from a vector",
+        "Well-formed, and the constructor throws `std::length_error`",
+        "Well-formed, and `m.size()` inside `apply_transform` is 9",
+        "Undefined behavior: the explicit constructor requires the range's size to equal 16"
       ],
-      "answer": 2,
-      "explanation": "The range constructor for a static extent is `explicit`, so direct-initialization like this compiles, and it has the precondition that `ranges::size(r) == extent`. A vector of 3 elements violates it, which is undefined behavior and not an exception. Building `std::span<int, 4>` from an array of three ints would instead be ill-formed, because the array constructor constrains the sizes at compile time.",
+      "answer": 3,
+      "explanation": "The range constructor of a static-extent span is `explicit` and has the precondition `ranges::size(r) == extent`; the explicit cast compiles, and a 9-element vector violates the precondition, which is undefined behavior, not an exception. `m.size()` is 16 by type, whatever the vector holds. The implicit form `apply_transform(matrix)` is what was ill-formed, because the conversion is explicit.",
       "refs": [
         "[span.cons]"
       ]

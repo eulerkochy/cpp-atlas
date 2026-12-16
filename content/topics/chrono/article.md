@@ -87,9 +87,15 @@ int main() {
 }
 ```
 
+::quiz chrono-implicit-conversion
+
+::quiz chrono-cast-vs-floor
+
 ### Arithmetic
 
 Adding or comparing two durations first converts both to their common type, the longest period that divides both. `2h + 30min` is therefore a `minutes` holding 150. Multiplying or dividing by a plain number keeps the unit: `1s / 2` is a `seconds` and, because the rep is integral, equals zero seconds. Dividing a duration by a duration gives a unitless number in the common rep, so `1500ms / 1s` is the integer 1, while `duration<double>(1500ms) / 1s` is 1.5. If you want a fraction of a unit, make the rep floating point first.
+
+::quiz chrono-common-type
 
 ## Overflow in nanoseconds
 
@@ -110,6 +116,8 @@ int main() { (void)fine; }
 ```
 
 Constant evaluation rejects the overflow, which is a convenient way to check an assumption at compile time. At run time, the same expression is simply undefined behavior, so sanitizers and range checks are your only protection. The topic on integer arithmetic covers the general rules.
+
+::quiz chrono-ns-overflow
 
 ## Clocks and time points
 
@@ -172,6 +180,8 @@ Constructing an invalid date is not an error; `ok()` tells you whether it is rea
 The bridge to the rest of chrono is `sys_days`, a `time_point` on `system_clock` with a resolution of one day. A `year_month_day` converts to `sys_days` and back, and `sys_days` plus a number of `days` is ordinary time point arithmetic.
 
 > **Standardese.** The conversion from `year_month_day` to `sys_days` in [time.cal.ymd.members] is specified for invalid days too, as long as the year and month are valid: the result is the first of the month plus the day number minus one. So `2023y/February/30` converts to the same `sys_days` as `2023y/March/2`. If the year or month is itself invalid, the result is unspecified.
+
+::quiz chrono-month-arith
 
 ## Time zones and zoned_time
 

@@ -59,6 +59,8 @@ struct NoDefault {
 
 > **Pitfall.** Adding `S() = default;` to a struct in C++20 silently makes it a non-aggregate. `S{1, 2}` then stops compiling, because there is no constructor taking two arguments. Prefer default member initializers to a defaulted constructor when you want both defaults and aggregate syntax.
 
+::quiz aggregates-and-designated-initializers-deleted-ctor
+
 ## Aggregate initialization and brace elision
 
 Each element is copy-initialized from its initializer, so an explicit constructor of a member type cannot be used to convert it, and since the initializer is a braced list, narrowing is ill-formed. A reference member with no initializer and no default member initializer makes the program ill-formed. For a union, aggregate initialization initializes only the first member, unless a designator names another. Inside any braced list the initializer clauses are evaluated strictly left to right, each one sequenced before the next, which is a stronger guarantee than function arguments get.
@@ -72,6 +74,8 @@ struct Opts {
 
 Opts o{1};   // a is 1, b is 5 from its default member initializer, c is 0
 ```
+
+::quiz aggregates-and-designated-initializers-omitted
 
 When an element is itself an aggregate, its braces can be omitted. Brace elision lets the initializers flow into the subaggregate's elements in order, which is how `int m[2][2] = {1, 2, 3, 4};` and `std::array<int, 3> a = {1, 2, 3};` work: `std::array` is a struct wrapping a built-in array, and the inner braces are elided. Elision is only assumed when an initializer cannot initialize the element directly, and it breaks down when you write some braces but not all of them.
 
@@ -102,7 +106,7 @@ Derived y{1, 2};     // the same, by brace elision
 Because the base subobject is now initialized directly by aggregate initialization, rather than by `Derived`'s implicit constructor, access checks happen in the context of the code doing the initialization. A base with a protected default constructor used to work and now does not.
 
 ```cpp
-struct Guarded { protected: Guarded() = default; };
+struct Guarded { protected: Guarded() {} };
 struct Open : Guarded {};
 
 Open a;      // fine: Open's implicit default constructor may call it
@@ -133,6 +137,8 @@ Num n{.f = 1.5f};           // f is the active member
 // Outer c{.z = 1, .x = 2}; // ill-formed: out of declaration order
 // Outer d{.x = 1, 2};      // ill-formed: mixes designated and positional
 ```
+
+::quiz aggregates-and-designated-initializers-order
 
 Designators combined with default member initializers give C++ something close to named arguments. A function taking an options struct by value can be called with only the fields that differ from the defaults, and the names document the call site. Designated lists also take part in overload resolution: [over.ics.list] allows a designated list to convert to a parameter only if that parameter's aggregate type can be initialized from it, so the designator names select the overload.
 
@@ -173,6 +179,8 @@ static_assert(braces() == 42);   // the temporary lives as long as a
 
 > **Pitfall.** [class.temporary] lists a temporary bound to a reference element of an aggregate initialized from a parenthesized list as an exception to lifetime extension. `Ref b(42);` compiles and leaves `b.r` dangling, while `Ref a{42};` is safe.
 
+::quiz aggregates-and-designated-initializers-paren-dangling
+
 ## Deduction for aggregate templates (C++20)
 
 Class template argument deduction normally works from constructors and deduction guides, which an aggregate template does not have. In C++17 you had to write a guide by hand, as `std::array` does. C++20 adds an aggregate deduction candidate, synthesized from the element types, so `Pair p{1, 2.0};` deduces `Pair<int, double>`. GCC 16 and Clang 21 also use it for the parenthesized form `Pair p(1, 2.0);`.
@@ -186,6 +194,8 @@ struct Pair { T first; U second; };
 Pair p{1, 2.0};   // C++20: Pair<int, double>, no guide needed
 static_assert(std::is_same_v<decltype(p), Pair<int, double>>);
 ```
+
+::quiz aggregates-and-designated-initializers-ctad
 
 The class-template-argument-deduction topic covers how the candidate set is built and how brace elision interacts with it.
 

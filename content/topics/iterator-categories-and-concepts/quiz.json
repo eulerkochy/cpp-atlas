@@ -3,16 +3,16 @@
     {
       "id": "iterator-categories-and-concepts-deque-contiguous",
       "kind": "warmup",
-      "prompt": "In C++23, which of these `static_assert`s fails?",
-      "code": "#include <deque>\n#include <forward_list>\n#include <iterator>\n#include <list>\n#include <vector>\n\nstatic_assert(std::contiguous_iterator<std::vector<int>::iterator>);   // A\nstatic_assert(std::contiguous_iterator<std::deque<int>::iterator>);    // B\nstatic_assert(std::bidirectional_iterator<std::list<int>::iterator>);  // C\nstatic_assert(std::forward_iterator<std::forward_list<int>::iterator>); // D",
+      "prompt": "A colleague adds a zero-copy `send_samples` to the audio pipeline, constrained on `std::contiguous_iterator` so it can hand raw memory to the socket. The project builds as C++23. What does the compiler do with `flush_audio`?",
+      "code": "#include <cstddef>\n#include <deque>\n#include <iterator>\n#include <vector>\n\nvoid send_bytes(const void* data, std::size_t n);  // wraps ::write on the audio socket\n\ntemplate <std::contiguous_iterator It>\nvoid send_samples(It first, It last) {\n    send_bytes(std::to_address(first),\n               sizeof(*first) * static_cast<std::size_t>(last - first));\n}\n\nvoid flush_audio(std::vector<float>& staged, std::deque<float>& backlog) {\n    send_samples(staged.begin(), staged.end());    // line A\n    send_samples(backlog.begin(), backlog.end());  // line B\n}",
       "options": [
-        "A: `vector` iterators are only random-access",
-        "B",
-        "C: `list` iterators are only forward",
-        "None of them fails"
+        "Both lines compile, and line B sends garbage at run time because a deque's blocks are not adjacent",
+        "Both lines compile, because `deque` iterators are random-access and `last - first` works",
+        "Line A compiles; line B is rejected because `std::deque<float>::iterator` does not model `std::contiguous_iterator`",
+        "Both lines are rejected, because `std::vector<float>::iterator` is a class type, not a pointer"
       ],
-      "answer": 1,
-      "explanation": "A false `static_assert` makes the program ill-formed, so line B fails to compile. A `deque` supports constant-time indexing, so its iterators are random-access, but its elements live in separately allocated blocks and are not adjacent in memory, so it is not contiguous. `vector` iterators model `std::contiguous_iterator`, the C++20 concept for elements adjacent in memory. `list` is doubly linked and bidirectional, and `forward_list` is forward.",
+      "answer": 2,
+      "explanation": "A `deque` offers constant-time indexing, so its iterators model `std::random_access_iterator`, but its elements live in separately allocated blocks, so they do not model `std::contiguous_iterator` and the constraint rejects line B at compile time. That is the point of the concept: the run-time garbage of the first option is what an unconstrained template taking a random-access iterator could produce. `vector` iterators model `std::contiguous_iterator` whether or not they are pointers, because the concept is satisfied through `iterator_concept` and `std::to_address`.",
       "refs": [
         "[iterator.concept.contiguous]",
         "[deque.overview]",
@@ -22,15 +22,16 @@
     {
       "id": "iterator-categories-and-concepts-iter-value-const",
       "kind": "warmup",
-      "prompt": "What is `std::iter_value_t<const int*>`?",
+      "prompt": "In a monitoring service, `total_latency_us` is called with `const int*` from a `std::span<const int>`. A reviewer comments: \"`iter_value_t` of a `const int*` is `const int`, so `sum += *first` won't compile; use `std::remove_const_t`.\" Who is right?",
+      "code": "#include <iterator>\n#include <span>\n\ntemplate <std::input_iterator It>\nstd::iter_value_t<It> total_latency_us(It first, It last) {\n    std::iter_value_t<It> sum{};\n    for (; first != last; ++first)\n        sum += *first;\n    return sum;\n}\n\nint report(std::span<const int> samples_us) {\n    return total_latency_us(samples_us.data(), samples_us.data() + samples_us.size());\n}",
       "options": [
-        "`const int`",
-        "`const int&`",
-        "`int`",
-        "`int&`"
+        "The author: `std::iter_value_t<const int*>` is `int`, because the value type drops cv-qualifiers; the constness lives in the reference type `const int&`",
+        "The reviewer: `sum` is `const int`, so the compound assignment is ill-formed",
+        "Neither: `std::iter_value_t<const int*>` is `const int&`, so `sum{}` is an ill-formed reference initialization",
+        "Neither: the call is rejected because `const int*` does not model `std::input_iterator`"
       ],
-      "answer": 2,
-      "explanation": "The value type is the type of an object you could copy the element into, so cv-qualification is removed: `std::indirectly_readable_traits<const int*>` gives `int`. The reference type, `std::iter_reference_t<const int*>`, is `const int&`, which is the type that keeps the constness. Confusing the two is the usual mistake.",
+      "answer": 0,
+      "explanation": "The value type is the type you would copy an element into, so `std::indirectly_readable_traits<const int*>` gives `int` with the cv-qualifier removed, and the code compiles. The type that keeps the constness is `std::iter_reference_t<const int*>`, which is `const int&`. The reviewer is mixing up the two, which is the usual confusion. A pointer to const is still a readable, incrementable iterator, so it models `std::input_iterator` (and in fact `std::contiguous_iterator`).",
       "refs": [
         "[readable.traits]",
         "[iterator.assoc.types]"
@@ -39,33 +40,35 @@
     {
       "id": "iterator-categories-and-concepts-list-distance",
       "kind": "warmup",
-      "prompt": "For a `std::list<int>` with *n* elements, what does the standard specify as the complexity of `std::distance(l.begin(), l.end())`?",
+      "prompt": "A profile of the game server's scheduler shows `tick` spending its time in `std::distance` once the ready list holds a few thousand tasks. A teammate says: \"That can't be it, `std::list` stores its size since C++11.\" What is the accurate diagnosis and fix?",
+      "code": "#include <iterator>\n#include <list>\n#include <string>\n\nstruct Task {\n    std::string name;\n    int priority;\n};\n\nvoid log_backlog(const std::list<Task>& ready);  // prints a count\n\nvoid tick(std::list<Task>& ready) {\n    auto pending = std::distance(ready.begin(), ready.end());\n    if (pending > 1000)\n        log_backlog(ready);\n}",
       "options": [
-        "Constant, because `std::list::size()` is constant since C++11",
-        "Linear in *n*",
-        "Logarithmic in *n*",
-        "Unspecified"
+        "The teammate is right: `std::distance` on list iterators is constant time since C++11, so the cost is elsewhere",
+        "Switch to `std::ranges::distance(ready.begin(), ready.end())`, which is constant time for any bidirectional iterator",
+        "The cost is unspecified; it depends on whether the library specializes `std::distance` for list iterators",
+        "`std::distance` only sees two bidirectional iterators, so it walks every node; call `ready.size()`, which is constant time"
       ],
-      "answer": 1,
-      "explanation": "`std::distance` is constant time only for random-access iterators, and it is linear otherwise. A list iterator is bidirectional, so `distance` must increment from `begin` to `end`. `std::list` does store its size, which makes `l.size()` constant time, but `distance` only sees two iterators and cannot reach the container.",
+      "answer": 3,
+      "explanation": "[iterator.operations] makes `std::distance` constant time only for random-access iterators and linear otherwise, and a list iterator is bidirectional, so the call increments from `begin` to `end`. The stored size belongs to the container, which `distance` never sees; `ready.size()` reads it in constant time. `std::ranges::distance` on an iterator pair is constant time only when the sentinel models `std::sized_sentinel_for`, which list iterators do not (though `std::ranges::distance(ready)` on the whole range would use `size()`).",
       "refs": [
         "[iterator.operations]",
+        "[range.iter.op.distance]",
         "[list.overview]"
       ]
     },
     {
       "id": "iterator-categories-and-concepts-transform-category",
       "kind": "tricky",
-      "prompt": "In C++23, which pair of results is correct for `TI`?",
-      "code": "#include <iterator>\n#include <ranges>\n#include <vector>\n\nstd::vector<int> v{1, 2, 3};\nauto t = v | std::views::transform([](int x) { return x * 2; });\nusing TI = std::ranges::iterator_t<decltype(t)>;\n\nconstexpr bool ra = std::random_access_iterator<TI>;\nusing Cat = std::iterator_traits<TI>::iterator_category;",
+      "prompt": "Bug report: after a refactor feeds the order book's bid prices through `views::transform`, an in-house `lower_bound_fast` helper fails to compile, although `std::random_access_iterator` holds for the same iterator. What is the diagnosis (C++23)?",
+      "code": "#include <algorithm>\n#include <iterator>\n#include <ranges>\n#include <type_traits>\n#include <vector>\n\nstruct Quote {\n    long bid_ticks;\n    long ask_ticks;\n};\n\ntemplate <class It>\nIt lower_bound_fast(It first, It last, long target) {\n    static_assert(std::is_base_of_v<std::random_access_iterator_tag,\n                                    typename std::iterator_traits<It>::iterator_category>,\n                  \"lower_bound_fast needs random access\");\n    return std::lower_bound(first, last, target);\n}\n\nvoid find_level(const std::vector<Quote>& book, long target) {\n    auto bids = book | std::views::transform([](const Quote& q) { return q.bid_ticks; });\n    static_assert(std::random_access_iterator<decltype(bids.begin())>);  // passes\n    lower_bound_fast(bids.begin(), bids.end(), target);  // the static_assert inside fires\n}",
       "options": [
-        "`ra` is `true`; `Cat` is `std::random_access_iterator_tag`",
-        "`ra` is `false`; `Cat` is `std::input_iterator_tag`",
-        "`ra` is `true`; `Cat` is `std::input_iterator_tag`",
-        "`ra` is `false`; `Cat` is `std::random_access_iterator_tag`"
+        "`iterator_traits` is not defined for view iterators, so `iterator_category` names no type",
+        "The lambda returns `long` by value, so the legacy `iterator_category` is `input_iterator_tag`, while `iterator_concept` is taken from the vector iterator and is random access",
+        "Transform iterators are input iterators in both taxonomies; the `std::random_access_iterator` check passes only because concepts check syntax",
+        "The lambda is not `const`-callable, which downgrades the iterator to input"
       ],
-      "answer": 2,
-      "explanation": "The transform iterator takes its `iterator_concept` from the underlying `vector` iterator, so it models `std::random_access_iterator`: the C++20 concepts do not require `*it` to return a reference. Its `iterator_category` is computed separately under the legacy rules, and because the lambda returns `int` by value, `*it` is a prvalue and cannot meet the Cpp17ForwardIterator reference requirement. The category is therefore `std::input_iterator_tag`. Assuming both reports agree is the trap.",
+      "answer": 1,
+      "explanation": "The transform iterator reports twice. Its `iterator_concept` follows the underlying `vector` iterator, so it models `std::random_access_iterator`: the C++20 concepts do not require `*it` to be a reference. Its `iterator_category` follows the legacy rules, and because the lambda returns a prvalue, `*it` cannot meet the Cpp17ForwardIterator reference requirement, so the category is `input_iterator_tag` and the `static_assert` fires. Constraining the helper on `std::random_access_iterator<It>` instead of the tag fixes it.",
       "refs": [
         "[range.transform.iterator]",
         "[iterator.concept.random.access]",
@@ -75,16 +78,17 @@
     {
       "id": "iterator-categories-and-concepts-move-only-input",
       "kind": "tricky",
-      "prompt": "In C++23, does `Gen` model `std::input_iterator`?",
-      "code": "#include <cstddef>\n#include <iterator>\n\nstruct Gen {\n  using difference_type = std::ptrdiff_t;\n  using value_type = int;\n  int n = 0;\n  Gen() = default;\n  Gen(Gen&&) = default;\n  Gen& operator=(Gen&&) = default;\n  int operator*() const { return n; }\n  Gen& operator++() { ++n; return *this; }\n  void operator++(int) { ++n; }\n};\n\nconstexpr bool b = std::input_iterator<Gen>;",
+      "prompt": "Code review of a log tailer: `LineCursor` owns its source through a `unique_ptr`, has no `==`, no default constructor, and a postfix `++` that returns `void`. A reviewer writes \"this cannot pass\" next to the `static_assert`. Building as C++23, what happens?",
+      "code": "#include <cstddef>\n#include <iterator>\n#include <memory>\n#include <string>\n#include <utility>\n\nstruct LineSource {\n    std::string next_line();\n};\n\nclass LineCursor {\npublic:\n    using difference_type = std::ptrdiff_t;\n    using value_type = std::string;\n\n    explicit LineCursor(std::unique_ptr<LineSource> src)\n        : src_(std::move(src)), line_(src_->next_line()) {}\n\n    const std::string& operator*() const { return line_; }\n    LineCursor& operator++() { line_ = src_->next_line(); return *this; }\n    void operator++(int) { ++*this; }\n\nprivate:\n    std::unique_ptr<LineSource> src_;\n    std::string line_;\n};\n\nstatic_assert(std::input_iterator<LineCursor>);  // reviewer: \"this cannot pass\"",
       "options": [
-        "No: an input iterator must be copyable",
-        "No: an input iterator must support `==`",
-        "No: postfix `++` must return the iterator",
-        "Yes"
+        "It fails: an input iterator must be copyable",
+        "It fails: an input iterator must support `==` with its own type",
+        "It fails: `std::weakly_incrementable` requires a default constructor",
+        "It fails: postfix `++` must return a copy of the iterator",
+        "It passes"
       ],
-      "answer": 3,
-      "explanation": "C++20 deliberately weakened the input-iterator requirements. `std::input_iterator` needs `std::weakly_incrementable` (movable, a signed `difference_type`, pre- and postfix `++` with postfix allowed to return anything), `std::indirectly_readable`, and an iterator concept derived from `input_iterator_tag`, which here comes from the `random_access_iterator_tag` fallback for the primary `iterator_traits` template. Copyability and `==` belong to the legacy Cpp17InputIterator requirements, which is where all three tempting answers come from.",
+      "answer": 4,
+      "explanation": "`std::input_iterator` needs `std::weakly_incrementable` (movable, a signed `difference_type`, prefix `++` returning `I&`, postfix `++` returning anything), `std::indirectly_readable`, and an iterator concept derived from `input_iterator_tag`, which here comes from the `random_access_iterator_tag` fallback of `ITER_CONCEPT`. Copyability, `==` and a postfix `++` that returns the iterator are legacy Cpp17InputIterator requirements. The default-construction requirement was removed from `weakly_incrementable` by P2325R3, adopted for C++23 and applied to C++20 as a defect report, so GCC 16 and Clang 21 both accept the code.",
       "refs": [
         "[iterator.concept.input]",
         "[iterator.concept.winc]",
@@ -94,50 +98,55 @@
     {
       "id": "iterator-categories-and-concepts-vector-bool",
       "kind": "tricky",
-      "prompt": "In C++23, which statement about `std::vector<bool>::iterator` is guaranteed?",
+      "prompt": "A feature-flag service picks a counting strategy by overloading on iterator concepts. Someone expects the SIMD overload for `std::vector<bool>` \"because vector storage is contiguous\". What does this print in C++23?",
+      "code": "#include <cstdio>\n#include <iterator>\n#include <vector>\n\ntemplate <std::input_iterator It>\nvoid count_enabled(It, It) { std::puts(\"generic loop\"); }\n\ntemplate <std::random_access_iterator It>\nvoid count_enabled(It, It) { std::puts(\"unrolled loop\"); }\n\ntemplate <std::contiguous_iterator It>\nvoid count_enabled(It, It) { std::puts(\"SIMD over raw memory\"); }\n\nint main() {\n    std::vector<bool> feature_flags(256);\n    count_enabled(feature_flags.begin(), feature_flags.end());\n}",
       "options": [
-        "It models `std::random_access_iterator` but not `std::contiguous_iterator`",
-        "It models `std::contiguous_iterator`, because `vector` storage is contiguous",
-        "It models only `std::input_iterator`, because `*it` is a proxy",
-        "It does not model `std::input_iterator`, because the proxy is not `bool&`"
+        "`SIMD over raw memory`",
+        "`unrolled loop`",
+        "`generic loop`, because `*it` is a proxy rather than `bool&`",
+        "Nothing: the call is ambiguous between the three overloads"
       ],
-      "answer": 0,
-      "explanation": "The C++20 concepts accept proxy references: `std::indirectly_readable` only needs a common reference between the proxy and `bool&`, which exists, and nothing above it demands a language reference. So the iterator is random-access. It cannot be contiguous, because `std::contiguous_iterator` requires `iter_reference_t` to be an lvalue reference and the elements are bits, not addressable `bool` objects. The input-only answer is the verdict of the legacy Cpp17ForwardIterator rules, not the concepts.",
+      "answer": 1,
+      "explanation": "The C++20 concepts accept proxy references: `std::indirectly_readable` needs only a common reference between the proxy and `bool&`, and nothing above input demands a language reference, so the iterator models `std::random_access_iterator`. It does not model `std::contiguous_iterator`, which requires `iter_reference_t` to be an lvalue reference; the elements are bits, not addressable `bool` objects. Among the viable overloads the random-access one is the most constrained by subsumption, so it is chosen without ambiguity. The `generic loop` answer is the verdict of the legacy Cpp17ForwardIterator rules, not of the concepts.",
       "refs": [
         "[vector.bool]",
         "[iterator.concept.random.access]",
-        "[iterator.concept.contiguous]"
+        "[iterator.concept.contiguous]",
+        "[temp.constr.order]"
       ]
     },
     {
       "id": "iterator-categories-and-concepts-forward-reference",
       "kind": "standardese",
-      "prompt": "Which of these is required by the Cpp17ForwardIterator requirements but **not** by the `std::forward_iterator` concept?",
+      "prompt": "A column-store iterator dereferences to a `Cell` proxy by value, and `std::forward_iterator<ColumnIter>` holds. A reviewer notes that it still is not a Cpp17ForwardIterator, so `std::iterator_traits` reports `input_iterator_tag`. Which legacy requirement does it miss that the `std::forward_iterator` concept does not impose?",
+      "code": "#include <cstddef>\n#include <iterator>\n\nstruct Cell {               // proxy: refers to one cell of a column store\n    double* slot;\n    operator double() const { return *slot; }\n    Cell& operator=(double v) { *slot = v; return *this; }\n};\n\nstruct ColumnIter {\n    using difference_type = std::ptrdiff_t;\n    using value_type = double;\n    double* p = nullptr;\n    Cell operator*() const { return Cell{p}; }\n    ColumnIter& operator++() { ++p; return *this; }\n    ColumnIter operator++(int) { auto old = *this; ++p; return old; }\n    bool operator==(const ColumnIter&) const = default;\n};\n\nstatic_assert(std::forward_iterator<ColumnIter>);  // passes",
       "options": [
         "The multi-pass guarantee",
         "Default construction",
-        "That `reference` is `T&` or `const T&`, where `T` is the value type",
-        "Equality comparison between two iterators of the same type"
+        "Equality comparison between two iterators of the same type",
+        "That `reference` is `T&` or `const T&`, where `T` is the value type"
       ],
-      "answer": 2,
-      "explanation": "[forward.iterators] requires the legacy `reference` type to be a language reference to the value type, which is what proxy iterators cannot satisfy. `std::forward_iterator` refines `std::input_iterator` with `std::incrementable` and `std::sentinel_for<I, I>`, which bring in default construction, equality comparison and copyability, and [iterator.concept.forward] states the multi-pass guarantee as a semantic requirement. So the other three are required by both.",
+      "answer": 3,
+      "explanation": "[forward.iterators] requires the legacy `reference` type to be a language reference to the value type, and `Cell` is a class returned by value, so the computed `iterator_category` is `input_iterator_tag`. `std::forward_iterator` refines `std::input_iterator` with `std::incrementable` and `std::sentinel_for<I, I>`, which bring in default construction, copyability and equality comparison, and [iterator.concept.forward] states the multi-pass guarantee as a semantic requirement. So the other three are required by both.",
       "refs": [
         "[forward.iterators]",
-        "[iterator.concept.forward]"
+        "[iterator.concept.forward]",
+        "[iterator.traits]"
       ]
     },
     {
       "id": "iterator-categories-and-concepts-pointer-concept",
       "kind": "standardese",
-      "prompt": "How does `std::contiguous_iterator<int*>` learn that a pointer is contiguous?",
+      "prompt": "A frame-copy helper dispatches on `iterator_category` and has a `memcpy` branch for `contiguous_iterator_tag`. With `int*` it prints `indexed loop`, yet `static_assert(std::contiguous_iterator<int*>)` passes. Which explanation matches the standard?",
+      "code": "#include <cstdio>\n#include <iterator>\n#include <type_traits>\n\ntemplate <class It>\nvoid copy_frames(It first, It last, int* out) {\n    using Cat = typename std::iterator_traits<It>::iterator_category;\n    if constexpr (std::is_same_v<Cat, std::contiguous_iterator_tag>)\n        std::puts(\"memcpy path\");\n    else if constexpr (std::is_same_v<Cat, std::random_access_iterator_tag>)\n        std::puts(\"indexed loop\");\n    else\n        std::puts(\"generic loop\");\n    for (; first != last; ++first)\n        *out++ = *first;\n}\n\nint main() {\n    int frames[4]{1, 2, 3, 4};\n    int out[4];\n    copy_frames(frames, frames + 4, out);   // prints \"indexed loop\"\n    static_assert(std::contiguous_iterator<int*>);  // yet this passes\n}",
       "options": [
-        "`std::iterator_traits<int*>::iterator_category` is `std::contiguous_iterator_tag`",
-        "`std::iterator_traits<int*>::iterator_concept` is `std::contiguous_iterator_tag`",
-        "The `ITER_CONCEPT` fallback assumes `std::contiguous_iterator_tag` for pointers",
-        "The concept special-cases pointer types with `std::is_pointer_v`"
+        "The `ITER_CONCEPT` fallback assumes `contiguous_iterator_tag` for pointer types, while `iterator_traits` never mentions contiguity",
+        "`std::contiguous_iterator` special-cases pointers with `std::is_pointer_v`, bypassing `iterator_traits`",
+        "`iterator_traits<int*>` reports `random_access_iterator_tag` as `iterator_category` and `contiguous_iterator_tag` as `iterator_concept`, which the concept reads through `ITER_CONCEPT`",
+        "`It` is deduced as `int[4]`, not `int*`, so the traits describe the array type"
       ],
-      "answer": 1,
-      "explanation": "The specialization `iterator_traits<T*>` defines `iterator_concept` as `contiguous_iterator_tag` while keeping `iterator_category` as `random_access_iterator_tag`, so old code that switches on the category is unaffected. `ITER_CONCEPT` reads `iterator_concept` first. The fallback for a missing tag is `random_access_iterator_tag`, and it applies only when `iterator_traits` is the primary template, which is not the case for pointers.",
+      "answer": 2,
+      "explanation": "The specialization `iterator_traits<T*>` defines `iterator_concept` as `contiguous_iterator_tag` but keeps `iterator_category` as `random_access_iterator_tag`, so pre-C++20 code that switches on the category sees what it always saw. `ITER_CONCEPT` reads `iterator_concept` first. Its fallback to `random_access_iterator_tag` applies only when `iterator_traits` is the primary template and neither tag exists, which is not the case for pointers. The helper should test `std::contiguous_iterator<It>` instead of the tag.",
       "refs": [
         "[iterator.traits]",
         "[iterator.concepts.general]",

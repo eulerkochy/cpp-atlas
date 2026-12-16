@@ -48,6 +48,8 @@ int clamp_to_byte(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 A full explicit specialization of a function template is an ordinary function for this purpose. It is not a template, so it is not implicitly inline. Defining `template<> void log<int>(int) { ... }` in a header without `inline` gives one definition per translation unit and the same duplicate-symbol problem.
 
+::quiz one-definition-rule-header-function
+
 ## Odr-use: when a definition is actually needed
 
 Only odr-used entities need a definition. A function is odr-used when a potentially evaluated expression names it, which covers calls and taking its address. A variable is odr-used when a potentially evaluated expression names it, unless the variable is usable in constant expressions and the expression immediately reads its value, or the expression is a discarded-value expression that does not read it. Binding a reference to the variable, or taking its address, is an odr-use.
@@ -80,6 +82,8 @@ void demo() {
 }
 ```
 
+::quiz one-definition-rule-odr-use-min
+
 ## Many definitions that must be one
 
 For a class, enumeration, inline function, inline variable, templated entity, concept, and a few more, a program may contain one definition per translation unit. [basic.def.odr] then demands that the definitions agree. The main requirements are:
@@ -108,6 +112,8 @@ inline const int& depth_ref() { return max_depth; }   // ODR violation: binds a 
 
 Lambda expressions follow the same pattern. A lambda inside an inline function or a template has the same closure type in every translation unit, because the definition containing it is "the same". A lambda that initializes a namespace-scope `constexpr` variable does not: the variable has internal linkage, so each translation unit gets its own variable of its own closure type, and any inline function that calls it refers to different entities in different translation units. Declare such variables `inline constexpr`.
 
+::quiz one-definition-rule-what-may-repeat
+
 ## How violations bite
 
 Because no diagnostic is required, ODR violations rarely fail loudly. These are the common shapes:
@@ -122,6 +128,8 @@ The second shape is easy to reproduce. Two translation units define `inline int 
 > **Pitfall.** `static` inline functions and functions in unnamed namespaces are immune, because each translation unit has its own entity. That is also a cost: a `static inline` function in a header gives each translation unit its own copy of any `static` local variable, so a counter or cache in it is silently per-translation-unit.
 
 The rule for inline declarations has its own quiet trap. [dcl.inline] requires that if a function with external linkage is declared `inline` in one translation unit, an inline declaration is reachable in every translation unit that declares it, with no diagnostic required. In practice, an inline function is only emitted where it is odr-used. If the translation unit that sees `inline` never calls it, another translation unit that declared it non-inline gets an undefined-symbol error. If it does call it, the program may link at `-O0` and stop linking at `-O2`, once that call is inlined.
+
+::quiz one-definition-rule-different-inline-bodies
 
 ## Vague linkage: how implementations cope
 

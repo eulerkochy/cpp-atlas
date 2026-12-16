@@ -55,6 +55,8 @@ The policies live in `<execution>`. Each is an object of a distinct type, and `s
 
 Even `seq` is not the same as calling the algorithm without a policy. `std::for_each(first, last, f)` applies `f` in order from `first` to `last`, while `std::for_each(std::execution::seq, first, last, f)` only promises that each call happens on the calling thread, in an unspecified order. The policy overloads also require forward iterators, change the exception rules described below, and `for_each` with a policy returns `void` rather than the function object.
 
+::quiz parallel-algorithms-unseq-meaning
+
 ## Element access functions and data races
 
 [algorithms.parallel.defns] calls the functions an algorithm invokes on your behalf **element access functions**: iterator operations, operations on the elements that the algorithm's specification requires, such as comparison or assignment, and your function objects. All the rules are about them.
@@ -86,6 +88,8 @@ Under `par_unseq` and `unseq`, interleaving on one thread rules out locking alto
 
 > **Standardese.** [algorithms.parallel.exec] says element access functions invoked with `parallel_unsequenced_policy` may execute unordered in unspecified threads and are unsequenced with respect to one another within each thread, and that vectorization-unsafe standard library functions may not be invoked by user code called from such an algorithm. The same restriction applies to `unsequenced_policy`.
 
+::quiz parallel-algorithms-push-back-race
+
 ## Exceptions call std::terminate
 
 With any of the four standard policies, if an element access function exits via an uncaught exception, `std::terminate` is called. This includes `seq`. A `try` block around the algorithm call never sees the exception. The one exception the algorithm itself can throw is `std::bad_alloc`, when it cannot get temporary memory needed for parallelization.
@@ -108,6 +112,8 @@ void demo(std::vector<int>& v) {
 ```
 
 The Parallelism TS that preceded C++17 collected exceptions into an `exception_list`; the standard dropped that design. Both libstdc++ and libc++ call `std::terminate` on this page's machine, including libstdc++ when it runs the algorithm serially. If your callbacks can throw, catch inside the lambda and record the failure, or use the non-policy overload.
+
+::quiz parallel-algorithms-seq-exception
 
 ## reduce is not accumulate
 
@@ -150,6 +156,8 @@ long long sum_squares(const std::vector<int>& v) {
 }
 ```
 
+::quiz parallel-algorithms-reduce-minus
+
 ## Iterator requirements and missing overloads
 
 Every policy overload takes forward iterators, even where the non-policy version accepts input or output iterators. A parallel algorithm must be able to split the range and visit parts of it more than once, which a single-pass `std::istream_iterator` cannot support. Passing one violates the algorithm's requirements; GCC 16 compiled such a call without complaint, so do not rely on a diagnostic.
@@ -163,6 +171,8 @@ Many algorithms have no policy overload at all:
 - every algorithm in `std::ranges`, which in C++23 accept no policy argument.
 
 Writing `std::accumulate(std::execution::par, first, last, 0)` is simply ill-formed, because no overload matches. The replacements are `reduce`, `transform_reduce`, `inclusive_scan` and `exclusive_scan`.
+
+::quiz parallel-algorithms-accumulate-policy
 
 ## What actually runs in parallel
 

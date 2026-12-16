@@ -3,16 +3,16 @@
     {
       "id": "reflection-runtime-info",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what happens with this program?",
-      "code": "#include <meta>\n\nint main() {\n  std::meta::info r = ^^int;\n  (void)r;\n}",
+      "prompt": "A colleague prototyping a trade serializer wants to choose the field to write at run time, so `main` keeps a reflection in an ordinary local. Under the C++26 draft, what happens when this is built?",
+      "code": "#include <meta>\n\nstruct Trade {\n  int qty;\n  double price;\n};\n\nint main() {\n  std::meta::info field = ^^Trade::qty;  // the field to serialize next\n  (void)field;\n}",
       "options": [
-        "It is ill-formed: `std::meta::info` is a consteval-only type, so `r` must be a `constexpr` variable",
-        "It compiles and `r` holds a reflection of `int` at run time",
-        "It compiles, but `r` holds the null reflection at run time",
+        "It is ill-formed: `std::meta::info` is a consteval-only type, so `field` must be a `constexpr` variable",
+        "It compiles, and `field` holds a reflection of `Trade::qty` at run time",
+        "It compiles, but `field` holds the null reflection at run time",
         "Undefined behavior: reflections are only valid during compilation"
       ],
       "answer": 0,
-      "explanation": "[basic.types.general] makes `std::meta::info` a consteval-only type. Every object of such a type must belong to a `constexpr` variable, be a template parameter object, or live entirely within one constant evaluation. `r` is an ordinary automatic variable in `main`, so the program is ill-formed, and GCC 16 rejects it. Writing `constexpr std::meta::info r = ^^int;` fixes it. There is no run-time representation of a reflection at all, which is why the \"holds a reflection at run time\" answer is wrong.",
+      "explanation": "[basic.types.general] makes `std::meta::info` a consteval-only type: every object of it must be a `constexpr` variable, a template parameter object, or live entirely within one constant evaluation. `field` is an ordinary automatic variable in `main`, so the program is ill-formed, and GCC 16 rejects it. A reflection has no run-time representation at all, which is why the \"holds a reflection at run time\" answer is wrong; choosing a field at run time means comparing against splices generated at compile time.",
       "refs": [
         "[basic.types.general]",
         "[expr.const.imm]"
@@ -21,16 +21,16 @@
     {
       "id": "reflection-template-for-tuple",
       "kind": "warmup",
-      "prompt": "What does this C++26 program print?",
-      "code": "#include <cstdio>\n#include <tuple>\n#include <type_traits>\n\nint main() {\n  template for (auto x : std::tuple{1, 2.5, 'c'}) {\n    if constexpr (std::is_same_v<decltype(x), double>) continue;\n    std::printf(\"%d \", static_cast<int>(x));\n  }\n  std::puts(\"\");\n}",
+      "prompt": "A logger formats each structured log record, a `std::tuple` of status code, latency and severity letter, and skips the `double` field with `continue`. What does this C++26 program print?",
+      "code": "#include <cstdio>\n#include <tuple>\n#include <type_traits>\n\nint main() {\n  std::tuple record{404, 0.25, 'E'};  // status, latency in s, severity\n  template for (auto field : record) {\n    if constexpr (std::is_same_v<decltype(field), double>) continue;\n    std::printf(\"%d \", static_cast<int>(field));\n  }\n  std::puts(\"\");\n}",
       "options": [
-        "`1 2 99`",
-        "`1 99`",
+        "`404 0 69`",
+        "`404 69`",
         "Nothing; it is ill-formed because `continue` cannot appear in an expansion statement",
-        "Nothing; it is ill-formed because `x` would need a single type for all elements"
+        "Nothing; it is ill-formed because `field` would need a single type for all elements"
       ],
       "answer": 1,
-      "explanation": "`std::tuple` has no `begin` or `end`, so this is a destructuring expansion statement. The body is instantiated once per element, with `x` of type `int`, then `double`, then `char`. In the `double` copy the `if constexpr` branch is taken, and `continue` skips to the next instantiation, which [stmt.cont] allows inside an expansion statement. The output is `1 99 `, with 99 the value of `'c'`. The \"single type\" answer describes an ordinary range-for, which is exactly what `template for` exists to avoid.",
+      "explanation": "`std::tuple` has no `begin` or `end`, so this is a destructuring expansion statement: the body is instantiated once per element, with `field` of type `int`, then `double`, then `char`. In the `double` copy the `if constexpr` branch is taken and `continue` moves on to the next element, which [stmt.cont] allows inside an expansion statement. The output is `404 69 `, with 69 the value of `'E'`. The \"single type\" answer describes an ordinary range-for, which is exactly what `template for` exists to avoid.",
       "refs": [
         "[stmt.expand]",
         "[stmt.cont]"
@@ -39,8 +39,8 @@
     {
       "id": "reflection-access-context",
       "kind": "warmup",
-      "prompt": "What does this program print? Compile it with `-std=c++26 -freflection` on GCC 16.",
-      "code": "#include <meta>\n#include <cstdio>\n\nstruct S {\n  int a;\nprivate:\n  int b;\npublic:\n  int c;\n};\n\nint main() {\n  constexpr auto n = std::meta::nonstatic_data_members_of(\n      ^^S, std::meta::access_context::current()).size();\n  constexpr auto m = std::meta::nonstatic_data_members_of(\n      ^^S, std::meta::access_context::unchecked()).size();\n  std::printf(\"%zu %zu\\n\", n, m);\n}",
+      "prompt": "In review of a JSON serializer, someone asks how many fields of `Session` each access context sees, worried that the private `token` could end up in the output. What does this print with GCC 16 and `-std=c++26 -freflection`?",
+      "code": "#include <meta>\n#include <cstdio>\n\nstruct Session {\n  int user_id;\nprivate:\n  int token;\npublic:\n  int ttl_seconds;\n};\n\nint main() {\n  constexpr auto visible = std::meta::nonstatic_data_members_of(\n      ^^Session, std::meta::access_context::current()).size();\n  constexpr auto all = std::meta::nonstatic_data_members_of(\n      ^^Session, std::meta::access_context::unchecked()).size();\n  std::printf(\"%zu %zu\\n\", visible, all);\n}",
       "options": [
         "`3 3`",
         "`2 2`",
@@ -48,7 +48,7 @@
         "Nothing; reading private members through reflection is ill-formed"
       ],
       "answer": 2,
-      "explanation": "Member queries return only the members that are accessible from the given `access_context`. `current()` checks access from `main`, which cannot see the private `b`, so only `a` and `c` are returned. `unchecked()` skips access checking entirely, so all three members are returned. Reflection does not forbid seeing private members, but it makes the caller ask for that explicitly, which is why `3 3` is wrong.",
+      "explanation": "Member queries return only the members accessible from the given `access_context`. `current()` checks access from `main`, which cannot see the private `token`, so only `user_id` and `ttl_seconds` come back. `unchecked()` skips access checking, so all three are returned. Reflection does not forbid seeing private members, but the caller has to ask for it explicitly, which is why `3 3` is wrong and why a reviewer should look for `unchecked()` in a serializer.",
       "refs": [
         "[meta.reflection.access.context]",
         "[meta.reflection.member.queries]",
@@ -58,16 +58,16 @@
     {
       "id": "reflection-identifier-of-int",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, what is the result of this declaration?",
-      "code": "#include <meta>\n\nconstexpr auto s = std::meta::identifier_of(^^int);",
+      "prompt": "A schema generator labels each config field with the name of its type. It worked for fields of class type, but the build broke when `ServerConfig` gained an `int port`. Under the C++26 draft, what is going on?",
+      "code": "#include <meta>\n\nstruct ServerConfig {\n  int port;\n};\n\nconstexpr auto port_type_label =\n    std::meta::identifier_of(std::meta::type_of(^^ServerConfig::port));",
       "options": [
-        "`s` is a `std::string_view` equal to `\"int\"`",
-        "`s` is an empty `std::string_view`",
-        "The text of `s` is implementation-defined",
-        "It is ill-formed: `identifier_of` throws `std::meta::exception`, so the initializer is not a constant expression"
+        "Nothing is wrong with this line; `port_type_label` is a `std::string_view` equal to `\"int\"`",
+        "It compiles, and `port_type_label` is an empty `std::string_view`",
+        "It compiles, and the text of `port_type_label` is implementation-defined",
+        "It is ill-formed: `identifier_of` throws `std::meta::exception` for `int`, so the initializer is not a constant expression"
       ],
       "answer": 3,
-      "explanation": "`identifier_of(r)` throws `std::meta::exception` unless `has_identifier(r)` is true. For a type, `has_identifier` is true only for an unqualified class or enumeration type without template arguments, or a type with a typedef name for linkage purposes. `int` is a keyword, not an identifier, so the call throws, the exception escapes the constant evaluation, and the `constexpr` initializer is ill-formed. The implementation-defined answer describes `display_string_of`, which is the function to use for printable names.",
+      "explanation": "`identifier_of(r)` throws `std::meta::exception` unless `has_identifier(r)` is true, and for a type that holds only for an unqualified class or enumeration type without template arguments, or a type with a typedef name for linkage purposes. `int` is a keyword, not an identifier, so the call throws, the exception escapes the constant evaluation, and the `constexpr` initializer is ill-formed. The implementation-defined answer describes `display_string_of`, which is the right function for a printable type label.",
       "refs": [
         "[meta.reflection.names]",
         "[meta.reflection.exception]",
@@ -77,16 +77,16 @@
     {
       "id": "reflection-longest-type-id",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, what happens with this code?",
-      "code": "#include <meta>\n\nusing Int = int;\nconstexpr std::meta::info r = ^^Int;\nstatic_assert(r != ^^int && std::meta::is_type_alias(r));",
+      "prompt": "A units library adds a sanity check that `Meters` stays a distinct alias rather than being replaced by plain `double`. The new line fails to compile. Under the C++26 draft, why?",
+      "code": "#include <meta>\n\nusing Meters = double;\nconstexpr std::meta::info r = ^^Meters;\nstatic_assert(r != ^^double && std::meta::is_type_alias(r));",
       "options": [
-        "It is ill-formed: `^^int &&` is parsed as a reflection of the type `int&&`",
-        "It compiles: `^^Int` reflects the alias, which is a different reflection from `^^int`",
-        "The `static_assert` fails, because `^^Int` and `^^int` are equal",
-        "It is ill-formed: a type alias cannot be the operand of `^^`"
+        "`^^double &&` is parsed as a reflection of the type `double&&`, which leaves a syntax error",
+        "It does not fail; `^^Meters` reflects the alias, which compares unequal to `^^double`",
+        "The `static_assert` fails, because `^^Meters` and `^^double` are equal",
+        "A type alias cannot be the operand of `^^`"
       ],
       "answer": 0,
-      "explanation": "[expr.reflect] parses a reflect-expression as the longest token sequence that could form one. `^^int &&` is a valid reflect-expression of the type-id `int&&`, so the condition becomes `r != ^^int&& std::meta::is_type_alias(r)`, which is a syntax error. Parenthesizing as `(r != ^^int) && ...` makes it compile. The tempting \"It compiles\" answer has the right semantics: `^^Int` does represent the alias and compares unequal to `^^int`, and `dealias(^^Int) == ^^int`.",
+      "explanation": "[expr.reflect] parses a reflect-expression as the longest token sequence that could form one, so `^^double &&` reflects the type-id `double&&` and the condition becomes `r != ^^double&& std::meta::is_type_alias(r)`, which does not parse. Writing `(r != ^^double) && ...` fixes it. The tempting second option has the semantics right: `^^Meters` does represent the alias and compares unequal to `^^double`, and `dealias(^^Meters) == ^^double`.",
       "refs": [
         "[expr.reflect]",
         "[meta.reflection.queries]"
@@ -95,16 +95,16 @@
     {
       "id": "reflection-define-aggregate-context",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, is this translation unit well-formed?",
-      "code": "#include <meta>\n\nstruct S;\nconstexpr auto r = std::meta::define_aggregate(^^S, {\n    std::meta::data_member_spec(^^int, {.name = \"x\"})});",
+      "prompt": "A packet-codec generator tries to complete a forward-declared `Header` with `define_aggregate`, storing the result in a `constexpr` variable as the tutorials do with other `<meta>` calls. Under the C++26 draft, is this translation unit well-formed?",
+      "code": "#include <meta>\n\nstruct Header;\nconstexpr auto header_done = std::meta::define_aggregate(^^Header, {\n    std::meta::data_member_spec(^^unsigned short, {.name = \"length\"})});",
       "options": [
-        "Yes: `S` becomes an aggregate with one `int` member `x`",
-        "Yes, but `S` remains incomplete until the end of the translation unit",
+        "Yes: `Header` becomes an aggregate with one `unsigned short` member `length`",
+        "Yes, but `Header` remains incomplete until the end of the translation unit",
         "No: `data_member_spec` requires the name as a `std::u8string`",
         "No: `define_aggregate` may produce its injected declaration only while evaluating a `consteval` block"
       ],
       "answer": 3,
-      "explanation": "An expression that would produce an injected declaration is not a core constant expression unless it is the expression of a `consteval` block. So the initializer of `r` is not constant, and the declaration is ill-formed. Writing `consteval { std::meta::define_aggregate(^^S, {...}); }` at namespace scope works. The name may be any ordinary or UTF-8 string, so the `u8string` option is wrong. GCC 16 reports \"define_aggregate not evaluated from consteval block\".",
+      "explanation": "An expression that would produce an injected declaration is not a core constant expression unless it is evaluated as part of a `consteval` block. So the initializer of `header_done` is not constant and the declaration is ill-formed; GCC 16 reports \"define_aggregate not evaluated from consteval block\". Writing `consteval { std::meta::define_aggregate(^^Header, {...}); }` at namespace scope works. The name may be an ordinary or a UTF-8 string, so the `u8string` option is wrong.",
       "refs": [
         "[expr.const]",
         "[expr.const.reflect]",
@@ -115,16 +115,16 @@
     {
       "id": "reflection-constexpr-function-info",
       "kind": "standardese",
-      "prompt": "Under the C++26 draft, which of these declarations is ill-formed?",
-      "code": "#include <meta>\n\nconsteval bool a(std::meta::info r) { return r == ^^int; }\n\nconstexpr bool b(std::meta::info r) { return r == ^^int; }\n\ntemplate <class T>\nconstexpr bool c(T r) { return r == ^^int; }\n\nconstexpr auto d = [](std::meta::info r) { return r == ^^int; };",
+      "prompt": "A reflection utilities header offers four spellings of the same helper, and only one fails to compile. Under the C++26 draft, which declaration is ill-formed?",
+      "code": "#include <meta>\n\nconsteval bool is_int_a(std::meta::info r) { return r == ^^int; }\n\nconstexpr bool is_int_b(std::meta::info r) { return r == ^^int; }\n\ntemplate <class T>\nconstexpr bool is_int_c(T r) { return r == ^^int; }\n\nconstexpr auto is_int_d = [](std::meta::info r) { return r == ^^int; };",
       "options": [
-        "`a`",
-        "`b`",
-        "`c`",
-        "`d`"
+        "`is_int_a`",
+        "`is_int_b`",
+        "`is_int_c`",
+        "`is_int_d`"
       ],
       "answer": 1,
-      "explanation": "A function whose type mentions a consteval-only type must be an immediate function. `a` is declared `consteval`. A specialization of the `constexpr` template `c` and the lambda's call operator in `d` are immediate-escalating, so they become immediate functions automatically. `b` is a plain non-template `constexpr` function, which is never immediate-escalating, so it is ill-formed. GCC 16 says \"function of consteval-only type must be declared consteval\".",
+      "explanation": "A function whose type mentions a consteval-only type must be an immediate function. `is_int_a` is declared `consteval`. Specializations of the `constexpr` template `is_int_c` and the call operator of the lambda in `is_int_d` are immediate-escalating, so they become immediate functions automatically. `is_int_b` is a plain non-template `constexpr` function, which is never immediate-escalating, so it is ill-formed; GCC 16 says \"function of consteval-only type must be declared consteval\". The lambda tempts because it looks like a plain function, but [expr.const.imm] lists lambdas among the immediate-escalating functions.",
       "refs": [
         "[basic.types.general]",
         "[expr.const.imm]"
@@ -133,16 +133,16 @@
     {
       "id": "reflection-annotation-count",
       "kind": "standardese",
-      "prompt": "Under the C++26 draft, what does this program print?",
-      "code": "#include <meta>\n#include <cstdio>\n\n[[=1, =2, =1]] void g();\nvoid g [[=3]] ();\n\nint main() {\n  constexpr auto n = std::meta::annotations_of(^^g).size();\n  std::printf(\"%zu\\n\", n);\n}",
+      "prompt": "A plugin registry tags handlers with priority annotations, and its startup check prints how many annotations `on_reload` carries. The header and the source file each declare it. Under the C++26 draft, what is printed?",
+      "code": "#include <meta>\n#include <cstdio>\n\n[[=1, =2, =1]] void on_reload();   // from the header\nvoid on_reload [[=3]] ();         // from the source file\n\nint main() {\n  constexpr auto n = std::meta::annotations_of(^^on_reload).size();\n  std::printf(\"%zu\\n\", n);\n}",
       "options": [
         "`2`",
         "`3`",
         "`4`",
-        "Nothing; it is ill-formed because `g` is declared twice with different annotations"
+        "Nothing; it is ill-formed because `on_reload` is redeclared with different annotations"
       ],
       "answer": 2,
-      "explanation": "Each annotation, and each instantiation of one, produces a unique annotation, so the repeated `=1` counts twice. For a function, `annotations_of` collects the annotations from every reachable declaration, so the redeclaration adds `=3`. That makes four. The answer `2` assumes annotations deduplicate by value like a set, and `3` forgets one of the two sources. The draft's own example in [dcl.attr.annotation] makes the same point with five annotations.",
+      "explanation": "Each annotation, and each instantiation of one, is a unique entity, so the repeated `=1` counts twice. For a function, `annotations_of` collects the annotations from every reachable declaration, so the redeclaration adds `=3`, making four. The answer `2` assumes annotations deduplicate by value like a set, and `3` forgets one of the two sources. The draft's own example in [dcl.attr.annotation] makes the same point.",
       "refs": [
         "[dcl.attr.annotation]",
         "[meta.reflection.annotation]"

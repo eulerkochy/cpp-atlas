@@ -65,6 +65,8 @@ int main() {
 
 `operator*` and `operator->` have the precondition that the optional is engaged, and violating it is undefined behavior. `value()` checks and throws `bad_optional_access`. Use `*` after a test, and `value()` or `value_or` when you do not want to prove it.
 
+::quiz ova-value-throws
+
 ### Assignment follows the engaged states
 
 Assigning to an optional does whatever the pair of states calls for. If both sides are engaged, the contained value is assigned. If the target is empty and the source is engaged, a value is constructed. If the target is engaged and the source is empty, the value is destroyed. If both are empty, nothing happens. Assigning a plain `T` works like the first two cases. `emplace` is different: it always destroys the old value first and then constructs the new one, so it needs no assignment operator.
@@ -104,6 +106,8 @@ int main() {
 
 The conversion is `explicit`, so `bool b = flag;` does not compile, but contexts such as `if`, `!` and `&&` still apply it. When the payload is a boolean, say `flag.has_value()` or `flag.value_or(false)` so the reader can tell which you meant.
 
+::quiz ova-optional-bool
+
 ### Comparisons
 
 Comparing two optionals treats an empty one as smaller than any engaged one, and two empty ones as equal. Comparing an optional with a plain `T` compares the value if engaged, and an empty optional is less than every `T`.
@@ -120,6 +124,8 @@ int main() {
 ```
 
 Ordering is therefore total, which makes optionals usable as keys, but it can surprise: an empty optional is below `INT_MIN`.
+
+::quiz ova-nullopt-compare
 
 ## variant: a union that knows what it holds
 
@@ -140,6 +146,8 @@ int main() {
 ```
 
 Duplicate alternatives are legal, but then the type-based accessors are ambiguous. You reach them with `in_place_index<N>` and `get<N>`.
+
+::quiz ova-variant-default
 
 ### get, get_if and visit
 
@@ -254,6 +262,8 @@ int main() {
 ```
 
 Use `any` when the set of types really is open, for example at a plugin boundary. If you can list the types, a `variant` is checked at compile time, cheaper, and cannot hold surprises.
+
+::quiz ova-any-const-char
 
 ## Choosing between them
 

@@ -56,6 +56,8 @@ This laziness is a feature the standard library depends on. `std::vector<T>` has
 
 Templates are also checked at definition time for things that do not depend on the parameters, so laziness does not mean anything goes. That first-phase check is the subject of the topic on dependent names and two-phase lookup.
 
+::quiz template-instantiation-and-specialization-lazy-member
+
 ## Points of instantiation
 
 A specialization is instantiated as though at a particular place in the translation unit, its **point of instantiation**. For a function template specialization used inside a namespace-scope declaration, that point is immediately after the declaration. For a class template specialization, it is immediately before the namespace-scope declaration that needed it. Names that depend on the template parameters are looked up, by argument-dependent lookup, as of that point.
@@ -97,6 +99,8 @@ The usual pattern puts `extern template` in a header after the template's defini
 
 > **Pitfall.** An explicit instantiation definition checks every member body. With GCC's standard library, `template class std::vector<std::unique_ptr<int>>;` fails to compile, because it instantiates the copy constructor that implicit use would never touch. Explicitly instantiate only types that support every member.
 
+::quiz template-instantiation-and-specialization-explicit-inst-all
+
 ## Explicit specialization
 
 An explicit specialization, introduced by `template<>`, provides the definition for one exact set of arguments. For a class template it is a completely separate class: it inherits no members from the primary template, and it may have a different layout, different members, or no definition at all. You can also explicitly specialize a single member of an implicitly instantiated class.
@@ -121,6 +125,8 @@ int f() { return Traits<int>::id; }    // implicitly instantiates Traits<int>
 
 Across translation units nobody catches it. If one file sees the specialization and another file instantiates the primary template for the same arguments, the program is ill-formed with no diagnostic required, and the linker typically keeps whichever definition it sees first. Declare specializations in the same header as the primary template, or in a header that every user must include.
 
+::quiz template-instantiation-and-specialization-spec-after-use
+
 ## Partial specialization of class and variable templates
 
 A partial specialization keeps some parameters and constrains the shape of the arguments. Only class templates and, since C++14, variable templates can be partially specialized. When a specialization is needed, the compiler matches the arguments against every partial specialization; if one matches, the most specialized of the matching ones is used, and if none matches, the primary template is used. The ranking itself is covered in the topic on partial ordering of templates.
@@ -142,6 +148,8 @@ static_assert(is_ptr<int* const>);
 ```
 
 A partial specialization must be more specialized than the primary template, cannot have default template arguments, and, like an explicit specialization, must be declared before the use that would select it. Matching is exact on types: `int* const` does not match `T*`, which is why the standard traits strip cv-qualifiers first.
+
+::quiz template-instantiation-and-specialization-which-spec
 
 ## Function templates: overload instead
 
@@ -170,6 +178,8 @@ int main() {
 The cure is to stop specializing function templates. Write an ordinary non-template overload, which takes part in overload resolution and beats a template on an exact match. If you need partial-specialization behaviour, have the function template forward to a static member of a class template and partially specialize the class.
 
 > **Pitfall.** Specializing a standard library function template in namespace `std` is undefined behavior since C++20. Customization goes through overloads found by argument-dependent lookup, or through specializing class templates such as `std::hash`.
+
+::quiz template-instantiation-and-specialization-what-partial
 
 ## What to remember
 

@@ -80,6 +80,8 @@ The fix is never to compare computed floating-point values for equality unless y
 
 The grid is also uneven. Above 2 to the 24th power, `float` cannot represent every integer, so `16777216.0f + 1.0f` is `16777216.0f` again. Integers are exact in `double` only up to 2 to the 53rd power.
 
+::quiz fpn-sum-equality
+
 ## NaN, ordering, and signed zero
 
 A NaN is not equal to anything, including itself, and every ordered comparison with a NaN is false. The only comparison that is true is `!=`.
@@ -107,7 +109,11 @@ That is why `operator<=>` on a floating-point type returns `std::partial_orderin
 
 > **Pitfall.** `std::max(a, b)` is defined with `<`. If `a` is a NaN, the comparison is false and the result depends on argument order. `std::fmax`, on the other hand, returns the non-NaN argument. Neither choice is wrong, but mixing them in one codebase gives results that change when a NaN appears.
 
-Signed zero is the other trap. Under IEEE, `+0.0` and `-0.0` compare equal, yet they are different values with different bit patterns, and `std::signbit` and `std::copysign` can tell them apart. Functions such as `std::atan2`, and division in an IEEE environment, give different results for the two zeros. `<=>` treats them as `equivalent`, so a `bit_cast` to an integer is the way to ask whether two doubles are the same object, not just equal numbers.
+::quiz fpn-nan-compare
+
+Signed zero is the other trap. Under IEEE, `+0.0` and `-0.0` compare equal, yet they are different values with different bit patterns, and `std::signbit` and `std::copysign` can tell them apart. Functions such as `std::atan2`, and division in an IEEE environment, give different results for the two zeros. `<=>` treats them as `equivalent`, so a `bit_cast` to an integer is the way to ask whether two doubles have the same bit pattern, not just equal numbers.
+
+::quiz fpn-signed-zero
 
 ## Rounding, precision, and `FLT_EVAL_METHOD`
 
@@ -133,11 +139,15 @@ Constant evaluation is a useful probe here. The commented line is rejected by bo
 
 Going the other way, from an integer to a floating-point type, an integer that is not exactly representable is rounded to one of the neighbours chosen by the implementation, and one that is out of range is undefined.
 
+::quiz fpn-float-to-int-constexpr
+
 ## The library tools that behave
 
 `std::midpoint(a, b)` in `<numeric>`, since C++20, computes the average without overflowing. For integers the half-way case rounds toward the first argument, so `std::midpoint(1, 2)` is 1 and `std::midpoint(2, 1)` is 2. For floating-point arguments at most one inexact operation occurs.
 
 `std::lerp(a, b, t)` in `<cmath>`, also C++20, interpolates and is specified to return exactly `a` at `t == 0` and exactly `b` at `t == 1`, to be finite for `t` in `[0, 1]`, to be monotonic in `t`, and to extrapolate for `t` outside that range. It is not the same as `a + t * (b - a)`, which fails to return `b` at `t == 1` for some inputs.
+
+::quiz fpn-midpoint
 
 `std::to_chars` and `std::from_chars` in `<charconv>` are the correct way to move floating-point numbers through text. The plain `to_chars(first, last, value)` overload produces the shortest representation that `from_chars` will read back to exactly the same value. That is the round-trip guarantee, and the standard only provides it when both functions come from the same implementation. `from_chars` does not accept a leading plus sign or leading white space, it accepts `nan` and `inf`, and when the value is out of range it returns `result_out_of_range` and leaves the destination unmodified.
 

@@ -79,6 +79,8 @@ void demo() {
 
 One attribute specifier does not use brackets at all. `alignas` is grammatically an attribute specifier too, which is why it can appear in the same positions, but its rules live with alignment rather than here.
 
+::quiz attributes-nodiscard-position
+
 ## Unknown and misplaced attributes
 
 [dcl.attr.grammar] says an attribute token the implementation does not recognize is ignored. This is what makes vendor attributes portable: GCC ignores `[[msvc::no_unique_address]]`, MSVC ignores `[[gnu::cold]]`, and both compile. Before C++17, the effect of an unrecognized attribute was implementation-defined. Compilers still warn, with `-Wattributes` in GCC and `-Wunknown-attributes` in Clang, and the argument tokens must still be balanced.
@@ -91,6 +93,8 @@ Standard attributes get no such latitude. If a standard attribute appears where 
 ```
 
 To ask whether an attribute is supported, use `__has_cpp_attribute(name)` inside `#if`. It yields 0 for an unknown attribute and otherwise a date, such as `201907L` for `nodiscard` with a reason string.
+
+::quiz attributes-unknown-ignored
 
 ## Attributes that ask for a diagnostic
 
@@ -112,9 +116,13 @@ void demo() {
 
 > **Standardese.** The standard never makes ignoring a nodiscard result ill-formed. [dcl.attr.nodiscard] puts the warning under "recommended practice", so a conforming compiler may stay silent.
 
+::quiz attributes-nodiscard-not-required
+
 `[[maybe_unused]]` (C++17) suppresses unused warnings for variables, parameters, functions, types, enumerators and structured bindings. `[[deprecated]]` (C++14), optionally with a message, marks a name whose use should warn; it also works on namespaces, enumerators and template specializations.
 
 `[[fallthrough]];` (C++17) is a null statement that documents an intentional fall from one case into the next. The rule is strict: the next statement executed after it must be a statement labelled with a `case` or `default` of the same `switch`. Placing it at the end of the last case is ill-formed.
+
+::quiz attributes-nodiscard-reference
 
 ## Hints that change no meaning
 
@@ -168,6 +176,8 @@ int main() {
 > **Pitfall.** `assert(cond)` checks in debug builds and does nothing under `NDEBUG`. `[[assume(cond)]]` never checks and lets the optimizer delete code that handles the case where `cond` is false. Turning asserts into assumptions for release builds turns every failing assert into undefined behavior.
 
 `[[indeterminate]]` is C++26. C++26 makes reading an uninitialized automatic variable *erroneous behavior*: the variable holds an implementation-chosen value, and reading it is a bug the implementation may diagnose, or even stop the program for, but may not treat as undefined. `[[indeterminate]]` on such a variable, or on a function parameter, opts back into the old rules: the value is indeterminate and reading it is undefined behavior. It exists for performance-critical buffers that are always written before they are read. GCC 16 accepts it with `-std=c++26`; Clang 21 ignores it as unknown. The erroneous behavior rules themselves belong to the C++26 language-changes topic.
+
+::quiz attributes-assume-not-evaluated
 
 ## What to remember
 

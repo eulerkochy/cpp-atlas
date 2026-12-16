@@ -81,6 +81,8 @@ A `std::list<int, A>` never allocates an `int`. It allocates nodes that contain 
 
 Rebinding must preserve identity. An allocator and its rebound copy must compare equal both ways, meaning memory from either can be freed by the other. A stateful allocator therefore carries the same state, typically a pointer to an arena, through every rebind.
 
+::quiz allocators-and-pmr-minimal-allocator
+
 ## Stateful allocators and the propagation traits
 
 When allocators carry state, unequal allocators can coexist, and each container operation has to decide what to do with them. Three traits make the decision, plus one function for copies.
@@ -132,6 +134,8 @@ The design reflects how resources are used. A resource is usually scoped: a mono
 
 > **Pitfall.** Returning a `std::pmr::vector` by value from a function, or copying one into a member, does not keep the arena it was built in. The copy goes to the default resource, which is usually `new_delete_resource()`. Pass the resource explicitly, as in `std::pmr::vector<int> b(a, &arena);`.
 
+::quiz allocators-and-pmr-copy-default-resource
+
 ## The standard resources
 
 The library provides two global resources and three classes.
@@ -159,6 +163,10 @@ int sum_small() {
 }
 ```
 
+::quiz allocators-and-pmr-monotonic-deallocate
+
+::quiz allocators-and-pmr-null-resource
+
 ## Uses-allocator construction and scoped_allocator_adaptor
 
 A container of strings has two levels of allocation: the outer buffer and each string's characters. Uses-allocator construction is the protocol that passes the outer allocator down. A type opts in through `std::uses_allocator<T, Alloc>`, normally by having a nested `allocator_type`, and accepts the allocator either as a trailing constructor argument or after a leading `std::allocator_arg` tag. C++20 exposed the protocol through `std::uses_allocator_construction_args` and `std::make_obj_using_allocator`, and extended it to `std::pair` members.
@@ -179,6 +187,8 @@ bool nested_uses_arena() {
 ```
 
 For allocators that do not do this themselves, C++11's `std::scoped_allocator_adaptor<Outer, Inner...>` wraps the outer allocator and performs uses-allocator construction of each element with the inner allocator. It predates `std::pmr` and is mostly seen in code that uses custom arena allocators without virtual dispatch.
+
+::quiz allocators-and-pmr-nested-strings
 
 ## allocate_at_least (C++23)
 

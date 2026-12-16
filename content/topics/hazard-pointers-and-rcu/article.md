@@ -90,6 +90,8 @@ Each object may be retired at most once, and the deleter must not throw. Retirin
 
 > **Standardese.** [saferecl.hp.general] says the number of possibly-reclaimable objects "has an unspecified bound", and notes that the bound can depend on the number of hazard pointers and of retiring threads. That bound is the main thing hazard pointers buy you over RCU. The draft does not, however, say *when* reclamation happens, and C++26 has no function that forces it.
 
+::quiz hprcu-not-protectable
+
 ## What protect really does
 
 `protect` is specified as a loop over `try_protect`. Written as a free function, the specification reads like this:
@@ -130,6 +132,8 @@ int peek() {
 
 > **Pitfall.** Creating a hazard pointer is the expensive part: it may allocate and may throw. P2530R3 reports about 4 ns to construct and destroy one in Folly, and under a nanosecond to protect with one that already exists. Hot loops should reuse a `hazard_pointer` and move it between objects with `reset_protection`, or hand-over-hand with two of them and `swap`. Swapping exchanges ownership without ending any protection epoch.
 
+::quiz hprcu-empty-protect
+
 ## RCU: regions instead of addresses
 
 RCU readers publish nothing per object. A reader opens a region by locking an `rcu_domain`, reads whatever pointers it likes, and closes the region by unlocking. `rcu_domain` meets the *Cpp17Lockable* requirements, so the standard lock types work with it. The draft declares no constructor for it other than the deleted copy constructor, so in standard C++26 the only domain is the one returned by `std::rcu_default_domain()`. Regions nest, and `lock` and `unlock` never introduce a data race on the domain. `try_lock` is equivalent to `lock` and always returns `true`.
@@ -161,6 +165,10 @@ The guarantee is in [saferecl.rcu.general]. If the evaluation that retired an ob
 
 For types you cannot change, `std::rcu_retire(p, d)` schedules `d(p)` without an intrusive base. The price is that it may allocate, and it may throw `bad_alloc` or whatever the deleter's move constructor throws. `rcu_obj_base<T, D>::retire` is `noexcept` because its deleter lives in the object. Either way, scheduled deleters may run concurrently with one another, must not throw, and each runs at most once.
 
+::quiz hprcu-try-lock
+
+::quiz hprcu-which-throws
+
 ## Waiting: rcu_synchronize and rcu_barrier
 
 Two blocking functions are easy to confuse. `rcu_synchronize()` waits until every region that might already be running has ended. Formally, it waits for each region whose opening lock the call does not strongly happen before. It does not run or wait for deleters. `rcu_barrier()` waits until every deleter scheduled before the call has actually run. The draft adds a note that neither implies the other.
@@ -180,6 +188,8 @@ void shutdown(Item* last) {
 Use `rcu_synchronize` when you want to reuse or modify the old object yourself instead of retiring it, the classic RCU update. Use `rcu_barrier` at shutdown, before destroying anything a pending deleter might touch.
 
 > **Pitfall.** Never call `rcu_synchronize` from inside a region on the same domain. The lock that opened your region is sequenced before the call, so the call must wait for that region to close, and it never will, because the close comes after the call returns. The thread blocks forever. `rcu_barrier` inside a region has the same hazard as soon as a deleter it must wait for is held back by that region.
+
+::quiz hprcu-sync-vs-barrier
 
 ## Choosing between them
 

@@ -86,6 +86,8 @@ A guide only names the result. If it names a type whose constructors cannot acce
 
 > **Standardese.** [over.match.best] adds CTAD-specific tiebreakers that apply only after conversion sequences and partial ordering fail to separate two candidates: a candidate generated from a user-defined guide beats one generated from a constructor, the copy deduction candidate beats other constructor-generated candidates, and one generated from a non-template constructor beats one from a constructor template.
 
+::quiz class-template-argument-deduction-pair-decays
+
 ## The copy deduction candidate: copying beats wrapping
 
 Besides constructors and guides, the set always contains a copy deduction candidate, built from a hypothetical constructor `C(C)`: in effect `template <class T> C(C<T>) -> C<T>`. Given an existing `std::vector<int> other`, both of these are candidates for `std::vector v{other};`:
@@ -114,6 +116,8 @@ The same rule applies to `std::optional o{opt};` and `std::tuple t{tup};`, which
 
 > **Pitfall.** Adding one element to a braced list flips the result from "copy" to "container of containers". Code that builds `std::vector{a}` and `std::vector{a, b}` from the same kind of value gets two unrelated element types.
 
+::quiz class-template-argument-deduction-copy-not-wrap
+
 ## Braces, parentheses and initializer lists
 
 Apart from the single-element rule, CTAD follows normal initialization: with braces, initializer-list constructors get first claim. That turns an innocent iterator pair into a vector of iterators.
@@ -135,6 +139,8 @@ void demo() {
 
 `explicit` matters too. Guides generated from `explicit` constructors are explicit, a user-defined guide can be declared `explicit`. In copy-initialization without braces, explicit candidates are not considered at all; in copy-list-initialization they are considered, and choosing one makes the program ill-formed. With `explicit Box(const char*) -> Box<std::string>;`, the direct-initialization `Box a("hi");` gives `Box<std::string>`, but `Box b = "hi";` ignores the guide and deduces `Box<const char*>` from the constructor.
 
+::quiz class-template-argument-deduction-iterator-braces
+
 ## Aggregates, aliases and inherited constructors
 
 C++20 extended CTAD in two directions, and C++23 in a third.
@@ -155,6 +161,8 @@ Agg y(1, 2);      // also Agg<int>, via parenthesized aggregate initialization
 
 **Inherited constructors (C++23).** P2582 makes constructors inherited with a using-declaration contribute guides to the derived class template. Given `template <class T> struct Derived : Base<T> { using Base<T>::Base; };`, the declaration `Derived d(42);` deduces `Derived<int>` from `Base(T)`. GCC implements this from version 14; Clang 21 does not yet, so portable code still needs explicit guides.
 
+::quiz class-template-argument-deduction-aggregate-deduction
+
 ## What CTAD will not do
 
 CTAD is all or nothing. `std::pair<int> p{1, 2.0};` is not "deduce the second argument": once an argument list is present, no deduction happens, and a `pair` with one argument is simply wrong. `Foo<> f;` is also not CTAD; it explicitly asks for all defaults. If you want to fix some arguments and deduce others, write a factory function or an alias template that fixes them.
@@ -169,6 +177,8 @@ struct S {
   std::vector<int> v{1, 2};
 };
 ```
+
+::quiz class-template-argument-deduction-no-partial
 
 ## What to remember
 

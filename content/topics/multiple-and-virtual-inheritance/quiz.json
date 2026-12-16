@@ -3,35 +3,34 @@
     {
       "id": "multiple-and-virtual-inheritance-diamond-conversion",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "struct Top { int t = 0; };\nstruct Left  : Top {};\nstruct Right : Top {};\nstruct Bottom : Left, Right {};\n\nint main() {\n  Bottom b;\n  Top* p = &b;\n  (void)p;\n}",
+      "prompt": "A UI toolkit refactor made `Button` inherit from both `Clickable` and `Focusable`, and now `build_toolbar` no longer compiles. What is the compiler complaining about?",
+      "code": "struct EventTarget { int listener_count = 0; };\nstruct Clickable : EventTarget { void on_click() {} };\nstruct Focusable : EventTarget { void on_focus() {} };\nstruct Button : Clickable, Focusable {};\n\nvoid register_target(EventTarget* target);\n\nvoid build_toolbar() {\n    Button save;\n    register_target(&save);  // error here\n}",
       "options": [
-        "Well-formed: `p` points to the `Top` inside `Left`, the first base",
-        "Ill-formed: `Top` is an ambiguous base of `Bottom`",
-        "Well-formed, but which `Top` is chosen is unspecified",
-        "Undefined behavior"
+        "Nothing should fail: `&save` converts to the `EventTarget` inside `Clickable`, the first base listed",
+        "`register_target` is only declared, so the error is really a missing definition",
+        "`EventTarget` is an ambiguous base of `Button`: there are two `EventTarget` subobjects and the conversion cannot pick one",
+        "It compiles, but which `EventTarget` subobject `register_target` receives is unspecified"
       ],
-      "answer": 1,
-      "explanation": "Without virtual inheritance, a `Bottom` contains two distinct `Top` subobjects, one through `Left` and one through `Right`. The derived-to-base conversion must identify a unique subobject, so it is ill-formed. There is no rule preferring the first base; write `static_cast<Left*>(&b)` first, or make `Top` a virtual base.",
+      "answer": 2,
+      "explanation": "Without virtual inheritance a `Button` contains two distinct `EventTarget` subobjects, one through `Clickable` and one through `Focusable`. A derived-to-base pointer conversion must identify a unique subobject, so `Button*` to `EventTarget*` is ill-formed. No rule prefers the first base: either convert explicitly through one path, as in `static_cast<Clickable*>(&save)`, or make `EventTarget` a virtual base so there is only one. A missing definition would be a link error, not this compile error.",
       "refs": [
         "[conv.ptr]",
-        "[class.mi]",
-        "[class.member.lookup]"
+        "[class.mi]"
       ]
     },
     {
       "id": "multiple-and-virtual-inheritance-construction-order",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct V { V() { std::puts(\"V\"); } };\nstruct N { N() { std::puts(\"N\"); } };\nstruct L : virtual V { L() { std::puts(\"L\"); } };\nstruct R : virtual V { R() { std::puts(\"R\"); } };\nstruct M : N, L, R { M() { std::puts(\"M\"); } };\n\nint main() { M m; }",
+      "prompt": "Each part of an API gateway logs from its constructor. A colleague reads the base list and predicts that `Config` is logged first, since it is listed first. What does `main` actually print?",
+      "code": "#include <cstdio>\n\nstruct Telemetry   { Telemetry()   { std::puts(\"Telemetry\"); } };\nstruct Config      { Config()      { std::puts(\"Config\"); } };\nstruct HttpHandler : virtual Telemetry { HttpHandler() { std::puts(\"HttpHandler\"); } };\nstruct GrpcHandler : virtual Telemetry { GrpcHandler() { std::puts(\"GrpcHandler\"); } };\nstruct Gateway : Config, HttpHandler, GrpcHandler {\n    Gateway() { std::puts(\"Gateway\"); }\n};\n\nint main() { Gateway gw; }",
       "options": [
-        "`N V L R M`",
-        "`V L V R N M`",
-        "`N V L V R M`",
-        "`V N L R M`"
+        "`Telemetry Config HttpHandler GrpcHandler Gateway`",
+        "`Config Telemetry HttpHandler GrpcHandler Gateway`",
+        "`Telemetry HttpHandler Telemetry GrpcHandler Config Gateway`",
+        "`Config Telemetry HttpHandler Telemetry GrpcHandler Gateway`"
       ],
-      "answer": 3,
-      "explanation": "The most derived class constructs its virtual bases first, before any non-virtual base, so the single shared `V` comes before `N` even though `N` is listed first. Then the direct bases run in declaration order, `N`, `L`, `R`, and finally the body of `M`. `V` appears once because both paths share one virtual base subobject, which rules out the options with two `V` lines.",
+      "answer": 0,
+      "explanation": "The most derived class constructs its virtual bases first, before any non-virtual base, so the single shared `Telemetry` comes before `Config` even though `Config` is listed first. Then the direct bases run in declaration order, `Config`, `HttpHandler`, `GrpcHandler`, and finally the body of `Gateway`. `Telemetry` appears once because both handlers share one virtual base subobject, which rules out the options that print it twice.",
       "refs": [
         "[class.base.init]",
         "[class.mi]"
@@ -40,16 +39,16 @@
     {
       "id": "multiple-and-virtual-inheritance-pointer-compare",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct A { int a = 1; };\nstruct B { int b = 2; };\nstruct C : A, B { int c = 3; };\n\nint main() {\n  C c;\n  B* pb = &c;\n  std::printf(\"%d\\n\", pb == &c);\n}",
+      "prompt": "In review, someone worries that `last_saved == &report` is always false here, because `Serializable` sits after `Printable` inside `Document` and so has a different address. What does the program print?",
+      "code": "#include <cstdio>\n\nstruct Printable    { int copies = 1; };\nstruct Serializable { int version = 2; };\nstruct Document : Printable, Serializable { int page_count = 3; };\n\nSerializable* last_saved = nullptr;\n\nvoid save(Serializable& s) { last_saved = &s; }\n\nint main() {\n    Document report;\n    save(report);\n    std::printf(\"%d\\n\", last_saved == &report);\n}",
       "options": [
-        "`0`, because `pb` points past the `A` subobject",
-        "`1`",
-        "Either `0` or `1`; the layout is implementation-defined",
-        "Ill-formed: `B*` and `C*` cannot be compared"
+        "`0`, because `last_saved` points past the `Printable` subobject",
+        "Either `0` or `1`, since the layout of base subobjects is implementation-defined",
+        "Nothing: comparing a `Serializable*` with a `Document*` is ill-formed",
+        "`1`"
       ],
-      "answer": 1,
-      "explanation": "Comparing `B*` with `C*` first converts `&c` to `B*` with the usual derived-to-base pointer conversion, which yields the address of the same `B` subobject `pb` points to. The comparison is therefore true regardless of layout. Converting both to `void*` first would compare raw addresses, and that result does depend on the implementation.",
+      "answer": 3,
+      "explanation": "Comparing a `Serializable*` with a `Document*` first converts `&report` to `Serializable*` with the ordinary derived-to-base conversion, which yields the address of the same `Serializable` subobject that `last_saved` holds. The comparison is therefore true whatever the layout. The reviewer's worry would be right only if both sides were first cast to `void*` or `std::uintptr_t`, which compares raw addresses.",
       "refs": [
         "[expr.eq]",
         "[conv.ptr]"
@@ -58,16 +57,16 @@
     {
       "id": "multiple-and-virtual-inheritance-lookup-ambiguity",
       "kind": "tricky",
-      "prompt": "Is this program well-formed?",
-      "code": "struct Reader { void put(int) {} };\nstruct Writer { void put(double) {} };\nstruct Device : Reader, Writer {};\n\nint main() {\n  Device d;\n  d.put(1);\n}",
+      "prompt": "A serial-port driver combines a `Reader` and a `Writer`. The author expects `port.put(0x06)` to pick `Reader::put(int)` as the exact match. What does the compiler do?",
+      "code": "struct Reader { void put(int) {} };\nstruct Writer { void put(double) {} };\nstruct SerialPort : Reader, Writer {};\n\nvoid send_ack(SerialPort& port) {\n    port.put(0x06);\n}",
       "options": [
-        "Well-formed: overload resolution picks `Reader::put(int)`, the exact match",
-        "Well-formed: the first base listed wins",
-        "Ill-formed: the conversion from `Device` to `Writer` is ambiguous",
-        "Ill-formed: the name `put` is ambiguous"
+        "Calls `Reader::put(int)`: overload resolution prefers the exact match over `int` to `double`",
+        "Rejects the call: the name `put` is found in two different base classes, so lookup is ambiguous before overload resolution runs",
+        "Calls `Reader::put(int)` because `Reader` is listed first",
+        "Rejects the call because the conversion from `SerialPort` to `Writer` is ambiguous"
       ],
-      "answer": 3,
-      "explanation": "Member name lookup runs before overload resolution. It finds `put` in two different base class subobjects, so the lookup result is ambiguous and the program is ill-formed, whatever the argument types. The first option is how people expect overloading to work; it does once `Device` declares `using Reader::put; using Writer::put;`.",
+      "answer": 1,
+      "explanation": "Member name lookup runs before overload resolution. It finds `put` in two unrelated base class subobjects, so the lookup result is ambiguous and the call is ill-formed whatever the argument types. The exact-match reasoning is how overloading works once both functions are in one scope: adding `using Reader::put; using Writer::put;` to `SerialPort` makes the call compile and pick `Reader::put(int)`. There is only one `Writer` subobject, so no conversion is ambiguous.",
       "refs": [
         "[class.member.lookup]",
         "[namespace.udecl]"
@@ -76,16 +75,16 @@
     {
       "id": "multiple-and-virtual-inheritance-vbase-init",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct Top { Top(int v) { std::printf(\"Top %d\\n\", v); } };\nstruct Left  : virtual Top { Left()  : Top(1) {} };\nstruct Right : virtual Top { Right() : Top(2) {} };\nstruct Bottom : Left, Right { Bottom() : Top(3) {} };\n\nint main() { Bottom b; }",
+      "prompt": "Bug report: \"`TlsStream` sets a 5000 ms timeout, but `HttpsClient` connections don't use it.\" `Connection` is a virtual base of both streams. What does `main` print?",
+      "code": "#include <cstdio>\n\nstruct Connection {\n    explicit Connection(int timeout_ms) { std::printf(\"timeout %d\\n\", timeout_ms); }\n};\nstruct TlsStream      : virtual Connection { TlsStream()      : Connection(5000) {} };\nstruct BufferedStream : virtual Connection { BufferedStream() : Connection(1000) {} };\nstruct HttpsClient : TlsStream, BufferedStream {\n    HttpsClient() : Connection(30000) {}\n};\n\nint main() { HttpsClient client; }",
       "options": [
-        "`Top 1`",
-        "`Top 1` then `Top 2`",
-        "`Top 3`",
-        "Ill-formed: `Top` is initialized by more than one constructor"
+        "`timeout 5000`",
+        "`timeout 5000` then `timeout 1000`",
+        "Nothing: the program is ill-formed because `Connection` is initialized by three different mem-initializers",
+        "`timeout 30000`"
       ],
-      "answer": 2,
-      "explanation": "A virtual base is initialized by the most derived class, here `Bottom`, using its mem-initializer `Top(3)`. The mem-initializers `Top(1)` in `Left` and `Top(2)` in `Right` are ignored because those constructors are not running for the most derived object. `Top 1` is the tempting answer for anyone who expects the first base on the path to win.",
+      "answer": 3,
+      "explanation": "A virtual base is initialized by the most derived class, here `HttpsClient`, using its mem-initializer `Connection(30000)`. The mem-initializers in `TlsStream` and `BufferedStream` are ignored because those constructors are not running for the most derived object, so the shared `Connection` is constructed once. `timeout 5000` is the tempting answer for anyone who expects the first base on the path to win; the fix is to pass the timeout from `HttpsClient`.",
       "refs": [
         "[class.base.init]"
       ]
@@ -93,35 +92,35 @@
     {
       "id": "multiple-and-virtual-inheritance-reinterpret",
       "kind": "tricky",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <cstdio>\n\nstruct A { int a = 1; };\nstruct B { int b = 2; };\nstruct C : A, B { int c = 3; };\n\nint main() {\n  C c;\n  B* pb = &c;\n  C* p = reinterpret_cast<C*>(pb);\n  std::printf(\"%d\\n\", p->c);\n}",
+      "prompt": "A session object registers itself with a C event library through a `void*` context. Most of the time the counter just looks wrong, and occasionally the server crashes. What does the standard say about `readable_cb` when it runs?",
+      "code": "#include <cstdio>\n\n// C library: calls cb(ctx) later from its event loop\nusing callback_t = void (*)(void* ctx);\nvoid ev_on_readable(int fd, callback_t cb, void* ctx);\n\nstruct Socket   { virtual ~Socket() = default;   int fd = -1; };\nstruct Listener { virtual ~Listener() = default; int backlog = 16; };\nstruct Session : Socket, Listener {\n    long bytes_read = 0;\n    void on_readable() { ++bytes_read; }\n};\n\nvoid readable_cb(void* ctx) {\n    static_cast<Session*>(ctx)->on_readable();\n}\n\nvoid watch(Session& s) {\n    Listener* l = &s;\n    ev_on_readable(s.fd, readable_cb, l);\n}",
       "options": [
-        "It prints `3`, the same as with `static_cast`",
-        "Undefined behavior",
-        "Ill-formed: `reinterpret_cast` cannot convert between related classes",
-        "It prints an implementation-defined value"
+        "Undefined behavior: the `void*` holds the address of the `Listener` subobject, and `static_cast<Session*>` from `void*` does not adjust it",
+        "It works: `static_cast` knows `Listener` is a base of `Session` and subtracts the offset",
+        "It works only if `Listener` is the first base of `Session`; otherwise it is ill-formed",
+        "Implementation-defined: it depends on where the ABI places the `Listener` subobject"
       ],
-      "answer": 1,
-      "explanation": "`reinterpret_cast` between object pointers behaves like `static_cast` through `void*`, and that only lands on a different object when the two are pointer-interconvertible. A class is not pointer-interconvertible with its second base, so `p` still points at the `B` subobject, and accessing `p->c` as if it were a `C` is undefined behavior. `static_cast<C*>(pb)` would subtract the base offset and print 3, which is why the first option is tempting. The cast itself compiles.",
+      "answer": 0,
+      "explanation": "Converting `Listener*` to `void*` keeps the address of the `Listener` subobject, and the cast back from `void*` cannot know that a `Listener` was stored: a `Session` and its second base are not pointer-interconvertible, so the result is a `Session*` that still points at the `Listener`. Calling `on_readable` through it is undefined behavior. A `static_cast` from `Listener*` to `Session*` would adjust, which is why the second option tempts. Pass `&s` as the context, or cast the `void*` back to `Listener*` first and then `static_cast` to `Session*`.",
       "refs": [
-        "[expr.reinterpret.cast]",
         "[expr.static.cast]",
-        "[basic.compound]"
+        "[basic.compound]",
+        "[conv.ptr]"
       ]
     },
     {
       "id": "multiple-and-virtual-inheritance-dominance",
       "kind": "standardese",
-      "prompt": "What does `run()` return?",
-      "code": "struct Top   { int f() { return 1; } };\nstruct Left  : virtual Top { int f() { return 2; } };\nstruct Right : virtual Top {};\nstruct Bottom : Left, Right {};\n\nint run() {\n  Bottom b;\n  return b.f();\n}",
+      "prompt": "A colleague says `archive.buffer_size()` cannot compile: `SecureArchive` sees `Compressed::buffer_size` through one base and `Stream::buffer_size` through the other. What does `chunk_size()` return?",
+      "code": "struct Stream     { int buffer_size() { return 4096; } };\nstruct Compressed : virtual Stream { int buffer_size() { return 65536; } };\nstruct Encrypted  : virtual Stream {};\nstruct SecureArchive : Compressed, Encrypted {};\n\nint chunk_size() {\n    SecureArchive archive;\n    return archive.buffer_size();\n}",
       "options": [
-        "2",
-        "1",
-        "Ill-formed: `f` is ambiguous between `Left::f` and `Top::f`",
-        "Unspecified: it depends on the order of the base classes"
+        "4096",
+        "Nothing: the call is ambiguous, as the colleague says",
+        "65536",
+        "It is unspecified which of the two functions is called"
       ],
-      "answer": 0,
-      "explanation": "Lookup in `Bottom` finds `Left::f` through `Left` and `Top::f` through `Right`. Because `Top` is a virtual base, the `Top` subobject seen through `Right` is the same one that is a base of `Left`, so [class.member.lookup] discards `Top::f` in favour of `Left::f`; this is dominance. If `Top` were a non-virtual base, the two declarations would be in unrelated subobjects and the call would be ambiguous, which is why the third option is tempting.",
+      "answer": 2,
+      "explanation": "Lookup finds `Compressed::buffer_size` through `Compressed` and `Stream::buffer_size` through `Encrypted`. Because `Stream` is a virtual base, the `Stream` subobject reached through `Encrypted` is the same one that is a base of `Compressed`, so [class.member.lookup] discards `Stream::buffer_size` in favour of the declaration in the derived class: this is dominance. With non-virtual inheritance the two declarations would sit in different subobjects and the colleague would be right; GCC and Clang then reject the call as ambiguous.",
       "refs": [
         "[class.member.lookup]"
       ]
@@ -129,16 +128,16 @@
     {
       "id": "multiple-and-virtual-inheritance-static-cast-vbase",
       "kind": "standardese",
-      "prompt": "Which conversion in `down` is ill-formed?",
-      "code": "struct V { virtual ~V() = default; };\nstruct W : virtual V {};\n\nvoid down(V* pv) {\n  W* a = dynamic_cast<W*>(pv);   // A\n  W* b = static_cast<W*>(pv);    // B\n  (void)a; (void)b;\n}",
+      "prompt": "In an entity-component system, a performance PR adds line B to skip the run-time check of line A. `Component` is a virtual base of `Renderable`. Which line is ill-formed?",
+      "code": "struct Component { virtual ~Component() = default; };\nstruct Renderable : virtual Component { void draw() {} };\n\nvoid draw_all(Component* const* items, int n) {\n    for (int i = 0; i < n; ++i) {\n        if (auto* r = dynamic_cast<Renderable*>(items[i]))  // A\n            r->draw();\n        static_cast<Renderable*>(items[i])->draw();         // B\n    }\n}",
       "options": [
-        "A, because `dynamic_cast` cannot go through a virtual base",
-        "B, because `static_cast` cannot convert from a virtual base to a derived class",
+        "A, because `dynamic_cast` cannot convert through a virtual base",
+        "B, because `static_cast` cannot convert from a virtual base to a class derived from it",
         "Both A and B",
-        "Neither; both compile, and B is undefined behavior if `*pv` is not a `W`"
+        "Neither; both compile, and B is undefined behavior only when `*items[i]` is not a `Renderable`"
       ],
       "answer": 1,
-      "explanation": "[expr.static.cast] allows a downcast from `B*` to `D*` only if `B` is neither a virtual base of `D` nor a base of a virtual base of `D`. The offset from a virtual base to the derived class depends on the most derived object, so a static conversion cannot compute it and B is ill-formed. `dynamic_cast` reads it from the object at run time and is well-formed here. The last option describes downcasting from a non-virtual base.",
+      "explanation": "[expr.static.cast] allows a downcast from a base pointer only if the base is neither a virtual base of the derived class nor a base of a virtual base. The offset from a virtual base to the derived class depends on the most derived object, so no compile-time adjustment exists and B is ill-formed. `dynamic_cast` reads the offset from the object at run time and is well-formed. The last option describes a downcast from a non-virtual base, which is exactly why it tempts.",
       "refs": [
         "[expr.static.cast]",
         "[expr.dynamic.cast]"

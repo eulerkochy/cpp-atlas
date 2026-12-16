@@ -65,13 +65,15 @@ std::string build_greeting() {
 }
 ```
 
+::quiz strings-views-and-spans-q6
+
 ## std::string_view: non-owning text without guarantees
 
-`std::string_view` (`std::basic_string_view<char>`) consists solely of `{const char* data, std::size_t size}`. It is trivially copyable, two machine words wide, and converts implicitly from string literals, `const char*`, `std::string`, and (since C++20) contiguous sized character ranges. Because copying it copies two registers, pass `std::string_view` **by value**, never by `const std::string_view&`.
+`std::string_view` (`std::basic_string_view<char>`) consists solely of `{const char* data, std::size_t size}`. It is trivially copyable, two machine words wide, and converts implicitly from string literals, `const char*`, and `std::string`; since C++23 it can also be constructed, explicitly, from a contiguous sized range of characters. Because copying it copies two registers, pass `std::string_view` **by value**, never by `const std::string_view&`.
 
 Two invariants separate `std::string_view` from `std::string`:
 
-1. **No null-termination guarantee.** Slicing with `sv.remove_suffix(3)` or `sv.substr(2, 4)` simply adjusts `size_` or `data_` without copying bytes or inserting `'\0'`. Passing `sv.data()` directly to C functions expecting null-terminated strings (`std::fopen`, `std::printf("%s", ...)`, `std::strlen`) reads past the slice end and invokes undefined behavior.
+1. **No null-termination guarantee.** Slicing with `sv.remove_suffix(3)` or `sv.substr(2, 4)` simply adjusts `size_` or `data_` without copying bytes or inserting `'\0'`. Passing `sv.data()` directly to C functions expecting null-terminated strings (`std::fopen`, `std::printf("%s", ...)`, `std::strlen`) reads past the slice end: at best it sees the wrong text, and when the underlying buffer has no terminator it is undefined behavior.
 2. **No lifetime ownership.** Binding `std::string_view` to a temporary `std::string` leaves the view dangling as soon as the temporary dies at the end of the full-expression. Returning a `std::string_view` from a function that constructs a local `std::string`, or storing `std::string_view` derived from a `const std::string&` parameter that a caller might satisfy with a temporary, creates immediate dangling references.
 
 ```cpp
@@ -96,6 +98,12 @@ void danger_examples() {
 ```
 
 > **Standardese.** Prior to C++23, `std::string_view{nullptr}` selected the `const CharT*` constructor and caused immediate undefined behavior when computing string length. C++23 `[string.view.cons]` explicitly defines `basic_string_view(std::nullptr_t) = delete;`, turning null-pointer construction into a compile-time error.
+
+::quiz strings-views-and-spans-q3
+
+::quiz strings-views-and-spans-dangling-temporary
+
+::quiz strings-views-and-spans-q5
 
 ## std::span: mutable or read-only views of contiguous memory
 
@@ -141,6 +149,8 @@ void span_constness_and_bytes() {
 `std::as_bytes` and `std::as_writable_bytes` re-slice any span into `std::span<const std::byte>` or `std::span<std::byte>` (when `T` is non-`const`) with `size_bytes()` elements, giving serialization and hashing code a type-safe alternative to C-style `reinterpret_cast<const char*>` pointer arithmetic.
 
 > **Pitfall.** Writing `const std::span<T>` as a function parameter does not prevent the function from mutating the caller's elements. Always write `std::span<const T>` for read-only array parameters.
+
+::quiz strings-views-and-spans-q2
 
 ## Choosing between string, string_view, and span
 

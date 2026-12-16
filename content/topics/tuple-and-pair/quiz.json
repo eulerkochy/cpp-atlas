@@ -3,16 +3,16 @@
     {
       "id": "tp-make-vs-tie",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <tuple>\n#include <cstdio>\n\nint main() {\n  int x = 1;\n  auto a = std::make_tuple(x);\n  auto b = std::tie(x);\n  std::get<0>(a) = 2;\n  std::printf(\"%d \", x);\n  std::get<0>(b) = 3;\n  std::printf(\"%d\\n\", x);\n}",
+      "prompt": "A retry helper keeps two views of a `RetryPolicy`: `snapshot` to restore later and `handle` to tweak the live settings. In code review someone asks which of the two writes actually reaches `policy`. What does this print?",
+      "code": "#include <cstdio>\n#include <tuple>\n\nstruct RetryPolicy {\n  int max_attempts = 3;\n  int backoff_ms = 100;\n};\n\nint main() {\n  RetryPolicy policy;\n  auto snapshot = std::make_tuple(policy.max_attempts, policy.backoff_ms);\n  auto handle = std::tie(policy.max_attempts, policy.backoff_ms);\n\n  std::get<0>(snapshot) = 10;\n  std::printf(\"%d \", policy.max_attempts);\n  std::get<0>(handle) = 5;\n  std::printf(\"%d\\n\", policy.max_attempts);\n}",
       "options": [
-        "`1 3`",
-        "`2 3`",
-        "`1 1`",
-        "`2 2`"
+        "`10 5`",
+        "`3 3`",
+        "`3 5`",
+        "`10 10`"
       ],
-      "answer": 0,
-      "explanation": "`make_tuple` decays and copies its argument, so `a` owns its own `int` and writing to it leaves `x` at 1. `tie` builds a `tuple<int&>`, so writing through `b` changes `x`, giving 3.",
+      "answer": 2,
+      "explanation": "`make_tuple` decays and copies its arguments, so `snapshot` is a `tuple<int, int>` that owns its values; writing 10 into it leaves `policy.max_attempts` at 3. `tie` builds a `tuple<int&, int&>`, so writing 5 through `handle` changes the policy. Expecting `10` first treats `make_tuple` as if it captured the members by reference, which only happens for `std::ref` arguments.",
       "refs": [
         "[tuple.creation]"
       ]
@@ -20,16 +20,16 @@
     {
       "id": "tp-lexicographic",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <tuple>\n#include <string>\n#include <cstdio>\n\nint main() {\n  using T = std::tuple<int, std::string, int>;\n  T a{1, \"b\", 9};\n  T b{1, \"c\", 0};\n  std::printf(\"%d %d\\n\", a < b, a == b);\n}",
+      "prompt": "Bug report from the matching engine: \"an order vanished from the book\". The book is a `std::set<Order>` ordered by a `std::tie` comparison. What does this reproduction print?",
+      "code": "#include <cstdio>\n#include <set>\n#include <tuple>\n\nstruct Order {\n  int price;   // ticks\n  long seq;    // arrival sequence number\n  int qty;\n};\n\nbool operator<(const Order& a, const Order& b) {\n  return std::tie(a.price, a.seq) < std::tie(b.price, b.seq);\n}\n\nint main() {\n  std::set<Order> book;\n  book.insert({101, 7, 50});\n  book.insert({101, 7, 20});   // same price and seq, different qty\n  book.insert({100, 9, 10});\n  std::printf(\"%zu %d\\n\", book.size(), book.begin()->price);\n}",
       "options": [
-        "`0 0`",
-        "`1 1`",
-        "`0 1`",
-        "`1 0`"
+        "`3 100`",
+        "`2 101`",
+        "`3 101`",
+        "`2 100`"
       ],
       "answer": 3,
-      "explanation": "Tuples compare lexicographically. The first elements are equal, the second elements decide because `\"b\" < \"c\"`, and the trailing `9 > 0` is never consulted. So `a < b` is 1 and `a == b` is 0.",
+      "explanation": "`std::tie` comparison is lexicographic over exactly the members you list, so `qty` is never consulted. The second insert is equivalent to the first (neither is less than the other), and `std::set` keeps only one of equivalent keys, which is the lost order; the size is 2. The smallest key is `(100, 9)` because the price decides before `seq` is looked at, so `begin()` has price 100.",
       "refs": [
         "[tuple.rel]"
       ]
@@ -37,67 +37,69 @@
     {
       "id": "tp-tuple-cat-size",
       "kind": "warmup",
-      "prompt": "What is the value of `std::tuple_size_v<R>` for `R` as defined here?",
-      "code": "#include <tuple>\n#include <utility>\n\nusing R = decltype(std::tuple_cat(std::tuple<int>{}, std::pair<int, int>{}, std::tuple<>{}));\n\nint main() {}",
+      "prompt": "A structured logger builds each record with `tuple_cat` from a component name, a `(line, column)` pair and a tuple of optional extra fields, which is empty here. A colleague thinks the pair arrives in the formatter as one field. In C++23, what does this print?",
+      "code": "#include <cstdio>\n#include <tuple>\n#include <utility>\n\nint main() {\n  auto location = std::pair<int, int>{12, 7};            // line, column\n  auto record = std::tuple_cat(std::tuple<const char*>{\"parser\"},\n                               location,\n                               std::tuple<>{});           // no extra fields\n  auto fields = std::apply([](auto... f) { return sizeof...(f); }, record);\n  std::printf(\"%zu\\n\", fields);\n}",
       "options": [
-        "2, because the pair counts as one element",
-        "3",
-        "It is ill-formed: `tuple_cat` only accepts tuples",
-        "4"
+        "`2`",
+        "`3`",
+        "`4`",
+        "Nothing: it is ill-formed, because `tuple_cat` accepts only `std::tuple` arguments"
       ],
       "answer": 1,
-      "explanation": "`tuple_cat` accepts tuples and pairs (and arrays) and flattens one level. The result concatenates one element, two elements and zero elements, giving 3. A pair is not kept as a single nested element.",
+      "explanation": "`tuple_cat` flattens one level: every argument contributes its elements, not itself. The name gives one element, the pair two, and the empty tuple none, so `record` is a `tuple<const char*, int, int>` and the lambda receives 3 arguments. Since C++23 `tuple_cat` is specified for any tuple-like argument, which includes `pair` and `array`.",
       "refs": [
-        "[tuple.creation]"
+        "[tuple.creation]",
+        "[tuple.like]"
       ]
     },
     {
       "id": "tp-forward-as-tuple-type",
       "kind": "tricky",
-      "prompt": "Which type does `decltype(std::forward_as_tuple(a, 1))` name, given `int a = 0;`?",
+      "prompt": "An error reporter bundles its arguments with `forward_as_tuple` \"to avoid copying the message\". GCC at `-O2` warns `using a dangling pointer to an unnamed temporary`, and the message prints empty. What is going on?",
+      "code": "#include <cstdio>\n#include <string>\n#include <tuple>\n\nstd::string describe(int code) {\n  return code == 28 ? \"no space left on device\" : \"unknown error\";\n}\n\nint main() {\n  int code = 28;\n  auto pending = std::forward_as_tuple(code, describe(code));\n  std::printf(\"%d: %s\\n\", std::get<0>(pending), std::get<1>(pending).c_str());\n}",
       "options": [
-        "`std::tuple<int, int>`",
-        "`std::tuple<int&, int&&>`",
-        "`std::tuple<int&, const int&>`",
-        "`std::tuple<int&, int&>`"
+        "A false positive: `pending` is a `tuple<int, std::string>` holding its own copy of the message",
+        "Undefined behavior: `pending` is a `tuple<int&, std::string&&>`, and the string returned by `describe` is destroyed at the end of the declaration",
+        "Well-defined: binding the temporary to the tuple's reference member extends its lifetime to that of `pending`",
+        "Ill-formed: `forward_as_tuple` cannot take a prvalue argument"
       ],
       "answer": 1,
-      "explanation": "`forward_as_tuple` takes forwarding references and builds a tuple of the deduced types, `Types&&...`. For the lvalue `a` that is `int&` and for the prvalue `1` it is `int&&`. Nothing is copied, which is why storing the result can leave a dangling reference to the temporary.",
+      "explanation": "`forward_as_tuple` takes forwarding references and returns `tuple<Types&&...>`, so the lvalue `code` gives `int&` and the prvalue from `describe` gives `std::string&&`; nothing is copied. That temporary is bound to the function's reference parameter, and such a temporary lives only until the end of the full-expression, so lifetime extension does not apply and reading it on the next line is undefined behavior. Use `make_tuple` (or `std::tuple` with CTAD) to store the values.",
       "refs": [
-        "[tuple.creation]"
+        "[tuple.creation]",
+        "[class.temporary]"
       ]
     },
     {
       "id": "tp-pair-ref-assign",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <utility>\n#include <cstdio>\n\nint main() {\n  int a = 1, b = 2;\n  std::pair<int&, int> p{a, 0};\n  std::pair<int&, int> q{b, 0};\n  p = q;\n  b = 7;\n  std::printf(\"%d %d %d\\n\", a, b, p.first);\n}",
+      "prompt": "In a game loop, `target` holds a reference to the current target's hit points plus a combo counter. A developer writes `target = next;` to switch the target to Bob. What does this print?",
+      "code": "#include <cstdio>\n#include <utility>\n\nint main() {\n  int alice_hp = 40, bob_hp = 90;\n  std::pair<int&, int> target{alice_hp, 0};    // (hit points, combo)\n  std::pair<int&, int> next{bob_hp, 0};\n  target = next;                               // \"switch target to Bob\"\n  bob_hp = 75;                                 // Bob takes damage\n  std::printf(\"%d %d %d\\n\", alice_hp, bob_hp, target.first);\n}",
       "options": [
-        "`1 7 7`, because `p.first` now refers to `b`",
-        "`1 7 1`",
-        "`2 7 2`",
-        "Ill-formed: a pair holding a reference is not assignable"
+        "`40 75 75`, because `target.first` now refers to `bob_hp`",
+        "`40 75 40`",
+        "`90 75 90`",
+        "Nothing: it is ill-formed, because a pair holding a reference is not assignable"
       ],
       "answer": 2,
-      "explanation": "References cannot be rebound, so the pair's assignment operator assigns the referred-to objects: `a = b` copies 2 into `a`. `p.first` still names `a`, so after `b = 7` the output is `2 7 2`. The tempting first option treats the assignment as rebinding.",
+      "explanation": "A reference cannot be rebound, so the pair's assignment operator assigns through it: `alice_hp = bob_hp` copies 90 into Alice. `target.first` still names `alice_hp`, so Bob's later damage does not show and the output is `90 75 90`. The tempting first option assumes assignment repoints the reference, which is what a pointer or `std::reference_wrapper` would do.",
       "refs": [
-        "[pairs]",
-        "[tuple.assign]"
+        "[pairs.pair]"
       ]
     },
     {
       "id": "tp-make-tuple-decay",
       "kind": "tricky",
-      "prompt": "Which of these `static_assert`s fails?",
-      "code": "#include <tuple>\n#include <functional>\n#include <type_traits>\n\nint a = 0;\nconst int b = 0;\n\nstatic_assert(std::is_same_v<decltype(std::make_tuple(\"hi\")), std::tuple<const char*>>);\nstatic_assert(std::is_same_v<decltype(std::make_tuple(std::ref(a))), std::tuple<int&>>);\nstatic_assert(std::is_same_v<decltype(std::make_tuple(b)), std::tuple<const int>>);\nstatic_assert(std::is_same_v<decltype(std::make_tuple(std::cref(b))), std::tuple<const int&>>);\n\nint main() {}",
+      "prompt": "A connection library documents the types its `make_tuple` calls produce with `static_assert`s. After a refactor the build breaks on one of them. Which assertion fails?",
+      "code": "#include <functional>\n#include <tuple>\n#include <type_traits>\n\nint port = 8080;\nconst int max_conn = 64;\n\nstatic_assert(std::is_same_v<decltype(std::make_tuple(\"db01\")), std::tuple<const char*>>);\nstatic_assert(std::is_same_v<decltype(std::make_tuple(std::ref(port))), std::tuple<int&>>);\nstatic_assert(std::is_same_v<decltype(std::make_tuple(max_conn)), std::tuple<const int>>);\nstatic_assert(std::is_same_v<decltype(std::make_tuple(std::cref(max_conn))), std::tuple<const int&>>);\n\nint main() {}",
       "options": [
-        "The first: the literal gives `tuple<char[3]>`",
+        "The first: a string literal gives `tuple<const char[5]>`",
         "The second: `make_tuple` never produces reference elements",
-        "The third",
-        "The fourth"
+        "The fourth: `cref` gives `tuple<std::reference_wrapper<const int>>`",
+        "The third"
       ],
-      "answer": 2,
-      "explanation": "`make_tuple` stores `decay_t` of each argument, which strips const, so `make_tuple(b)` is `tuple<int>`, not `tuple<const int>`, and the third assertion makes the program ill-formed. The array decays to a pointer, and `reference_wrapper` arguments are unwrapped to references, so the other three assertions hold.",
+      "answer": 3,
+      "explanation": "`make_tuple` stores `decay_t` of each argument, and decay strips top-level `const`, so `make_tuple(max_conn)` is `tuple<int>`, not `tuple<const int>`. Decay also turns the array into `const char*`, and `make_tuple` unwraps `reference_wrapper` arguments into references, so `std::ref` and `std::cref` give `int&` and `const int&`. The other three assertions hold.",
       "refs": [
         "[tuple.creation]"
       ]
@@ -105,15 +107,16 @@
     {
       "id": "tp-spaceship-category",
       "kind": "standardese",
-      "prompt": "In C++20, what is the type of `std::tuple<int, double>{} <=> std::tuple<int, double>{}`?",
+      "prompt": "A C++20 market-data type orders quotes with a `std::tie` three-way comparison, and the author declares the result `std::strong_ordering`. What happens?",
+      "code": "#include <compare>\n#include <tuple>\n\nstruct Quote {\n  int symbol_id;\n  double price;\n\n  std::strong_ordering operator<=>(const Quote& other) const {\n    return std::tie(symbol_id, price) <=> std::tie(other.symbol_id, other.price);\n  }\n};\n\nint main() {\n  Quote a{1, 10.5}, b{1, 10.25};\n  return a < b;\n}",
       "options": [
-        "`std::strong_ordering`, because `int` is compared first",
-        "`std::weak_ordering`",
-        "`std::partial_ordering`",
-        "It is ill-formed: `tuple` has no `operator<=>`"
+        "It compiles; the result is `strong_ordering` because `symbol_id` is compared first",
+        "It compiles, but the comparison has undefined behavior when a price is NaN",
+        "Ill-formed: the tuple comparison yields `std::partial_ordering`, which does not convert to `std::strong_ordering`",
+        "Ill-formed: tuples of references have no `operator<=>`"
       ],
       "answer": 2,
-      "explanation": "The result of tuple's `operator<=>` is the common comparison category of the element comparisons. `double` compares as `partial_ordering` because of NaN, and the common category of `strong_ordering` and `partial_ordering` is `partial_ordering`. The category does not depend on which element decides at run time.",
+      "explanation": "Tuple `<=>` returns the common comparison category of its element comparisons, fixed at compile time. `double` compares as `partial_ordering` (NaN is unordered), and the common category of `strong_ordering` and `partial_ordering` is `partial_ordering`. Conversions only go from stronger to weaker categories, so the return statement is ill-formed. Which element decides at run time plays no part in the type.",
       "refs": [
         "[tuple.rel]",
         "[cmp.common]"
@@ -122,16 +125,16 @@
     {
       "id": "tp-piecewise-emplace",
       "kind": "standardese",
-      "prompt": "`Pinned` has a constructor `Pinned(int, int)` and a deleted copy constructor. Is the `emplace` call below well-formed?",
-      "code": "#include <map>\n#include <tuple>\n#include <utility>\n\nstruct Pinned {\n  Pinned(int, int) {}\n  Pinned(const Pinned&) = delete;\n};\n\nint main() {\n  std::map<int, Pinned> m;\n  m.emplace(std::piecewise_construct,\n            std::forward_as_tuple(1),\n            std::forward_as_tuple(2, 3));\n}",
+      "prompt": "A connection pool stores `Session` objects, which hold a `std::mutex` and so can be neither copied nor moved. `pool.emplace(1, host, port)` does not compile. Which replacement is well-formed?",
+      "code": "#include <map>\n#include <mutex>\n#include <string>\n#include <tuple>\n#include <utility>\n\nclass Session {\npublic:\n  Session(std::string host, int port) : host_(std::move(host)), port_(port) {}\nprivate:\n  std::string host_;\n  int port_;\n  std::mutex write_mtx_;   // Session is neither copyable nor movable\n};\n\nint main() {\n  std::map<int, Session> pool;\n  std::string host = \"db01\";\n  int port = 5432;\n  // pool.emplace(1, host, port);   // error: no matching constructor for pair\n}",
       "options": [
-        "Ill-formed: `emplace` needs a copy or move constructor for `Pinned`",
-        "Well-formed: each member of the pair is built in place from its own tuple of arguments",
-        "Well-formed only if `forward_as_tuple` is replaced by `make_tuple`",
-        "Ill-formed: `piecewise_construct` is only for `unordered_map`"
+        "`pool.emplace(1, Session{host, port});`",
+        "`pool.emplace(std::piecewise_construct, std::forward_as_tuple(1), std::forward_as_tuple(host, port));`",
+        "`pool.insert({1, Session(host, port)});`",
+        "`pool[1] = Session(host, port);`"
       ],
       "answer": 1,
-      "explanation": "`pair<const int, Pinned>` has a piecewise constructor taking one argument tuple per member. It forwards each tuple's elements to the corresponding member's constructor, so `Pinned` is constructed directly from `(2, 3)` and is never copied or moved. `emplace(1, 2, 3)` would fail because the pair has no such three-argument constructor.",
+      "explanation": "`pair` has a constructor tagged with `piecewise_construct` that takes one tuple of arguments per member and constructs each member directly from its tuple's elements, so `Session` is built in place from `(host, port)` and never copied or moved. The other options each create a `Session` first and then need to move it into the node (or, for `operator[]`, also need a default constructor and move assignment), which `Session` does not have. `emplace(1, host, port)` fails because `pair` has no three-argument constructor; `try_emplace(1, host, port)` would also work.",
       "refs": [
         "[pairs.pair]"
       ]

@@ -132,12 +132,14 @@ for (const [slug, trackId] of slugToTrack) {
     if (missing.includes("article.md")) (allowMissing ? warn : err)(where, `missing ${missing.join(", ")}`);
     else warn(where, `missing ${missing.join(", ")}`);
   }
-  const row = { slug, words: "-", warmup: 0, tricky: 0, standardese: 0, qs: 0, nodes: "-", local: "-" };
+  let body;
+  const inlineQuizIds = [];
+  const row = { slug, words: "-", warmup: 0, tricky: 0, standardese: 0, qs: 0, inline: 0, nodes: "-", local: "-" };
 
   // article
   if (!missing.includes("article.md")) {
     const af = `${where}/article.md`;
-    let fm, body;
+    let fm;
     try {
       ({ data: fm, body } = parseFrontmatter(read(path.join(dir, "article.md"))));
     } catch (e) {
@@ -221,6 +223,18 @@ for (const [slug, trackId] of slugToTrack) {
           return;
         }
         if (inFence) return;
+        const quizLine = /^::quiz\s+([A-Za-z0-9][A-Za-z0-9_-]*)\s*$/.exec(t);
+        if (quizLine) {
+          if (inlineQuizIds.includes(quizLine[1])) err(af, `::quiz ${quizLine[1]} appears twice (body line ${i + 1})`);
+          inlineQuizIds.push(quizLine[1]);
+          const prev = body.split("\n")[i - 1];
+          const next = body.split("\n")[i + 1];
+          if ((prev !== undefined && prev.trim()) || (next !== undefined && next.trim())) {
+            err(af, `::quiz at body line ${i + 1} needs a blank line before and after it`);
+          }
+          return;
+        }
+        if (/^::quiz\b/.test(t)) err(af, `malformed ::quiz line at body line ${i + 1}: ${t}`);
         if (/^#\s/.test(line)) err(af, `h1 in body at line ${i + 1} (the title is the only h1): ${line}`);
         if (/^##\s/.test(line)) h2++;
         for (const u of line.matchAll(/https?:\/\/[^\s)>\]"']*cppreference[^\s)>\]"']*/g)) {
@@ -264,6 +278,11 @@ for (const [slug, trackId] of slugToTrack) {
           if (q.refs !== undefined && !isStrArray(q.refs)) err(label, "refs must be an array of strings");
         });
         if (raw.questions.length === 0) warn(qf, "no questions");
+        const ownIds = new Set(raw.questions.map((q) => q?.id));
+        for (const id of inlineQuizIds) {
+          if (!ownIds.has(id)) err(`${where}/article.md`, `::quiz ${id} is not a question in this topic's quiz.json`);
+        }
+        row.inline = inlineQuizIds.length;
       }
     }
   }
@@ -302,9 +321,9 @@ for (const s of prerequisiteEdges.keys()) visit(s, []);
 // ---- report
 const pad = (v, n) => String(v).padEnd(n);
 const w = Math.max(5, ...rows.map((r) => r.slug.length));
-console.log(`${pad("topic", w)}  ${pad("words", 6)} ${pad("warm", 5)} ${pad("tricky", 6)} ${pad("std", 4)} ${pad("total", 5)} ${pad("nodes", 5)} local refs`);
+console.log(`${pad("topic", w)}  ${pad("words", 6)} ${pad("warm", 5)} ${pad("tricky", 6)} ${pad("std", 4)} ${pad("total", 5)} ${pad("inl", 4)} ${pad("nodes", 5)} local refs`);
 for (const r of rows) {
-  console.log(`${pad(r.slug, w)}  ${pad(r.words, 6)} ${pad(r.warmup, 5)} ${pad(r.tricky, 6)} ${pad(r.standardese, 4)} ${pad(r.qs, 5)} ${pad(r.nodes, 5)} ${r.local}`);
+  console.log(`${pad(r.slug, w)}  ${pad(r.words, 6)} ${pad(r.warmup, 5)} ${pad(r.tricky, 6)} ${pad(r.standardese, 4)} ${pad(r.qs, 5)} ${pad(r.inline, 4)} ${pad(r.nodes, 5)} ${r.local}`);
 }
 console.log(`\n${tracks.length} track(s), ${rows.length} topic(s), ${existing.size} with articles, ${questionIds.size} question(s)`);
 if (warnings.length) {

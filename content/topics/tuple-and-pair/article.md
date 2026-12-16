@@ -90,6 +90,8 @@ int main() {
 
 `std::map::try_emplace` covers the common case without the tuples, and is the better tool when it applies.
 
+::quiz tp-piecewise-emplace
+
 ## Tuples of references
 
 `std::tie(a, b)` returns a `tuple<A&, B&>`. Assigning a tuple or pair to it assigns each referenced variable, which is the closest C++ gets to multiple assignment. It is also the idiom for unpacking when you do not want new variables.
@@ -124,6 +126,8 @@ Three factories produce tuples of different shapes, and the differences matter.
 
 > **Pitfall.** `forward_as_tuple` is made for passing arguments straight on, within one full expression. Storing its result is dangerous: `auto t = std::forward_as_tuple(std::string("x"));` holds an `std::string&&` to a temporary that dies at the semicolon, and reading it afterwards is undefined behavior.
 
+::quiz tp-make-vs-tie
+
 ### Assignment goes through the references
 
 References cannot be rebound, so assigning a `pair<int&, int>` to another assigns the *referred-to* object. The same holds for `tuple`.
@@ -140,7 +144,9 @@ int main() {
 }
 ```
 
-C++23 adds assignment operators that are `const`-qualified, for tuples and pairs whose elements are assignable through a const reference. A `const tuple<int&>` can therefore be assigned to. The reason is range proxies: `views::zip` yields prvalue tuples of references, and and the `indirectly_writable` concept requires that a const-qualified proxy returned by dereferencing an iterator can be assigned to. That is the reason for the change, and it is where you meet it in practice. Zipping itself belongs to the ranges topics.
+C++23 adds assignment operators that are `const`-qualified, for tuples and pairs whose elements are assignable through a const reference. A `const tuple<int&>` can therefore be assigned to. The reason is range proxies: `views::zip` yields prvalue tuples of references, and the `indirectly_writable` concept requires that a const-qualified proxy returned by dereferencing an iterator can be assigned to. That is the reason for the change, and it is where you meet it in practice. Zipping itself belongs to the ranges topics.
+
+::quiz tp-pair-ref-assign
 
 ## Comparison
 
@@ -149,6 +155,8 @@ Pairs and tuples compare lexicographically: the first position that differs deci
 The elements may differ in type as long as each pair of corresponding elements is comparable, so `tuple<int, std::string>` and `tuple<long, std::string>` compare.
 
 This is why `std::tie(a.x, a.y) < std::tie(b.x, b.y)` is the classic way to write a multi-key `operator<` before C++20. With C++20, a defaulted `operator<=>` on a named struct does it better. See the three-way comparison topic.
+
+::quiz tp-lexicographic
 
 ## apply, make_from_tuple and tuple_cat
 
@@ -175,6 +183,8 @@ int main() {
 ```
 
 Together with a pack expansion, `apply` is how a stored argument pack is called later, which is the technique behind deferred-call machinery.
+
+::quiz tp-tuple-cat-size
 
 ## The tuple protocol
 

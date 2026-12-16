@@ -3,16 +3,16 @@
     {
       "id": "function-parameters-and-default-arguments-virtual-default",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct Base {\n  virtual void hi(int n = 1) const { std::printf(\"Base %d\\n\", n); }\n  virtual ~Base() = default;\n};\nstruct Der : Base {\n  void hi(int n = 2) const override { std::printf(\"Der %d\\n\", n); }\n};\n\nint main() {\n  Der d;\n  const Base& b = d;\n  b.hi();\n  d.hi();\n}",
+      "prompt": "A bug report says the logging pipeline flushes file sinks at level 1, \"even though `FileSink::flush` defaults to 2\". The flush is called through a `const Sink&`. What does this reduced program print?",
+      "code": "#include <cstdio>\n\nstruct Sink {\n  virtual void flush(int level = 1) const { std::printf(\"Sink %d\\n\", level); }\n  virtual ~Sink() = default;\n};\nstruct FileSink : Sink {\n  void flush(int level = 2) const override { std::printf(\"FileSink %d\\n\", level); }\n};\n\nint main() {\n  FileSink file;\n  const Sink& sink = file;\n  sink.flush();\n  file.flush();\n}",
       "options": [
-        "`Der 2`, then `Der 2`",
-        "`Base 1`, then `Der 2`",
-        "`Der 1`, then `Der 2`",
-        "Ill-formed: an override cannot change a default argument"
+        "`FileSink 2`, then `FileSink 2`",
+        "`Sink 1`, then `FileSink 2`",
+        "`FileSink 1`, then `FileSink 2`",
+        "Nothing: it is ill-formed, because an override cannot change a default argument"
       ],
       "answer": 2,
-      "explanation": "The call through `b` is virtual, so `Der::hi` runs, but default arguments are supplied by the caller from the declaration found through the static type, which is `Base::hi` with default 1. The call through `d` sees `Der::hi` and its default 2. Changing a default in an override is legal, merely confusing.",
+      "explanation": "The call through `sink` is virtual, so `FileSink::flush` runs. But the caller fills in the default argument from the declaration it finds through the static type, which is `Sink::flush` with default 1. The call through `file` sees `FileSink::flush` and its default 2. Changing a default in an override is legal, just misleading, which is why the bug went unnoticed.",
       "refs": [
         "[dcl.fct.default]",
         "[class.virtual]"
@@ -21,16 +21,16 @@
     {
       "id": "function-parameters-and-default-arguments-vexing-parse",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "struct Timer {};\nstruct Widget {\n  Widget(Timer) {}\n  int size() const { return 1; }\n};\n\nint main() {\n  Widget w(Timer());\n  return w.size();\n}",
+      "prompt": "A game-loop change fails to build with \"request for member `tick` in `scheduler`, which is of non-class type\". What is wrong, and what is the fix?",
+      "code": "struct Clock {};\nstruct Scheduler {\n  explicit Scheduler(Clock) {}\n  int tick() { return 1; }\n};\n\nint main() {\n  Scheduler scheduler(Clock());\n  return scheduler.tick();\n}",
       "options": [
-        "Well-formed: `w` is a `Widget` built from a value-initialized `Timer`, and `main` returns 1",
-        "Well-formed, but the `Timer` temporary dangles",
-        "Ill-formed: `Timer()` cannot be used as a constructor argument",
-        "Ill-formed: `w` declares a function, so `w.size()` is invalid"
+        "The `Clock` temporary is destroyed before `tick` runs; store it in a named variable first",
+        "`scheduler` declares a function taking a pointer to a function returning `Clock`; write `Scheduler scheduler{Clock{}};`",
+        "The constructor is `explicit`, so it cannot take a temporary; remove `explicit`",
+        "`Clock()` needs a user-provided default constructor; add `Clock() {}`"
       ],
-      "answer": 3,
-      "explanation": "[dcl.ambig.res] resolves anything that can be a declaration as a declaration. `Timer()` can be read as a parameter of type \"function returning `Timer`\", adjusted to a pointer to function, so `w` is a function declaration. Member access on a function is ill-formed. Writing `Widget w{Timer{}};` or `Widget w((Timer()));` gives the object the first option describes.",
+      "answer": 1,
+      "explanation": "[dcl.ambig.res] resolves anything that can be read as a declaration as a declaration. `Clock()` reads as a parameter of type \"function returning `Clock`\", adjusted to a pointer to function, so `scheduler` is a function and member access on it is ill-formed. Braces cannot form a parameter list, so `Scheduler scheduler{Clock{}};` (or `Scheduler scheduler((Clock()));`) declares the object. `explicit` only forbids implicit conversions; it does not stop direct initialization from a temporary.",
       "refs": [
         "[dcl.ambig.res]",
         "[dcl.fct]"
@@ -39,16 +39,16 @@
     {
       "id": "function-parameters-and-default-arguments-array-param-type",
       "kind": "warmup",
-      "prompt": "What is `decltype(f)`?",
-      "code": "void f(const int a[10]);",
+      "prompt": "A hashing header declares `checksum` as below. In review, a colleague claims the bound makes the function accept only 64-byte blocks. Which statement is correct?",
+      "code": "#include <cstdint>\n\nstd::uint32_t checksum(const std::uint8_t block[64]);",
       "options": [
-        "`void(const int[10])`",
-        "`void(const int*)`",
-        "`void(int*)`",
-        "`void(const int* const)`"
+        "The type is `std::uint32_t(const std::uint8_t[64])`, so passing a 16-byte array does not compile",
+        "The type is `std::uint32_t(std::uint8_t*)`: the `const` is top-level and is dropped",
+        "The type is `std::uint32_t(const std::uint8_t* const)`",
+        "The type is `std::uint32_t(const std::uint8_t*)`: any such pointer is accepted, and `sizeof(block)` in the body is the size of a pointer"
       ],
-      "answer": 1,
-      "explanation": "A parameter of type \"array of `const int`\" is adjusted to \"pointer to `const int`\", and the bound 10 is discarded. The `const` applies to the elements, so it survives; only top-level cv-qualifiers on the parameter itself are removed, and there are none here. A reference-to-array parameter would have kept the bound.",
+      "answer": 3,
+      "explanation": "A parameter of type \"array of `const std::uint8_t`\" is adjusted to \"pointer to `const std::uint8_t`\", and the bound 64 is discarded, so the colleague's claim is wrong and nothing is checked. The `const` applies to the elements, not the parameter, so it is not top-level and survives. To make the bound part of the type, take `const std::uint8_t (&block)[64]` or a `std::span<const std::uint8_t, 64>`.",
       "refs": [
         "[dcl.fct]"
       ]
@@ -56,16 +56,16 @@
     {
       "id": "function-parameters-and-default-arguments-default-binding",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nint x = 1;\nvoid show(int a = x) { std::printf(\"%d\\n\", a); }\n\nint main() {\n  int x = 2;\n  (void)x;\n  ::x = 3;\n  show();\n}",
+      "prompt": "A config parser sets the global verbosity from command-line flags, and `main` also has a local of the same name left over from a refactor. What does this print?",
+      "code": "#include <cstdio>\n\nint verbosity = 1;\nvoid print_config(int v = verbosity) { std::printf(\"%d\\n\", v); }\n\nint main() {\n  int verbosity = 2;\n  (void)verbosity;\n  ::verbosity = 3;   // set from --verbose flags\n  print_config();\n}",
       "options": [
-        "`1`: the default is evaluated when `show` is declared",
-        "`2`: the default is evaluated in the caller's scope",
         "`3`",
-        "Ill-formed: a default argument cannot name a variable"
+        "`1`: the default is evaluated once, when `print_config` is declared",
+        "`2`: the default is looked up in the caller's scope",
+        "Nothing: it is ill-formed, because a default argument cannot name a variable"
       ],
-      "answer": 2,
-      "explanation": "The name `x` in the default argument is looked up where `show` is declared, so it means `::x`, not the local `x` in `main`. But the expression is evaluated at each call that uses it, and by then `::x` is 3. Default arguments may name variables with static storage duration; only locals, `this` and, in evaluated contexts, other parameters are forbidden.",
+      "answer": 0,
+      "explanation": "The name `verbosity` in the default argument is looked up where `print_config` is declared, so it means `::verbosity`, never the local in `main`. The expression is evaluated again at each call that uses it, and by then `::verbosity` is 3. Default arguments may name variables with static storage duration; only locals, `this` and, in evaluated contexts, other parameters are forbidden.",
       "refs": [
         "[dcl.fct.default]"
       ]
@@ -73,16 +73,16 @@
     {
       "id": "function-parameters-and-default-arguments-accumulate",
       "kind": "tricky",
-      "prompt": "Is this program well-formed, and if so what does it print?",
-      "code": "#include <cstdio>\n\nvoid f(int, int);\nvoid f(int, int = 2);\nvoid f(int = 1, int);\nvoid f(int a, int b) { std::printf(\"%d %d\\n\", a, b); }\n\nint main() { f(); }",
+      "prompt": "Two headers in a renderer each add a default to `draw_sprite`, and they end up included in this order. A reviewer says the third declaration is ill-formed. Is the reviewer right, and what does the program print?",
+      "code": "#include <cstdio>\n\nvoid draw_sprite(int layer, int alpha);\nvoid draw_sprite(int layer, int alpha = 255);\nvoid draw_sprite(int layer = 0, int alpha);\nvoid draw_sprite(int layer, int alpha) { std::printf(\"%d %d\\n\", layer, alpha); }\n\nint main() { draw_sprite(); }",
       "options": [
-        "Ill-formed: `void f(int = 1, int)` gives a default to a parameter followed by one without",
-        "Well-formed; prints `1 2`",
-        "Ill-formed: default arguments must all appear on the first declaration",
-        "Ill-formed: the definition must repeat the default arguments"
+        "The reviewer is right: `layer` gets a default while `alpha`, to its right, has none in that declaration",
+        "The reviewer is wrong; it prints `0 255`",
+        "Ill-formed for a different reason: all defaults must appear on the first declaration",
+        "Ill-formed for a different reason: the definition must repeat the defaults"
       ],
       "answer": 1,
-      "explanation": "For a non-template function, later declarations in the same scope may add default arguments. By the third declaration the second parameter already has a default from a previous declaration, so giving the first one a default is allowed; the right-to-left rule counts defaults from earlier declarations too. The definition must not repeat a default, and here it does not. The first option would be correct if the second declaration were missing.",
+      "explanation": "For a non-template function, later declarations in the same scope may add default arguments, and the right-to-left rule counts defaults from earlier declarations too. By the third declaration `alpha` already has a default, so giving `layer` one is allowed. The definition must not repeat a default, and here it does not. The reviewer would be right if the second declaration came after the third.",
       "refs": [
         "[dcl.fct.default]"
       ]
@@ -90,16 +90,16 @@
     {
       "id": "function-parameters-and-default-arguments-noexcept-ptr",
       "kind": "tricky",
-      "prompt": "In C++23, which line makes this translation unit ill-formed?",
-      "code": "void f() {}\nvoid g() noexcept {}\n\nvoid (*p1)() = f;            // #1\nvoid (*p2)() = g;            // #2\nvoid (*p3)() noexcept = f;   // #3\nvoid (*p4)() noexcept = g;   // #4",
+      "prompt": "A game engine keeps its shutdown hooks in function pointers, some declared `noexcept`. The build is C++23. Which line makes this translation unit ill-formed?",
+      "code": "void save_game() {}\nvoid close_audio() noexcept {}\n\nvoid (*hook1)() = save_game;              // #1\nvoid (*hook2)() = close_audio;            // #2\nvoid (*hook3)() noexcept = save_game;     // #3\nvoid (*hook4)() noexcept = close_audio;   // #4",
       "options": [
         "#2: a `noexcept` function cannot be stored in a plain function pointer",
-        "#3",
         "#4: `noexcept` cannot appear in a pointer declarator",
+        "#3",
         "None: `noexcept` is not part of the function type"
       ],
-      "answer": 1,
-      "explanation": "Since C++17, `noexcept` is part of the function type. The function pointer conversion goes only from pointer-to-`noexcept`-function to pointer-to-potentially-throwing function, which makes #2 valid. #3 would claim that `f` never throws, so no conversion exists and it is ill-formed. The last option describes C++14.",
+      "answer": 2,
+      "explanation": "Since C++17 `noexcept` is part of the function type. The function pointer conversion goes only from pointer to `noexcept` function to pointer to potentially-throwing function, so #2 is fine: it merely forgets a guarantee. #3 would promise that `save_game` never throws, no conversion exists, and it is ill-formed. The last option describes C++14, where all four lines compiled.",
       "refs": [
         "[conv.fctptr]",
         "[except.spec]",
@@ -109,16 +109,16 @@
     {
       "id": "function-parameters-and-default-arguments-va-promotion",
       "kind": "standardese",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <cstdarg>\n#include <cstdio>\n\ndouble sum(int n, ...) {\n  va_list ap;\n  va_start(ap, n);\n  double s = 0;\n  for (int i = 0; i < n; ++i) s += va_arg(ap, double);\n  va_end(ap);\n  return s;\n}\n\nint main() {\n  float f = 1.5f;\n  std::printf(\"%g\\n\", sum(2, f, 2.5));\n}",
+      "prompt": "A legacy telemetry module sums samples with a C-style variadic function. A reviewer flags the call: \"`frame_ms` is a `float` but `va_arg` reads a `double`, that's undefined behaviour.\" What does the standard say about this program?",
+      "code": "#include <cstdarg>\n#include <cstdio>\n\ndouble sum_samples(int count, ...) {\n  va_list ap;\n  va_start(ap, count);\n  double total = 0;\n  for (int i = 0; i < count; ++i) total += va_arg(ap, double);\n  va_end(ap);\n  return total;\n}\n\nint main() {\n  float frame_ms = 1.5f;\n  std::printf(\"%g\\n\", sum_samples(2, frame_ms, 2.5));\n}",
       "options": [
-        "Undefined behavior: a `float` is passed but read as `double`",
-        "Implementation-defined: the output depends on the calling convention",
+        "The reviewer is right: undefined behaviour, because a `float` is passed but read as `double`",
+        "Implementation-defined: the result depends on the calling convention",
         "Ill-formed: a `float` cannot be passed to an ellipsis",
-        "It prints `4`"
+        "It is well-defined and prints `4`"
       ],
       "answer": 3,
-      "explanation": "An argument with no corresponding parameter undergoes the default argument promotions, and `float` is promoted to `double` before the call. So both variadic arguments really are `double`, and `va_arg(ap, double)` reads them correctly, giving 4. Reading with `va_arg(ap, float)` would be the undefined behaviour the first option describes.",
+      "explanation": "An argument that matches the ellipsis undergoes the default argument promotions, and `float` is promoted to `double` at the call. Both variadic arguments really are `double`, so `va_arg(ap, double)` reads them correctly and the sum is 4. The reviewer has it backwards: `va_arg(ap, float)` would be the undefined behaviour, because no `float` can ever arrive.",
       "refs": [
         "[expr.call]",
         "[conv.fpprom]",
@@ -128,16 +128,16 @@
     {
       "id": "function-parameters-and-default-arguments-block-scope-default",
       "kind": "standardese",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nvoid f(int n = 7);\n\nvoid g() {\n  void f(int n = 9);\n  f();\n}\n\nvoid f(int n) { std::printf(\"%d\\n\", n); }\n\nint main() {\n  f();\n  g();\n}",
+      "prompt": "An old plugin loader redeclares `load_plugin` inside one function with its own default retry count. A new team member is sure this cannot compile. What does the program print?",
+      "code": "#include <cstdio>\n\nvoid load_plugin(int retries = 7);\n\nvoid load_audio_plugins() {\n  void load_plugin(int retries = 9);\n  load_plugin();\n}\n\nvoid load_plugin(int retries) { std::printf(\"%d\\n\", retries); }\n\nint main() {\n  load_plugin();\n  load_audio_plugins();\n}",
       "options": [
         "`7`, then `9`",
         "`7`, then `7`",
         "`9`, then `9`",
-        "Ill-formed: the block-scope declaration redefines a default argument"
+        "Nothing: it is ill-formed, because the block-scope declaration redefines a default argument"
       ],
       "answer": 0,
-      "explanation": "[dcl.fct.default] says declarations in different scopes have completely distinct sets of default arguments. The block-scope declaration in `g` is in a different scope from the namespace-scope one, so giving it a different default is not a redefinition, and calls inside `g` see 9. Calls in `main` see only the namespace-scope declaration and get 7.",
+      "explanation": "[dcl.fct.default] says declarations in different scopes have completely distinct sets of default arguments. The block-scope declaration is in a different scope from the namespace-scope one, so its default is not a redefinition, and the call inside `load_audio_plugins` sees 9. The call in `main` sees only the namespace-scope declaration and gets 7. Legal, but a style guide would reject it.",
       "refs": [
         "[dcl.fct.default]"
       ]

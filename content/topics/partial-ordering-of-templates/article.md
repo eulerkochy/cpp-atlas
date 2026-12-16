@@ -55,6 +55,8 @@ int main() {
 }
 ```
 
+::quiz partial-ordering-of-templates-template-vs-nontemplate
+
 ## The deduction procedure
 
 [temp.deduct.partial] fixes which types take part. In a call, only parameters for which the call has explicit arguments are used, so default arguments and unmatched trailing packs do not count. For taking the address of a function template the whole function type is used, and for conversion function templates the return types are used.
@@ -100,6 +102,8 @@ template<class T> void h(T*)      { std::puts("h(T*)"); }
 int main() { int i = 0; h(&i); }  // prints h(T*): the specialization belongs to h(T)
 ```
 
+::quiz partial-ordering-of-templates-pointer
+
 ## References, forwarding references and packs
 
 When deduction succeeds in both directions and both original types were references, [temp.deduct.partial] adds two tie-breaks. A parameter whose argument side was an lvalue reference is more specialized than one that was an rvalue reference, and the more cv-qualified reference is more specialized. This is why `f(T&)` beats `f(T&&)` for an lvalue, and `f(const T&)` beats `f(T&&)` for a const lvalue.
@@ -138,6 +142,8 @@ int main() {
 
 > **Pitfall.** Ordering only considers the parameters the call supplies. `template<class T> void f(T, int = 0)` and `template<class T> void f(T*)` called with one pointer argument are compared on their first parameters alone, so `f(T*)` wins even though the two signatures look incomparable.
 
+::quiz partial-ordering-of-templates-forwarding
+
 ## Constraints as the last word
 
 C++20 adds constraints to the picture, though the subject of how constraints subsume each other belongs to the concepts topic. [temp.func.order] says that when deduction succeeds in both directions, and the two templates have equivalent template parameter lists and the same function parameter types after substitution, the more constrained one is more specialized.
@@ -161,6 +167,8 @@ void use() {
 
 Subsumption works only through concepts. Two `requires std::is_integral_v<T>` clauses written in different declarations are different atomic constraints, so adding `&& std::is_signed_v<T>` to one of them does not make it more constrained, and the call is ambiguous. The same comparison of constraints also breaks ties between non-template member functions of a class template, such as `void f() requires std::integral<T>` beside a plain `void f()`.
 
+::quiz partial-ordering-of-templates-constraint-shape
+
 ## Ordering class template partial specializations
 
 [temp.spec.partial.order] reuses the function machinery. Each partial specialization is rewritten as a function template with the same template parameters and one function parameter whose type is the specialization's argument list, such as `void p(S<T*>)`. The partial specialization whose function is more specialized wins. If no partial specialization matches, the primary template is used.
@@ -177,6 +185,8 @@ static_assert(S<long, int>::v == 1 && S<int, long>::v == 2);
 static_assert(S<char*, char*>::v == 3);
 // S<int, int>::v;  // error: ambiguous partial specializations
 ```
+
+::quiz partial-ordering-of-templates-class-ambiguous
 
 ## Reversed and rewritten operator candidates
 

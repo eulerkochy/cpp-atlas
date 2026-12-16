@@ -52,6 +52,8 @@ No shipping standard library implements `<execution>`'s sender part yet. GCC 16'
 
 > **Mental model.** A sender is a recipe, a receiver is the plate it lands on, and `connect` plus `start` is cooking. The recipe can be copied, combined, and passed around, and no food exists until somebody starts the operation.
 
+::quiz senders-and-receivers-lazy
+
 ## The asynchronous operation contract
 
 [exec.async.ops] states the rules that every sender, receiver, and algorithm relies on.
@@ -72,6 +74,8 @@ A sender advertises what it may complete with through its **completion signature
 ```
 
 > **Standardese.** [exec.opstate.general] says that if an `operation_state` object is destroyed during the lifetime of its asynchronous operation, the behaviour is undefined. It also makes a program ill-formed if it copies or moves an operation state created by connecting a library-provided sender.
+
+::quiz senders-and-receivers-opstate-lifetime
 
 ## Composing with algorithms
 
@@ -106,6 +110,10 @@ int main() {
 `sync_wait` returns `std::optional<std::tuple<Values...>>`. A value completion produces an engaged optional, and a stopped completion produces an empty one. An error is thrown: an `exception_ptr` is rethrown as is, an `error_code` is thrown as `std::system_error`, and any other error type is thrown as itself. `sync_wait` requires the sender to have **exactly one** value completion signature, because otherwise it could not name a single tuple type. `sync_wait(just_stopped())` is therefore ill-formed, and so is a sender that might send either an `int` or a `string`. `sync_wait_with_variant` handles that case.
 
 > **Pitfall.** `then` with a callable that returns a sender does not run that sender. It sends the sender object as a value, so the result type of `sync_wait(just() | then([] { return just(42); }))` holds a sender, not an `int`. Use `let_value` whenever the callable returns more work.
+
+::quiz senders-and-receivers-sync-wait-type
+
+::quiz senders-and-receivers-stopped-result
 
 ## A sender by hand
 
@@ -193,6 +201,8 @@ bool continuation_on_caller(ex::scheduler auto pool, bool use_on) {
 ```
 
 Algorithms ask a sender's attributes and a receiver's environment for things like the completion scheduler, the stop token, and an allocator, through queries such as `get_completion_scheduler<set_value_t>`, `get_stop_token`, and `get_allocator`. `read_env(q)` is a sender that completes with the value of query `q` in the current environment, and `write_env(s, env)` changes the environment seen by `s`.
+
+::quiz senders-and-receivers-where-continuation-runs
 
 ## Cancellation and structured lifetimes
 

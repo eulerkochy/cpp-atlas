@@ -105,6 +105,8 @@ In a freestanding implementation, the throwing members are deleted, while the `t
 
 > **Pitfall.** Until March 2026 the draft had `try_push_back` return `T*`, with a null pointer for failure, and it also had `try_append_range`. Older articles, and the cppreference page for `try_push_back`, still show that design. The final C++26 text returns `optional<T&>`, and `try_append_range` is gone. GCC 16 already follows the final text, and it reports `__cpp_lib_inplace_vector` as `202603L`.
 
+::quiz inplace-vector-and-new-containers-overflow
+
 ## Triviality and constexpr
 
 `inplace_vector` passes triviality through from `T`. If `T` has a trivial copy constructor, so does `inplace_vector<T, N>`. The same goes for the move constructor. If `T` is trivially destructible, so is the vector, and then it also has trivial copy and move assignment when `T` does. So `inplace_vector<int, 8>` is trivially copyable and can be copied with `memcpy`. For `N == 0`, the specialization is empty and trivially copyable whatever `T` is.
@@ -159,6 +161,8 @@ The consequences are written into the interface:
 
 GCC 16 does not ship `<hive>`, and neither does Clang 21's libc++, so nothing in this section could be compiled here. The statements above come from the N5050 text.
 
+::quiz inplace-vector-and-new-containers-hive-stability
+
 ## indirect and polymorphic: heap objects with value semantics
 
 `unique_ptr<T>` is a natural way to hold a large, incomplete or polymorphic member, but it makes the enclosing class move-only and makes `const` shallow. `indirect<T>` and `polymorphic<T>`, in `<memory>`, fix both problems. Copying one copies the owned object. A `const` wrapper gives only `const` access to the owned object. Neither has a null state in normal use. The default constructor allocates and value-initializes a `T`, and the converting constructors are `explicit`.
@@ -192,6 +196,8 @@ struct Node { int v = 0; };
 Both types have a **valueless** state, reachable only by moving from the object. `valueless_after_move()` reports it. Dereferencing a valueless object is undefined behavior. You may assign to it or destroy it.
 
 > **Pitfall.** After `auto q = std::move(p);`, an `indirect` is guaranteed valueless. A `polymorphic` is not. Its move constructor may either take ownership of the owned object, which leaves `p` valueless, or construct a new object from it as an rvalue, which leaves `p` holding a moved-from object. That latitude allows a small-buffer implementation. GCC 16's plain move constructor always takes ownership, but portable code must not rely on either result.
+
+::quiz inplace-vector-and-new-containers-indirect-copy
 
 ## Smaller changes: optional and span
 
@@ -229,6 +235,10 @@ int main() {
 **span::at** (P2821R5) throws `out_of_range` for a bad index, like the containers' `at`. `operator[]`, `front` and `back` instead have hardened preconditions, which are checked only in a hardened implementation.
 
 P2447R6 had added a `span` constructor from `initializer_list` for C++26. In March 2026, P4144R1 removed it again, because it changed the meaning of existing code such as `span<const bool>{ptr, n}`, which picked the new constructor instead of the pointer-and-size one. It is not in N5050. GCC 16 does not provide it, but Clang 21's libc++ still does.
+
+::quiz inplace-vector-and-new-containers-optional-range
+
+::quiz inplace-vector-and-new-containers-optional-ref-rebind
 
 ## What to remember
 

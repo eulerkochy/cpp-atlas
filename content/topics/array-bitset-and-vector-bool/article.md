@@ -61,6 +61,8 @@ Brace elision lets you omit the inner braces for the member array, which is why 
 
 Because it is a wrapper and not a pointer, copying, assigning and comparing work on the elements, and `swap` is linear in `N`, not a pointer exchange. It is also a structural type with public data, so it works as a non-type template parameter, and it supports structured bindings through the tuple-like protocol.
 
+::quiz array-bitset-and-vector-bool-array-partial-init
+
 ### Element access, comparison and constant evaluation
 
 `operator[]` on an `std::array` is unchecked, like a built-in array, while `at` throws `std::out_of_range`. `std::get<I>(a)` checks the index at compile time and is the form that works in templates. An `std::array` can be returned by value, compared with `==` and the ordering operators, and used freely in `constexpr` code, which is the main reason to prefer it over a built-in array. It never decays to a pointer, so to hand it to a C API you call `data()` and `size()` explicitly. The size is part of the type, so an `std::array<int, 3>` and an `std::array<int, 4>` are unrelated types, and a function that must accept any length is a template, or takes a `std::span`.
@@ -103,6 +105,8 @@ A bitset supports the bitwise operators `&`, `|`, `^`, `~`, and the shifts, whic
 
 Bounds checking is split. `test(pos)` and `set(pos)` throw `std::out_of_range` if `pos >= N`, while `operator[]` does not check, and an out-of-range subscript is undefined behavior. The non-const `operator[]` returns a small proxy, `bitset<N>::reference`, because a bit has no address. The standard says the const version returns `bool`. The libc++ 21 tested here returns a proxy type for the const one as well, so avoid depending on `auto x = cb[i]` giving a `bool`.
 
+::quiz array-bitset-and-vector-bool-bitset-string-order
+
 ## `vector<bool>` is not a container of `bool`
 
 For `std::vector<bool>` the standard provides a specialization intended to use one bit per element. Packing is the motivation, not a guarantee, but every mainstream implementation does it. A bit has no address, so `operator[]` on a non-const vector cannot return `bool&`. It returns a proxy object of class type `std::vector<bool>::reference`, which converts to `bool`, can be assigned a `bool`, and has a `flip()` member.
@@ -128,11 +132,15 @@ void proxies(std::vector<bool>& v) {
 
 The proxy assigns like a value and does not rebind. Given `auto a = v[0]; auto b = v[1]; a = b;`, the assignment copies the bit of element 1 into element 0. There is no `data()`, because there is no array of `bool` to point at. `v.flip()` flips every bit, and `v[i].flip()` flips one. The iterator is a random access iterator for the C++20 concepts, but its `reference` is not a real reference, so it does not meet the older Cpp17 forward iterator requirements.
 
+::quiz array-bitset-and-vector-bool-proxy-aliasing
+
 ### Thread safety
 
 For every standard container except `vector<bool>`, two threads may modify different elements concurrently without a data race. `vector<bool>` is the stated exception. Setting one bit reads and writes a word that also holds neighbouring bits, so two threads writing adjacent elements race even though they touch different "elements".
 
 > **Standardese.** [container.requirements.dataraces] requires implementations to avoid data races when different elements of the same container, excepting `vector<bool>`, are modified concurrently. [vector.bool] declares the `reference` class, with its conversion to `bool`, its assignment from `bool` and its `flip` member, as the type that `operator[]` returns.
+
+::quiz array-bitset-and-vector-bool-adjacent-writes
 
 ### Alternatives
 
