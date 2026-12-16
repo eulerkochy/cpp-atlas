@@ -36,6 +36,8 @@ Phases 5–7 convert literals, concatenate adjacent string literals, and perform
 
 > **Mental model.** A header file is only a convention for copying the same declarations into multiple translation units before phase 7 begins. The language proper sees only separate translation units and the linker contract between them.
 
+::quiz translation-units-and-linkage-q1
+
 ## Scope, storage duration, and linkage
 
 Three independent properties govern every named variable or function in C++: **scope**, **storage duration**, and **linkage**. Treating them as synonyms guarantees confusion, especially around the overloaded `static` keyword.
@@ -93,6 +95,8 @@ const int kDefaultPort = 8080;         // Internal linkage (const without extern
 extern const int kSharedVersion = 3;   // External linkage (explicit extern overrides const rule)
 ```
 
+::quiz translation-units-and-linkage-q2
+
 ## The One Definition Rule and inline entities
 
 The **One Definition Rule** (`[basic.def.odr]`) separates declarations (which may appear repeatedly in a TU) from definitions (which actually allocate storage, provide a function body, or define a type). Its rules split into two tiers:
@@ -117,15 +121,21 @@ inline const int* retry_address() {
 
 Using `inline constexpr` (C++17+) avoids this trap in headers by granting external linkage and merging every TU to one object.
 
+::quiz translation-units-and-linkage-static-member-definition
+
+::quiz translation-units-and-linkage-q6
+
 ## Language linkage and TU-local boundaries
 
 When calling C libraries or exposing ABI symbols, `extern "C"` specifies **language linkage** (`[dcl.link]`). It disables C++ name mangling and selects the C calling convention while leaving **C++ linkage** (internal vs. external) intact.
 
 Two subtleties frequently catch developers off guard. First, `extern "C" { int x; }` defines `x`, whereas `extern "C" int x;` (without braces) treats `extern` as a declaration only. Second, ISO C++ treats function types with different language linkages as distinct types (`[dcl.link]`)—meaning `extern "C" void (*)(int)` differs formally from `void (*)(int)`—though GCC and Clang allow converting between them when calling conventions match.
 
-C++20 also formalized **TU-local** entities (`[basic.link]`): entities with internal linkage or no linkage cannot be exposed from external-linkage `inline` functions or module interfaces without triggering an error.
+C++20 also formalized **TU-local** entities (`[basic.link]`): roughly, entities with internal linkage, plus a few unnamed entities such as types declared inside them. A declaration that *exposes* one, for example an exported `inline` function whose body names an internal-linkage helper, is ill-formed in a module interface unit; the same exposure in an ordinary translation unit, such as a header's `inline` function, is only deprecated.
 
-> **Pitfall.** Inside `extern "C" { int global_flag; }`, the braces suppress the `extern` storage-class effect on `global_flag`, turning it into a tentative definition that causes duplicate-symbol errors if placed in a header. Always write `extern "C" extern int global_flag;` for header declarations inside a linkage block.
+> **Pitfall.** Inside `extern "C" { int global_flag; }`, the braces suppress the `extern` storage-class effect on `global_flag`, turning it into a definition (C++ has no C-style tentative definitions) that causes duplicate-symbol errors if placed in a header. Write `extern int global_flag;` inside the block, or use the braceless `extern "C" int global_flag;`, and define the variable in exactly one source file.
+
+::quiz translation-units-and-linkage-q4
 
 ## What to remember
 

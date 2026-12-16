@@ -88,6 +88,10 @@ Since C++20, `std::erase(v, value)` and `std::erase_if(v, pred)` do both steps f
 
 > **Standardese.** [alg.remove] states that each element in `[ret, last)` has a valid but unspecified state, and it calls the algorithms stable. [alg.unique] requires the comparison to be an equivalence relation, and the result keeps only the first element of each group of consecutive equivalent elements.
 
+::quiz algorithms-remove-size
+
+::quiz algorithms-unique-adjacent
+
 ## Copying, overlap and in-place transforms
 
 `std::copy(first, last, d_first)` assigns forward, from `first` towards `last`. Its precondition is that `d_first` is not in `[first, last)`. Copying a range onto an overlapping destination that starts inside the source is undefined behavior: a forward loop would overwrite elements before reading them, and an implementation is free to use `memmove`, a vectorised loop, or anything else.
@@ -107,6 +111,8 @@ void demo() {
 ```
 
 `std::transform` is different: its specification explicitly allows the output to equal the input, so `std::transform(v.begin(), v.end(), v.begin(), f)` is a well-defined in-place update. Partial overlap is still not allowed.
+
+::quiz algorithms-transform-in-place
 
 ## Sorting and sorted-range algorithms
 
@@ -130,6 +136,8 @@ When the precondition is violated, the result is not merely a wrong answer that 
 The same goes for `merge`, `includes`, `set_union`, `set_intersection` and `set_difference`: they all expect input sorted by the comparator you pass them.
 
 > **Pitfall.** Sorting with one comparator and searching with another is a silent precondition violation. If you sort by `name` and then call `lower_bound` comparing by `id`, the range is not partitioned with respect to the search and the result is meaningless.
+
+::quiz algorithms-lower-bound-partitioned
 
 ## Partitions and heaps
 
@@ -177,6 +185,8 @@ void tidy(std::vector<Person>& ps) {
 These are function objects, not function templates, so argument-dependent lookup never finds them and you cannot pass explicit template arguments; the topic on customization points and niebloids covers why. When a ranges algorithm is called on an rvalue range whose iterators would dangle, it returns `std::ranges::dangling` instead, which is the subject of the topic on borrowed ranges.
 
 The legacy algorithms still have one thing the ranges versions in C++23 lack: overloads taking an execution policy for parallel execution.
+
+::quiz algorithms-ranges-sort-list
 
 ## What to remember
 

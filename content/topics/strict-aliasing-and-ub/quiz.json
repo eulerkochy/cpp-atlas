@@ -3,90 +3,144 @@
     {
       "id": "strict-aliasing-and-ub-q1",
       "kind": "warmup",
-      "prompt": "Which modern C++20 utility reinterprets the bit pattern of a float as a std::uint32_t safely and supports constexpr evaluation?",
+      "prompt": "In review of a network serializer, you flag `*reinterpret_cast<std::uint32_t*>(&value)` as a strict-aliasing violation. The author also wants the same helper usable in a `constexpr` table of wire constants. Which replacement do you suggest?",
+      "code": "#include <cstdint>\n\nstd::uint32_t to_wire(float value) {\n    return *reinterpret_cast<std::uint32_t*>(&value);  // flagged in review\n}",
       "options": [
-        "std::launder<std::uint32_t>(f)",
-        "*reinterpret_cast<std::uint32_t*>(&f)",
-        "std::assume_aligned<4>(f)",
-        "std::bit_cast<std::uint32_t>(f)"
+        "`return static_cast<std::uint32_t>(value);`",
+        "`return reinterpret_cast<std::uint32_t&>(value);`",
+        "`return std::bit_cast<std::uint32_t>(value);` with `<bit>`",
+        "`return *std::launder(reinterpret_cast<std::uint32_t*>(&value));`"
       ],
-      "answer": 3,
-      "explanation": "std::bit_cast<To>(from) in <bit> creates a new To value from the object representation of from without aliasing pointers, requires matching sizes and trivially copyable types, and works in constexpr.",
-      "refs": ["[bit.cast]"]
+      "answer": 2,
+      "explanation": "`std::bit_cast` (C++20) builds a new `std::uint32_t` from the object representation of the `float`, so no glvalue of the wrong type ever reads the `float`, and it is usable in constant expressions. `static_cast` is tempting but converts the value: 1.5f becomes 1, not 0x3fc00000. The reference cast is the same aliasing violation spelled differently, and `std::launder` does not help because there is no `std::uint32_t` object at that address to reach.",
+      "refs": [
+        "[bit.cast]",
+        "[basic.lval]"
+      ]
     },
     {
       "id": "strict-aliasing-and-ub-q2",
       "kind": "warmup",
-      "prompt": "Why does reading an inactive member of a union (such as writing u.f = 1.0f; and reading u.i;) invoke undefined behavior in C++?",
-      "code": "union Pun { float f; std::uint32_t u; };\nPun p{ .f = 1.0f };\nstd::uint32_t bits = p.u;",
+      "prompt": "A colleague ports a telemetry decoder from C and keeps its union trick, saying \"the members share storage, so reading `u` just gives me the float's bits\". What does standard C++ say about the last line?",
+      "code": "#include <cstdint>\n\nunion SensorWord {\n    float reading;\n    std::uint32_t raw;\n};\n\nstd::uint32_t raw_bits(float reading) {\n    SensorWord w{.reading = reading};\n    return w.raw;\n}",
       "options": [
-        "At most one union member can be active at a time in C++, so reading an inactive member breaks object lifetime rules",
-        "Unions cannot store floating-point and integer types together",
-        "Designated initializers always zero-initialize the wrong member",
-        "Reading p.u violates alignment rules on 64-bit targets"
+        "Well-defined: both members have the same size, so `raw` holds the float's bits",
+        "Undefined behavior: `reading` is the active member, and `raw` is not within its lifetime",
+        "Implementation-defined: the result depends on the platform's float format",
+        "Ill-formed: a designated initializer cannot name a union member"
       ],
-      "answer": 0,
-      "explanation": "Unlike C99/C11 where union type punning is valid, C++ unions ([class.union]) have at most one active member whose lifetime is active. Accessing p.u when p.f is active is UB (save for the narrow common-initial-sequence rule for standard-layout structs).",
-      "refs": ["[class.union]", "[basic.life]"]
+      "answer": 1,
+      "explanation": "In C++ a union has at most one active member, and here it is `reading`; `raw` is not an object within its lifetime, so reading it is undefined behavior. C permits this punning, and GCC and Clang document it as an extension, which is why the code appears to work, but constant evaluation rejects it. The common-initial-sequence exception does not apply because neither member is a struct. Use `std::bit_cast<std::uint32_t>(reading)` instead.",
+      "refs": [
+        "[class.union]",
+        "[basic.life]"
+      ]
     },
     {
       "id": "strict-aliasing-and-ub-q3",
       "kind": "tricky",
-      "prompt": "In the function below, why can an optimizing compiler legally delete the `if (!p)` check?",
-      "code": "int inspect(int* p) {\n    int v = *p;\n    if (!p) return -1;\n    return v;\n}",
+      "prompt": "A bug report says a packet handler crashes on a null frame at `-O2` even though \"there is a null check\"; at `-O0` it returns -1 as intended. Which explanation and fix is right?",
+      "code": "struct Frame { int length; };\n\nint frame_length(const Frame* frame) {\n    int len = frame->length;\n    if (!frame) return -1;\n    return len;\n}",
       "options": [
-        "Pointers passed as function arguments can never be null in C++",
-        "The compiler caches `int v` in a register before evaluating `!p`",
-        "Dereferencing *p on line 1 would be UB if p were null, allowing the optimizer to deduce p != nullptr",
-        "The optimizer treats return -1 as unreachable for non-negative integers"
+        "The optimizer is buggy; mark `frame` `volatile` so the check is kept",
+        "The check is too late but harmless; the crash must come from the caller",
+        "Reading `len` into a register hides the null check; declaring `len` after the check is only a style fix",
+        "The dereference comes first, so a null `frame` is already UB and the compiler may delete the check; move the check above the read"
       ],
-      "answer": 2,
-      "explanation": "Because *p precedes if (!p), any execution with p == nullptr already triggered undefined behavior. Under [intro.abstract], the optimizer assumes UB never happens, proves p != nullptr after line 1, and removes the dead branch.",
-      "refs": ["[intro.abstract]", "[expr.unary.op]"]
+      "answer": 3,
+      "explanation": "`frame->length` is undefined behavior when `frame` is null, so the compiler may assume `frame` is non-null after that line and remove `if (!frame)` as dead code. The crash is the unguarded read itself; the check never ran in a meaningful position. Putting the null check before any dereference is the real fix, and it is not a style matter: it is the difference between a defined program and one with UB. `volatile` on a pointer parameter only hides the symptom.",
+      "refs": [
+        "[intro.abstract]",
+        "[expr.unary.op]"
+      ]
     },
     {
       "id": "strict-aliasing-and-ub-q4",
       "kind": "tricky",
-      "prompt": "Given `int buf[4]{1, 2, 3, 4};`, which pointer formation alone triggers undefined behavior even if you never dereference the resulting pointer?",
-      "code": "int buf[4]{1, 2, 3, 4};",
+      "prompt": "An audio mixer sums the left channel of interleaved stereo samples. `samples` points to the first element of an array of exactly `count` floats. A reviewer says the loop is fine \"because the pointer that goes past the end is never dereferenced\". Is it?",
+      "code": "#include <cstddef>\n\nfloat sum_left(const float* samples, std::size_t count) {\n    float total = 0.0f;\n    for (const float* p = samples; p < samples + count; p += 2)\n        total += *p;\n    return total;\n}",
       "options": [
-        "int* end = buf + 4;",
-        "int* bad = buf + 5;",
-        "int* first = &buf[0];",
-        "void* raw = buf;"
+        "Undefined behavior when `count` is odd: the final `p += 2` forms a pointer two past the last element",
+        "Well-defined: only dereferencing an out-of-range pointer is undefined",
+        "Well-defined, but the comparison `p < samples + count` gives an unspecified result after the last step",
+        "Undefined behavior for every `count`, because `samples + count` is past the end"
       ],
-      "answer": 1,
-      "explanation": "Under [expr.add], pointer arithmetic is defined only within the array bounds plus one-past-the-end (buf + 4). Forming buf + 5—or buf - 1—causes undefined behavior immediately upon pointer addition, even without dereferencing.",
-      "refs": ["[expr.add]"]
+      "answer": 0,
+      "explanation": "Pointer arithmetic is defined only when the result stays within the array or at one past its end. With an odd `count`, the last increment yields `samples + count + 1`, and forming that value is already undefined behavior, before any comparison or dereference. `samples + count` itself is the allowed one-past-the-end pointer, so even counts are fine. A fix is to loop over an index, for example `for (std::size_t i = 0; i < count; i += 2)`.",
+      "refs": [
+        "[expr.add]"
+      ]
     },
     {
       "id": "strict-aliasing-and-ub-q5",
       "kind": "standardese",
-      "prompt": "According to [basic.lval]/11, which byte-oriented pointer type is NOT listed as permitted to alias an object of an arbitrary dynamic type like double?",
+      "prompt": "Four engineers each write a save-file checksum that walks the bytes of a `double` through a different pointer type. Whose reads are undefined behavior under C++23 [basic.lval]?",
+      "code": "#include <cstddef>\n\nunsigned sum_a(const double& d) { auto p = reinterpret_cast<const char*>(&d);          unsigned s = 0; for (std::size_t i = 0; i < sizeof d; ++i) s += static_cast<unsigned char>(p[i]); return s; }\nunsigned sum_b(const double& d) { auto p = reinterpret_cast<const unsigned char*>(&d); unsigned s = 0; for (std::size_t i = 0; i < sizeof d; ++i) s += p[i]; return s; }\nunsigned sum_c(const double& d) { auto p = reinterpret_cast<const signed char*>(&d);   unsigned s = 0; for (std::size_t i = 0; i < sizeof d; ++i) s += static_cast<unsigned char>(p[i]); return s; }\nunsigned sum_d(const double& d) { auto p = reinterpret_cast<const std::byte*>(&d);     unsigned s = 0; for (std::size_t i = 0; i < sizeof d; ++i) s += std::to_integer<unsigned>(p[i]); return s; }",
       "options": [
-        "char*",
-        "unsigned char*",
-        "std::byte*",
-        "signed char*"
+        "`sum_a`, because plain `char` may be signed",
+        "`sum_d`, because `std::byte` is an enumeration, not a character type",
+        "`sum_c`, because `signed char` is not one of the types allowed to access any object",
+        "None of them: every narrow character type may alias any object"
       ],
-      "answer": 3,
-      "explanation": "Section [basic.lval]/11 explicitly grants byte-level aliasing to char, unsigned char, and std::byte—never signed char! Using signed char* (or int8_t*) to inspect arbitrary object representations violates strict aliasing.",
-      "refs": ["[basic.lval]"]
+      "answer": 2,
+      "explanation": "[basic.lval]/11 lets any object be accessed through `char`, `unsigned char` or `std::byte`, and `signed char` is deliberately not on that list. The signedness of plain `char` does not matter: `char` is named explicitly. `std::byte` was added to the list in C++17 exactly so it can serve as a byte type despite being an enumeration. The same reasoning makes `std::int8_t`, usually `signed char`, unsuitable for inspecting object bytes.",
+      "refs": [
+        "[basic.lval]"
+      ]
     },
     {
       "id": "strict-aliasing-and-ub-q6",
       "kind": "standardese",
-      "prompt": "Under [class.mem.general], when is reading an inactive member of a standard-layout union well-defined in C++?",
-      "code": "struct A { int tag; double x; };\nstruct B { int tag; long y; };\nunion U { A a; B b; };",
+      "prompt": "A GUI toolkit's event queue stores events in a union. A dispatcher receives an event built as a key press and inspects it through the `mouse` member before switching on the kind. Which reads are well-defined?",
+      "code": "struct KeyEvent   { int kind; int keycode; };\nstruct MouseEvent { int kind; float x; float y; };\n\nunion Event {\n    KeyEvent key;\n    MouseEvent mouse;\n};\n\nvoid dispatch() {\n    Event ev{.key = {1, 42}};\n    int k = ev.mouse.kind;    // (A)\n    float x = ev.mouse.x;     // (B)\n    (void)k; (void)x;\n}",
       "options": [
-        "When accessing a member belonging to the common initial sequence of two standard-layout struct members of the union",
-        "Whenever both struct members have identical total sizeof",
-        "Only when the union is declared inside an extern \"C\" block",
-        "Whenever the member is read through a reinterpret_cast"
+        "Neither: reading through any inactive member is undefined behavior",
+        "Both, because `KeyEvent` and `MouseEvent` are both standard-layout",
+        "Only (B), since `x` and `keycode` have the same size and offset",
+        "Only (A): `kind` is in the common initial sequence of the two structs, `x` is not"
+      ],
+      "answer": 3,
+      "explanation": "In a standard-layout union whose active member is a standard-layout struct, [class.mem.general] permits reading a non-static data member of another standard-layout struct member if it lies in their common initial sequence. That sequence here is only `kind`, because `int keycode` and `float x` are not layout-compatible types, so (A) is fine at run time and (B) is undefined. Constant evaluation rejects even (A), because [expr.const] bans every read of an inactive member. The general rule that inactive members are off limits has exactly this exception, which is why tagged event unions with a shared leading tag work.",
+      "refs": [
+        "[class.mem.general]",
+        "[class.union]"
+      ]
+    },
+    {
+      "id": "strict-aliasing-and-ub-signed-overflow",
+      "kind": "warmup",
+      "prompt": "A config parser guards against a corrupted header with the check below. At `-O2` the guard never fires, and the generated code contains no comparison at all. `offset` and `size` are both non-negative. Which rewrite is correct in standard C++?",
+      "code": "#include <stdexcept>\n\nint section_end(int offset, int size) {\n    if (offset + size < offset)  // overflow guard\n        throw std::runtime_error(\"corrupt header\");\n    return offset + size;\n}",
+      "options": [
+        "`if (size > INT_MAX - offset)` before doing the addition (with `<climits>`)",
+        "`long long end = offset + size; if (end < offset)`",
+        "Mark `offset` and `size` `volatile` so the compiler cannot reason about them",
+        "Keep the check; the compiler is wrong to remove it because overflow wraps on two's-complement hardware"
       ],
       "answer": 0,
-      "explanation": "Per [class.mem.general], in a standard-layout union with active member of struct type T1, it is permitted to inspect a non-static data member m of another standard-layout struct member T2 provided m belongs to their common initial sequence (like int tag above).",
-      "refs": ["[class.mem.general]", "[class.union]"]
+      "explanation": "Signed overflow is undefined behavior, so the compiler may assume `offset + size` never overflows, and with `size >= 0` the condition `offset + size < offset` is then always false and disappears. Checking `size > INT_MAX - offset` first never overflows, since `offset` is non-negative. Widening the result to `long long` is the tempting fix but changes nothing: the addition is still done in `int` and overflows before the conversion. C++20 made two's complement the required representation, but it did not make signed overflow defined.",
+      "refs": [
+        "[expr.pre]",
+        "[basic.fundamental]"
+      ]
+    },
+    {
+      "id": "strict-aliasing-and-ub-tbaa-reload",
+      "kind": "tricky",
+      "prompt": "In a profiler's stats module, a teammate notices GCC at `-O2` compiles this function to two stores and `return 1`, with no load of `*hits`. They ask whether that is a miscompile when a caller passes two pointers to the same storage. What is the answer?",
+      "code": "int record(int* hits, float* weight) {\n    *hits = 1;\n    *weight = 0.0f;\n    return *hits;\n}",
+      "options": [
+        "It is a miscompile: the pointers may alias, so `*hits` must be reloaded after the `float` store",
+        "It is valid: a store through `float*` cannot modify an `int` object, so `*hits` is still 1; a caller passing overlapping pointers has UB",
+        "It is valid only because `-O2` enables `-fstrict-aliasing`; the standard requires the reload",
+        "It is valid, and an aliasing caller would see `record` return 0, the bits of `0.0f`"
+      ],
+      "answer": 1,
+      "explanation": "By [basic.lval]/11 an `int` object can only be accessed through `int`, `unsigned int` or a byte type, so a write through a `float` glvalue cannot legally touch it; type-based alias analysis therefore keeps 1 in a register. If both pointers really designate the same storage, the `float` store accesses an `int` object (or a later read does the reverse), which is undefined behavior, so no result is promised. `-fstrict-aliasing` is GCC's switch for exploiting a rule the standard already contains; `-fno-strict-aliasing` is a non-standard opt-out.",
+      "refs": [
+        "[basic.lval]",
+        "[intro.abstract]"
+      ]
     }
   ]
 }

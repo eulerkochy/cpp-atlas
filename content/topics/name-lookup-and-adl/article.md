@@ -43,6 +43,8 @@ Because lookup finishes before overload resolution begins, an inner scope declar
 
 > **Mental model.** Name lookup builds the candidate menu by name alone; overload resolution picks the best dish from that menu; access control checks whether you are allowed to order it.
 
+::quiz name-lookup-and-adl-q3
+
 ## Unqualified lookup and name hiding
 
 **Unqualified name lookup** (`[basic.lookup.unqual]`) searches outward from the point of use through enclosing block, class (including base classes), and namespace scopes—stopping at the **first** scope that contains at least one declaration of that name. Once a declaration is found, outer scopes are never examined, even if parameter types do not match.
@@ -74,7 +76,9 @@ Unqualified lookup interacts subtly with `using` declarations versus `using name
 | --- | --- | --- | --- |
 | Unqualified declaration | Current block, class, or namespace | Yes, via enclosing qualifier | Redefinition or overload |
 | `using ns::name;` | Current declarative region | Yes (`Current::name`) | Yes, conflicts with identical signature |
-| `using namespace ns;` | Nearest common enclosing namespace | Never (`Current::name` ignores it) | Only if unqualified lookup reaches both |
+| `using namespace ns;` | Nearest common enclosing namespace | Only as a fallback: `Current::name` searches `ns` when `Current` declares no `name` itself | Only if unqualified lookup reaches both |
+
+::quiz name-lookup-and-adl-q1
 
 ## Qualified name lookup and using-declarations
 
@@ -129,13 +133,17 @@ int test_adl() {
 }
 ```
 
-> **Pitfall.** Parenthesizing a function name—`(func)(arg)`—turns the callee from an unqualified-id into a parenthesized expression, which **disables ADL** just like `ns::func(arg)`. Standard C++20 customization point objects (like `std::ranges::sort`, nicknamed *niebloids*) are function objects rather than function declarations, intentionally blocking ADL at call sites while internally performing controlled customization dispatch.
+> **Pitfall.** Parenthesizing a function name—`(func)(arg)`—turns the callee from an unqualified-id into a parenthesized expression, which **disables ADL** just like `ns::func(arg)`. Standard C++20 customization point objects (like `std::ranges::swap` and `std::ranges::begin`) are function objects rather than function declarations, so ADL never applies to the name itself, while they internally perform controlled customization dispatch. The `std::ranges` algorithms such as `std::ranges::sort`, nicknamed *niebloids*, are likewise specified to be invisible to ADL.
+
+::quiz name-lookup-and-adl-q2
+
+::quiz name-lookup-and-adl-hidden-friend
 
 ## Two-phase lookup in templates
 
 Templates resolve names in two distinct phases (`[temp.res]`):
 
-- **Phase 1 (template definition time):** All **non-dependent names** (names that do not depend on a template parameter) are resolved immediately using ordinary unqualified or qualified lookup in the template's definition context—**without** ADL.
+- **Phase 1 (template definition time):** All **non-dependent names** (names that do not depend on a template parameter) are resolved immediately using ordinary unqualified or qualified lookup in the template's definition context (ADL included, when the call's arguments are non-dependent), and the result is fixed there.
 - **Phase 2 (template instantiation time):** **Dependent names** (such as `f(t)` where `t` has dependent type `T`) are looked up in the template's definition context *and*, via ADL only, in the instantiation context.
 
 This split explains why `Derived<T>` inheriting from dependent `Base<T>` cannot write bare `count` inside member functions: `count` is syntactically non-dependent, and in phase 1 the compiler refuses to look inside `Base<T>` because a future explicit specialization of `Base<int>` could omit or alter `count`. Writing `this->count` or `Base<T>::count` makes the lookup dependent, deferring resolution to phase 2.
@@ -156,6 +164,8 @@ struct CachedStore : Store<T> {
     }
 };
 ```
+
+::quiz name-lookup-and-adl-q4
 
 ## What to remember
 

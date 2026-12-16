@@ -74,6 +74,10 @@ int main() {
 
 Not everything in `std::views` is pipeable. `views::zip`, `views::cartesian_product` and the C++26 `views::concat` take any number of ranges, so they are customization point objects rather than adaptor objects. `views::zip(ys)` is a perfectly good one-range zip view, which means `xs | views::zip(ys)` tries to pipe `xs` into a view and fails to compile. Write `views::zip(xs, ys)`.
 
+::quiz range-adaptors-and-pipelines-compose-closures
+
+::quiz range-adaptors-and-pipelines-zip-not-pipeable
+
 ## The adaptors worth knowing
 
 The C++20 core covers selection and reshaping. `filter` keeps elements satisfying a predicate. `transform` applies a function at dereference time. `take` and `drop` keep or skip a count, and `take_while` and `drop_while` do the same by predicate. `join` flattens a range of ranges. `split` breaks a range into subranges at a delimiter. `reverse`, `keys`, `values` and `elements` round out the set.
@@ -127,6 +131,8 @@ static_assert(std::ranges::common_range<decltype(v | std::views::take(2))>);
 
 Some adaptors do not wrap at all when they can return a cheaper type. `take` and `drop` applied to a `std::span`, a `std::basic_string_view`, a sized `iota_view` or a suitable `subrange` return that same kind of type, so `span | views::take(2)` is a `std::span`. `views::reverse` applied to a `reverse_view` unwraps it instead of stacking another layer.
 
+::quiz range-adaptors-and-pipelines-take-list-common
+
 ## Functions run on every dereference
 
 `transform` calls its function inside `operator*`. It does not store the result. `filter` must dereference elements to test them. Put `transform` before `filter`, and each element that passes is computed once to be tested and again when the loop reads it.
@@ -152,6 +158,8 @@ For a cheap function this does not matter. For an expensive or side-effecting on
 
 > **Standardese.** [range.filter.iterator] says that modifying the element a `filter_view` iterator denotes is permitted, but results in undefined behavior if the resulting value does not satisfy the filter predicate. The view never re-tests a position it has already accepted, so nothing diagnoses the violation.
 
+::quiz range-adaptors-and-pipelines-transform-filter-calls
+
 ## Caching, and why some views cannot be const
 
 The `range` concept requires `ranges::begin` and `ranges::end` to run in amortized constant time ([range.range]). `filter_view` has to search for its first matching element, which is linear. To meet the requirement it searches once and caches the iterator inside the view. `drop_view` caches unless its input is random access and sized, `reverse_view` caches when its input is not a common range, and `split_view` and `chunk_by_view` always cache.
@@ -173,6 +181,8 @@ void demo(std::vector<int>& xs) {
 ```
 
 Take views by forwarding reference, `auto&&`, or by value, since views are cheap to copy or move. The cache also outlives changes to the underlying data. If you iterate a filter view, then change the first elements of the vector so that an earlier element would now match, the next iteration still starts from the cached position. Treat a cached view as single-use when its underlying data changes; recreate it rather than reuse it.
+
+::quiz range-adaptors-and-pipelines-const-filter
 
 ## Writing your own adaptor
 

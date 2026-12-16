@@ -3,91 +3,149 @@
     {
       "id": "casts-and-qualifiers-q1",
       "kind": "warmup",
-      "prompt": "Which cast operator should you use to convert a scoped enum class value into its underlying integer type in C++23?",
-      "code": "enum class Status : std::uint16_t { Ok = 0, Busy = 1 };",
+      "prompt": "A telemetry encoder copies a `Status` into a packet header, and this line fails to compile in a C++23 build. Which replacement is correct?",
+      "code": "#include <cstdint>\n#include <utility>\n\nenum class Status : std::uint16_t { Ok = 0, Busy = 1, Overloaded = 2 };\n\nstruct PacketHeader {\n    std::uint16_t code;\n    std::uint16_t length;\n};\n\nvoid encode_status(PacketHeader& header, Status status) {\n    header.code = reinterpret_cast<std::uint16_t>(status);  // error\n}",
       "options": [
-        "std::to_underlying(Status::Busy) or static_cast<std::uint16_t>(Status::Busy)",
-        "reinterpret_cast<std::uint16_t>(Status::Busy)",
-        "const_cast<std::uint16_t>(Status::Busy)",
-        "dynamic_cast<std::uint16_t>(Status::Busy)"
+        "`header.code = status;`, because the enum's underlying type is already `std::uint16_t`",
+        "`header.code = std::to_underlying(status);`",
+        "`header.code = const_cast<std::uint16_t>(status);`",
+        "`header.code = dynamic_cast<std::uint16_t>(status);`"
       ],
-      "answer": 0,
-      "explanation": "Scoped enums do not implicitly convert to integers, so static_cast or C++23 std::to_underlying (which wraps static_cast<std::underlying_type_t<E>>) is the idiomatic, type-safe conversion. reinterpret_cast rejects non-pointer enum-to-int conversions.",
-      "refs": ["[expr.static.cast]", "[utility.underlying]"]
+      "answer": 1,
+      "explanation": "A scoped enum never converts implicitly to an integer, even when its underlying type matches the destination, so the plain assignment is ill-formed. The value conversion is `static_cast`'s job, and C++23's `std::to_underlying(status)` spells it as `static_cast<std::underlying_type_t<Status>>(status)` without repeating the type. `reinterpret_cast`, `const_cast` and `dynamic_cast` all reject an enum-to-integer value conversion: none of them is for converting values.",
+      "refs": [
+        "[expr.static.cast]",
+        "[utility.underlying]",
+        "[dcl.enum]"
+      ]
     },
     {
       "id": "casts-and-qualifiers-q2",
       "kind": "warmup",
-      "prompt": "What guarantee does qualifying a variable as volatile provide in multi-threaded C++ code?",
+      "prompt": "A game engine stops its render thread with a `volatile bool`. In review, the author says \"`volatile` forces every read to go to memory, so the renderer is guaranteed to see the store\". What is the accurate response?",
+      "code": "#include <thread>\n\nvolatile bool stop_requested = false;\n\nvoid render_loop() {\n    while (!stop_requested) {\n        // draw a frame\n    }\n}\n\nint main() {\n    std::thread renderer(render_loop);\n    // ... user closes the window ...\n    stop_requested = true;\n    renderer.join();\n}",
       "options": [
-        "Atomic reads and writes without tearing",
-        "Release/acquire memory ordering across CPU cores",
-        "Neither atomicity nor cross-thread ordering; it only prevents compiler access elision and reordering of volatile accesses",
-        "Hardware cache-line flushing on every store"
+        "The author is right: `volatile` accesses cannot be cached, so the store is seen and the code is correct",
+        "It is correct on x86, whose strong memory model makes `volatile` act like an atomic, but not on ARM",
+        "It is correct only if `stop_requested` is also declared `mutable`",
+        "It is a data race and so undefined behavior; `volatile` gives no atomicity or inter-thread ordering, and the fix is `std::atomic<bool>`"
       ],
-      "answer": 2,
-      "explanation": "volatile tells the compiler each access is an observable side effect for MMIO or signal handlers, forbidding register caching. It provides zero atomicity or happens-before guarantees across threads; use std::atomic for concurrency.",
-      "refs": ["[dcl.type.cv]", "[intro.races]"]
+      "answer": 3,
+      "explanation": "Two threads access `stop_requested`, one of them writes, neither access is atomic and nothing orders them, so this is a data race and the behavior is undefined. `volatile` only makes each access an observable side effect that the compiler must not elide or reorder against other volatile accesses; it creates no happens-before relation between threads. The x86 argument is about the hardware, but the race is defined at the language level and the optimizer reasons from the language rules. `std::atomic<bool>` (even with relaxed ordering for a pure stop flag) makes it well-defined.",
+      "refs": [
+        "[dcl.type.cv]",
+        "[intro.races]"
+      ]
+    },
+    {
+      "id": "casts-and-qualifiers-mutable-cache",
+      "kind": "warmup",
+      "prompt": "A routing service memoizes `Route::length()`, which callers reach through `const Route&`. The cache assignment does not compile. Which fix keeps the interface and is well-defined for every `Route`?",
+      "code": "#include <cmath>\n#include <utility>\n#include <vector>\n\nstruct Point { double x, y; };\n\nclass Route {\npublic:\n    explicit Route(std::vector<Point> stops) : stops_(std::move(stops)) {}\n\n    double length() const {\n        if (cached_length_ < 0) {\n            double total = 0;\n            for (std::size_t i = 1; i < stops_.size(); ++i)\n                total += std::hypot(stops_[i].x - stops_[i - 1].x,\n                                    stops_[i].y - stops_[i - 1].y);\n            cached_length_ = total;  // error: assignment of member in read-only object\n        }\n        return cached_length_;\n    }\n\nprivate:\n    std::vector<Point> stops_;\n    double cached_length_ = -1;\n};",
+      "options": [
+        "Declare the member `mutable double cached_length_ = -1;`",
+        "Write `const_cast<Route*>(this)->cached_length_ = total;`",
+        "Drop the `const` from `length()`",
+        "Declare the member `volatile double cached_length_ = -1;`"
+      ],
+      "answer": 0,
+      "explanation": "`mutable` exists for logical-const state such as caches: a mutable member may be modified through a const access path, even inside an object that was itself defined `const`. The `const_cast` compiles, but if a `Route` object was defined `const`, writing to its member is undefined behavior, so it is not safe for every `Route`. Dropping `const` breaks every caller holding a `const Route&`, and `volatile` does not grant write permission at all. If several threads may call `length()` on the same object, the mutable cache also needs synchronization.",
+      "refs": [
+        "[dcl.stc]",
+        "[dcl.type.cv]"
+      ]
     },
     {
       "id": "casts-and-qualifiers-q3",
       "kind": "tricky",
-      "prompt": "Why does the assignment `const int** pp = &p;` fail to compile when `p` has type `int*`, whereas `const int* const* pp = &p;` compiles?",
-      "code": "int* p = nullptr;\n// const int** bad = &p;\nconst int* const* ok = &p;",
+      "prompt": "A config-loading helper reports its default host through an out-parameter, and the call site in the client does not compile. Which fix is right?",
+      "code": "void lookup_default_host(const char** out) {\n    *out = \"localhost\";\n}\n\nvoid configure_client() {\n    char* host = nullptr;\n    lookup_default_host(&host);  // error: invalid conversion from 'char**' to 'const char**'\n}",
       "options": [
-        "Because pointer-to-pointer types never allow implicit qualification conversions",
-        "Because converting int** to const int** would let *pp store a const int* into p, enabling mutation of a const object through p without a cast",
-        "Because const int* and int* have different sizes and alignments",
-        "Because C++ requires reinterpret_cast whenever two pointers differ in cv-qualification"
+        "Declare `host` as `const char*`: the conversion is refused because the helper could otherwise store a pointer to read-only data into a `char*`",
+        "Keep the call and write `lookup_default_host(const_cast<const char**>(&host));`, since adding `const` through a cast is always safe",
+        "Change the parameter to `const char* const* out`, which `char**` converts to implicitly, and leave the body as it is",
+        "Change the call to `lookup_default_host((const char**)host);`"
       ],
-      "answer": 1,
-      "explanation": "Under [conv.qual], adding const at an inner pointer level requires every outer level up to the top to also become const. Otherwise *pp = &some_const_int would leave the non-const int* p pointing at a const object.",
-      "refs": ["[conv.qual]"]
+      "answer": 0,
+      "explanation": "If `char**` converted to `const char**`, the helper's `*out = \"localhost\"` would leave the caller holding a `char*` to a string literal, and a later write through `host` would modify a const object with no cast in sight. `[conv.qual]` therefore requires every outer level to be `const` too when `const` is added deeper. `const char* const*` does convert implicitly, but then `*out` is read-only and the helper's body no longer compiles. The `const_cast` compiles and reopens exactly the hole the rule closes. Making `host` a `const char*` matches what the helper really hands back.",
+      "refs": [
+        "[conv.qual]",
+        "[expr.const.cast]"
+      ]
     },
     {
       "id": "casts-and-qualifiers-q4",
       "kind": "tricky",
-      "prompt": "What happens when `modify(x)` executes on a variable defined as `const int x = 10;`?",
-      "code": "void modify(const int& ref) {\n    const_cast<int&>(ref) = 20;\n}\nconst int x = 10;\nmodify(x);",
+      "prompt": "A tester reports that a release build of the lobby server prints `8` even though `clamp_to_server_limit` ran and its `if` branch was taken. A colleague calls it a compiler bug. What is the accurate diagnosis?",
+      "code": "#include <cstdio>\n\nvoid clamp_to_server_limit(const int& requested) {\n    if (requested > 4)\n        const_cast<int&>(requested) = 4;\n}\n\nint main() {\n    const int max_players = 8;\n    clamp_to_server_limit(max_players);\n    std::printf(\"%d\\n\", max_players);\n}",
       "options": [
-        "x reliably becomes 20 because const_cast removes the reference's constness",
-        "Compilation fails because const_cast only accepts pointers, not references",
-        "Undefined behavior, because modifying an object that was originally defined const is UB regardless of const_cast",
-        "Implementation-defined write that succeeds whenever x has automatic storage duration"
+        "A compiler bug: `const_cast<int&>` removed the `const`, so the write must be visible through `max_players`",
+        "`const_cast` bound the reference to a temporary copy of `max_players`, so the original was never written",
+        "Undefined behavior: `max_players` is a const object, so writing to it through any glvalue is UB, and the compiler may use the constant 8 directly",
+        "Implementation-defined: the write is valid for automatic variables, but the printed value depends on the optimization level"
       ],
       "answer": 2,
-      "explanation": "const_cast only removes const from the access path; [dcl.type.cv] states that any attempt to modify an object defined as const through a non-const glvalue results in undefined behavior.",
-      "refs": ["[dcl.type.cv]", "[expr.const.cast]"]
+      "explanation": "`const_cast` only changes the type of the access path; it cannot make a const object modifiable. `[dcl.type.cv]` makes any attempt to modify a const object during its lifetime undefined behavior, so the compiler may fold `max_players` to 8 or put it in read-only memory. No copy is involved: the reference binds to `max_players` itself. Constant evaluation confirms it: the same write inside a `constexpr` function is rejected as \"modifying a const object\".",
+      "refs": [
+        "[dcl.type.cv]",
+        "[expr.const.cast]"
+      ]
+    },
+    {
+      "id": "casts-and-qualifiers-dynamic-cast-ref",
+      "kind": "tricky",
+      "prompt": "A game's collision handler is meant to ignore other events, yet the game aborts with an uncaught `std::bad_cast` when a key is pressed, and GCC warns on the null check. What is going on?",
+      "code": "#include <cstdio>\n\nstruct Event { virtual ~Event() = default; };\nstruct CollisionEvent : Event { int entity_a = 0, entity_b = 0; };\nstruct KeyEvent : Event { int key = 0; };\n\nvoid on_collision(Event& e) {\n    auto& hit = dynamic_cast<CollisionEvent&>(e);\n    if (&hit == nullptr)  // \"skip events that are not collisions\"\n        return;\n    std::printf(\"collision %d %d\\n\", hit.entity_a, hit.entity_b);\n}\n\nint main() {\n    KeyEvent key;\n    on_collision(key);\n}",
+      "options": [
+        "`Event` lacks a virtual function other than its destructor, so `dynamic_cast` falls back to an unchecked conversion",
+        "`dynamic_cast` returned a null reference; the check is correct, but the optimizer removed it, as the warning says",
+        "A failed `dynamic_cast` to a reference type throws `std::bad_cast`; there are no null references, so the check is dead code and the fix is to cast to `CollisionEvent*` and test the pointer",
+        "`dynamic_cast` cannot downcast through a reference, only through a pointer, so the code is ill-formed"
+      ],
+      "answer": 2,
+      "explanation": "A reference cannot signal failure with a null value, so `[expr.dynamic.cast]` makes a failed reference cast throw `std::bad_cast`; control never reaches the check. In well-defined code a reference always refers to an object, which is why GCC (`-Waddress`) and Clang say the comparison can be assumed false. A virtual destructor is enough to make `Event` polymorphic, so the cast is checked at run time. Use `if (auto* hit = dynamic_cast<CollisionEvent*>(&e))`, which yields `nullptr` on mismatch.",
+      "refs": [
+        "[expr.dynamic.cast]",
+        "[dcl.ref]"
+      ]
     },
     {
       "id": "casts-and-qualifiers-q5",
       "kind": "standardese",
-      "prompt": "Given `struct PrivDerived : private Base {};` and `PrivDerived* pd`, how do `static_cast<Base*>(pd)` and `(Base*)pd` differ?",
-      "code": "struct Base { int a; };\nstruct PrivDerived : private Base {};\nPrivDerived d;",
+      "prompt": "A cleanup PR replaces C-style casts with named casts in a logging library. One replacement breaks the build. What did the original C-style cast do?",
+      "code": "struct Sink {\n    virtual ~Sink() = default;\n    virtual void write(const char* line) = 0;\n};\n\nstruct BufferedWriter {\n    char buffer[256];\n    int used = 0;\n    void flush() { used = 0; }\n};\n\nclass FileSink : public Sink, private BufferedWriter {\npublic:\n    void write(const char*) override {}\n};\n\nvoid flush_all(FileSink* sink) {\n    auto* writer = (BufferedWriter*)sink;\n    // After the cleanup:\n    // auto* writer = static_cast<BufferedWriter*>(sink);  // error: inaccessible base\n    writer->flush();\n}",
       "options": [
-        "Both fail to compile because Base is an inaccessible private base class",
-        "static_cast<Base*>(&d) fails to compile, whereas (Base*)&d is well-formed and adjusts the pointer to the private Base subobject",
-        "Both succeed and invoke reinterpret_cast without adjusting subobject offsets",
-        "static_cast<Base*>(&d) succeeds via friendship rules while (Base*)&d calls reinterpret_cast"
+        "A `reinterpret_cast`, so `writer` pointed at the `Sink` subobject's address and the cleanup exposed a latent bug",
+        "The same conversion `static_cast` would perform, including the adjustment to the `BufferedWriter` subobject, but with the access check on the private base skipped",
+        "A `static_cast` that only compiled because `flush_all` is implicitly a friend of `FileSink`",
+        "Nothing defined: casting to an inaccessible base is undefined behavior even with a C-style cast"
       ],
       "answer": 1,
-      "explanation": "Under [expr.cast], an explicit C-style cast performs the same subobject pointer adjustment as static_cast even when the base class is private or protected—bypassing access checking that static_cast strictly enforces.",
-      "refs": ["[expr.cast]", "[expr.static.cast]"]
+      "explanation": "`[expr.cast]` lets an explicit type conversion in cast notation convert a pointer to a derived class into a pointer to an unambiguous base class even when that base is inaccessible, with the same pointer adjustment `static_cast` would make. Here `BufferedWriter` follows `Sink` in the layout, so the adjustment matters and the result does point at the `BufferedWriter` subobject. `static_cast` performs the same conversion but enforces access, so it is rejected outside `FileSink`'s members and friends. The cast was not a `reinterpret_cast`; that fallback is used only when no `static_cast` interpretation exists, such as when the class is incomplete.",
+      "refs": [
+        "[expr.cast]",
+        "[expr.static.cast]",
+        "[class.access.base]"
+      ]
     },
     {
       "id": "casts-and-qualifiers-q6",
       "kind": "standardese",
-      "prompt": "Which technique inspects the bit pattern of a `float` as a `std::uint32_t` without violating `[basic.lval]` strict aliasing rules?",
-      "code": "float f = 1.5f;",
+      "prompt": "Code review on an order book's price hashing flags this line as a strict-aliasing violation. Which replacement is well-defined in C++20 and later?",
+      "code": "#include <cstdint>\n\nstd::uint32_t hash_price(float price) {\n    std::uint32_t bits = *reinterpret_cast<std::uint32_t*>(&price);  // flagged\n    return bits * 2654435761u;\n}",
       "options": [
-        "auto bits = *reinterpret_cast<std::uint32_t*>(&f);",
-        "union U { float f; std::uint32_t u; } x{f}; auto bits = x.u;",
-        "auto bits = *(std::uint32_t*)(void*)&f;",
-        "auto bits = std::bit_cast<std::uint32_t>(f);"
+        "`union { float f; std::uint32_t u; } pun{price}; std::uint32_t bits = pun.u;`",
+        "`std::uint32_t bits = *std::launder(reinterpret_cast<std::uint32_t*>(&price));`",
+        "`std::uint32_t bits = *reinterpret_cast<std::uint32_t*>(static_cast<void*>(&price));`",
+        "`std::uint32_t bits = std::bit_cast<std::uint32_t>(price);`"
       ],
       "answer": 3,
-      "explanation": "Reading a float through a std::uint32_t* via reinterpret_cast or C-style cast violates strict aliasing ([basic.lval]), and reading an inactive union member is UB in C++. std::bit_cast<std::uint32_t>(f) (or std::memcpy) creates a valid std::uint32_t object from the bytes.",
-      "refs": ["[basic.lval]", "[bit.cast]"]
+      "explanation": "There is no `std::uint32_t` object at `&price`, so reading through a `std::uint32_t` glvalue violates `[basic.lval]` however the pointer was obtained; detouring through `void*` changes nothing. `std::launder` does not create an object either: its precondition is that an object of the target type already lives at that address. Reading the inactive member of a union is undefined behavior in C++, even though C allows it. `std::bit_cast` copies the object representation into a new `std::uint32_t` value (as `std::memcpy` would) and even works in constant expressions.",
+      "refs": [
+        "[basic.lval]",
+        "[bit.cast]",
+        "[ptr.launder]"
+      ]
     }
   ]
 }

@@ -59,6 +59,8 @@ Returning from `main` first destroys `main`'s automatic objects, then calls `std
 
 A function-try-block on `main` cannot catch everything that happens around it. Exceptions from constructors of namespace-scope objects and from destructors of static objects happen outside `main`'s body, and [except.handle] says the handler does not see them.
 
+::quiz startup-main-declarations
+
 ## Static initialization: zero and constant
 
 [basic.start.static] defines the first phase. A variable with static or thread storage duration is *constant-initialized* if its initialization is a constant expression; otherwise it is first *zero-initialized*. These two together are called static initialization, and all of it strongly happens before any dynamic initialization. In practice the values are in the executable image and no code runs.
@@ -87,6 +89,8 @@ double d1 = fd();   // dynamic in principle, but may be performed statically
 ```
 
 GCC and Clang both print 0 for `d2` here, but the standard permits 1.
+
+::quiz startup-constant-init-cross-tu
 
 ## Dynamic initialization: three orderings
 
@@ -127,6 +131,8 @@ int get() { static int v = init(); return v; }   // third call succeeds, then no
 
 Re-entering the declaration recursively while it is being initialized is undefined behavior, and in practice usually deadlocks or throws. A block-scope static that is constant-initialized never runs an initializer at all.
 
+::quiz startup-static-local-retry
+
 ## Five ways to end a program
 
 | Path | Automatic objects in the current thread | `atexit` handlers and static destructors | `at_quick_exit` handlers | C streams flushed |
@@ -157,6 +163,10 @@ int main() {
 `std::terminate` calls the current terminate handler, which by default calls `std::abort`. The runtime calls it when an exception escapes `main` or a thread's initial function, escapes a `noexcept` function, escapes a static initializer, a static destructor or an `atexit` handler, or escapes a destructor during stack unwinding. When no handler is found, [except.handle] makes it implementation-defined whether the stack is unwound first; GCC does not unwind, so destructors of `main`'s locals do not run. A terminate handler must not return.
 
 > **Standardese.** [basic.start.term] says the call to `std::exit` is sequenced before the destructions and registered functions it causes, and that destroying statics and calling `atexit` functions are parts of that call. Returning from `main` is defined in [basic.start.main] as leaving `main` and then calling `std::exit` with the returned value.
+
+::quiz startup-exit-skips-locals
+
+::quiz startup-quick-exit
 
 ## Destruction order and `atexit`
 

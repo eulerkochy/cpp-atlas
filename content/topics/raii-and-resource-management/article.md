@@ -41,7 +41,9 @@ Manual `acquire()` / `release()` pairs fail whenever a function grows an early `
 
 > **Mental model.** An object either owns a valid resource handle or never finished constructing. Because C++ guarantees destructors run on normal scope exit, early return, and exception unwinding alike, cleanup becomes a structural property of lexical scope rather than caller discipline.
 
-That principle scales beyond pointers to arbitrary state transitions. A `std::scoped_lock` acquires one or more mutexes in its constructor and unlocks them in reverse on exit without deadlock (`[thread.lock.scoped]`). A state-saving guard can capture a numeric flag or locale on construction and restore it unconditionally when destroyed.
+That principle scales beyond pointers to arbitrary state transitions. A `std::scoped_lock` acquires one or more mutexes in its constructor, using a deadlock-avoidance algorithm when there are several, and unlocks all of them on exit (`[thread.lock.scoped]`). A state-saving guard can capture a numeric flag or locale on construction and restore it unconditionally when destroyed.
+
+::quiz raii-and-resource-management-exit-path
 
 ## Deterministic destruction and stack unwinding
 
@@ -73,6 +75,8 @@ struct Bridge {
 ```
 
 In contrast, letting an exception escape a destructor is catastrophic. Since C++11, user-declared destructors are implicitly `noexcept(true)` unless explicitly annotated `noexcept(false)` or inheriting a throwing member/base destructor (`[class.dtor]`). Throwing out of a `noexcept` destructor—or throwing a second exception while stack unwinding is already active—invokes `std::terminate()` immediately. Keep destructors non-throwing, logging or swallowing teardown failures safely when necessary.
+
+::quiz raii-and-resource-management-q1
 
 ## The Rule of Zero and the Rule of Five
 
@@ -117,6 +121,8 @@ struct Session { // Rule of Zero: inherits move-only semantics cleanly
 
 > **Pitfall.** Writing `~Widget() = default;` inside a class body counts as a **user-declared destructor** (`[class.copy.ctor]`). That single line silently suppresses implicit move constructor and move assignment generation, causing moves on `Widget` to fall back to expensive copies, and marks implicit copy generation deprecated (`[depr.impldec]`).
 
+::quiz raii-and-resource-management-q2
+
 ## Ownership vocabulary: unique_ptr, shared_ptr, and locks
 
 Express ownership intent directly in the type system so readers and compilers verify lifetime contracts at compile time. Choosing the right standard handle clarifies both lifetime semantics and runtime cost:
@@ -128,7 +134,7 @@ Express ownership intent directly in the type system so readers and compilers ve
 | `std::weak_ptr<T>` | Non-owning observer | Shares control block existence | Cache entries, breaking cycles |
 | `std::scoped_lock<Ms...>` | Lexical multi-mutex guard | Stack-only RAII frame | Deadlock-free critical sections |
 
-For C APIs such as `std::FILE*`, prefer a stateless functor deleter over a function pointer. Passing `&std::fclose` as the deleter type `int(*)(std::FILE*)` stores an extra 8-byte pointer inside every `std::unique_ptr`, whereas a stateless callable `struct FileCloser` collapses to zero bytes via empty base optimization or `[[no_unique_address]]`:
+For C APIs such as `std::FILE*`, prefer a stateless functor deleter over a function pointer. Passing `&std::fclose` as the deleter type `int(*)(std::FILE*)` stores an extra 8-byte pointer inside every `std::unique_ptr` (and taking the address of a standard library function is unspecified anyway, per `[namespace.std]`), whereas a stateless callable `struct FileCloser` collapses to zero bytes via empty base optimization or `[[no_unique_address]]`:
 
 ```cpp
 #include <cstdio>
@@ -146,9 +152,13 @@ static_assert(sizeof(UniqueFile) == sizeof(std::FILE*));
 
 Always allocate with `std::make_unique` or `std::make_shared` rather than bare `new`. Beyond removing `new`/`delete` from user code, `std::make_shared` combines the control block and managed object into one allocation, and before C++17 calling `f(std::unique_ptr<A>(new A), may_throw())` risked leaking `A` if `may_throw()` ran between `new A` and `unique_ptr` construction.
 
+::quiz raii-and-resource-management-q4
+
 ## Failure modes: self-assignment, noexcept, and premature exit
 
 Even well-written RAII wrappers break along three edge boundaries. First, **self-move assignment** (`a = std::move(a)`) and **self-copy assignment** (`a = a`) can occur in generic algorithms (`std::sort`, `std::swap` fallbacks). Guard resource release in `operator=` or implement copy-and-swap / move-and-swap so self-assignment remains safe. Second, mark move operations `noexcept`: containers like `std::vector` rely on `std::move_if_noexcept` to preserve the strong exception guarantee, falling back to `O(N)` copies if a move constructor can throw. Third, avoid abrupt termination calls (`std::abort()`, `std::_Exit()`, or `std::exit()` while stack locals remain live): `std::exit()` runs `thread_local` and static destructors, **never** unwinding automatic stack frames (`[basic.start.term]`). Return cleanly from `main` instead so every scope unwinds.
+
+::quiz raii-and-resource-management-vector-noexcept
 
 ## What to remember
 

@@ -35,9 +35,11 @@ Overload resolution across function templates requires a way to tell the compile
 
 ## SFINAE and the immediate context boundary
 
-When overload resolution tests a function template candidate, it substitutes deduced or explicit template arguments into the template's **immediate context**—its template parameter list, function parameter types, return type, `explicit(expr)`, and `noexcept(expr)` (`[temp.deduct]`). If substituting `T = int` makes the signature invalid (such as forming `int::iterator` or dividing by zero in a constant expression inside the signature), the compiler does **not** emit a compile error. Instead, it drops that candidate silently from the viable overload set.
+When overload resolution tests a function template candidate, it substitutes deduced or explicit template arguments into the template's **immediate context**—its template parameter declarations, function parameter types, return type, and `explicit(expr)` (`[temp.deduct]`). A `noexcept(expr)` specifier is not substituted during deduction; it is instantiated only when needed, and a failure there is a hard error. If substituting `T = int` makes the signature invalid (such as forming `int::iterator` or dividing by zero in a constant expression inside the signature), the compiler does **not** emit a compile error. Instead, it drops that candidate silently from the viable overload set.
 
 Crucially, SFINAE stops at the immediate context boundary. Any error triggered while instantiating a helper **class template body** or the function's own body is a **hard error**, even if that instantiation began during signature substitution. For example, checking `typename Wrapper<T>::type` only invokes SFINAE if `Wrapper<T>` fails directly on `::type` lookup; if instantiating `Wrapper<T>` itself fails inside its member declarations, compilation aborts immediately.
+
+::quiz sfinae-and-concepts-q1
 
 ## Pre-C++20 idioms: enable_if, void_t, and expression SFINAE
 
@@ -70,6 +72,10 @@ static_assert(!has_size<int>::value);
 ```
 
 > **Pitfall.** Never write `template <class T, class = std::enable_if_t<Cond>> void f(T);` to distinguish two overloads. Default template arguments are **not** part of a function template's signature, so two overloads differing only in their default `enable_if_t` type redeclare the exact same function template and fail to compile. Use a non-type template parameter (`std::enable_if_t<Cond, int> = 0`) or constrain the return type instead.
+
+::quiz sfinae-and-concepts-void-t-detection
+
+::quiz sfinae-and-concepts-q3
 
 ## C++20 constraints, concepts, and requires-expressions
 
@@ -104,6 +110,10 @@ Writing `requires requires(T x) { ... }` directly on a function combines two sep
 
 > **Pitfall.** Inside a `requires`-expression, omitting the nested `requires` keyword turns a boolean trait check into a simple requirement! Writing `std::same_as<T, int>;` without a leading `requires` only tests whether the expression `std::same_as<T, int>` compiles—and since it validly produces a `bool` (even `false`), the requirement passes for `double` too.
 
+::quiz sfinae-and-concepts-q2
+
+::quiz sfinae-and-concepts-q4
+
 ## Constraint normalization and subsumption
 
 SFINAE cannot rank overlapping conditions—if two overloads both accept `int`, overload resolution fails with ambiguity unless you explicitly negate one condition inside the other. Concepts solve that via **subsumption** (`[temp.constr.order]`): if two constrained candidates match equally well on parameter conversions, the **more constrained** candidate wins automatically.
@@ -129,7 +139,7 @@ static_assert(pick(42u) == 1);
 static_assert(pick(42) == 2);
 ```
 
-> **Standardese.** Under `[temp.constr.atomic]`, only concept-ids expand recursively during constraint normalization; constant expressions involving type traits like `std::is_signed_v<T> && std::is_integral_v<T>` are opaque single atoms unless composed from named `concept` declarations.
+> **Standardese.** Under `[temp.constr.atomic]`, only concept-ids expand recursively during constraint normalization; top-level `&&` and `||` still split into conjunctions and disjunctions, but every other expression, such as a type trait like `std::is_signed_v<T>`, is an opaque atom that only matches itself, never an equivalent check written elsewhere or a named concept such as `std::signed_integral<T>`.
 
 Because `SignedIntegral<T>` expands directly to the shared named concept `Integral<T>` conjoined with `std::is_signed_v<T>`, `pick(SignedIntegral auto)` strictly subsumes `pick(Integral auto)` and resolves `pick(42)` without ambiguity. Note also that since C++23 (`P2593R1`), `static_assert(false)` inside an uninstantiated `if constexpr` branch or template body is valid until instantiated, complementing concepts for clean compile-time error messages.
 

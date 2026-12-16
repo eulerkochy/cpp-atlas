@@ -61,11 +61,15 @@ Inserting or erasing in the middle of a `vector` without reallocation shifts tra
 
 > **Pitfall.** Writing `auto flag = flags[0];` on a `std::vector<bool>` deduces `flag` as a proxy `reference` rather than `bool`. If `flags` reallocates or leaves scope, inspecting `flag` later triggers use-after-free; always annotate `bool flag = flags[0];` when copying out a bit.
 
+::quiz containers-and-iterator-invalidation-q2
+
 ## Deque: chunked blocks and pointer stability
 
 `std::deque` maintains a dynamic array of pointers (the spine) pointing to fixed-size contiguous blocks. Because pushing at either end allocates a new block when needed and only reallocates the **spine**—never copying existing elements—`std::deque` splits iterator validity from pointer and reference validity.
 
 Under `[deque.modifiers]`, `push_back`, `push_front`, `emplace_back`, and `emplace_front` invalidate **all iterators** (because deque iterators cache pointers into the spine array), yet **preserve all pointers and references** to existing elements. Erasure at the boundaries is even more surgical: `pop_front` (or erasing the first element when `size() > 1`) invalidates only iterators and references to the erased element while leaving `end()` intact; `pop_back` (or erasing the last element) invalidates only handles to the erased element and `end()`. Inserting or erasing anywhere in the middle invalidates **all** iterators, pointers, and references to every element in the deque.
+
+::quiz containers-and-iterator-invalidation-q3
 
 ## Node containers, rehashing, and node handles
 
@@ -106,6 +110,10 @@ void invalidation_patterns() {
 }
 ```
 
+::quiz containers-and-iterator-invalidation-q1
+
+::quiz containers-and-iterator-invalidation-erase-loop
+
 ## C++23 flat_map and flat_set trade-offs
 
 C++23 `<flat_map>` and `<flat_set>` are container adaptors storing keys and mapped values in parallel sorted contiguous sequences (typically two `std::vector` objects) instead of heap-allocated tree nodes. Searching benefits from hardware prefetching and zero per-node pointer overhead, making lookup and iteration dramatically faster on small-to-medium maps.
@@ -123,6 +131,8 @@ Invalidation behavior across the major standard container families lines up clea
 | `std::list` / `std::map` | None | N/A (node-based) | Erased element(s) only |
 | `std::unordered_map` | None (unless load factor triggers rehash) | All iterators; pointers & refs stay valid | Erased element(s) only |
 | `std::flat_map` | All iterators, pointers, and references | All iterators, pointers, and references | All iterators, pointers, and references |
+
+::quiz containers-and-iterator-invalidation-flat-map-migration
 
 ## What to remember
 

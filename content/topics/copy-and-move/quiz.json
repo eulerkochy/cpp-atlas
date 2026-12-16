@@ -3,91 +3,147 @@
     {
       "id": "copy-and-move-q1",
       "kind": "warmup",
-      "prompt": "What does `std::move(x)` actually do at runtime when executed on a local `std::vector<int> x`?",
-      "code": "std::vector<int> a{1, 2, 3};\nauto b = std::move(a);",
+      "prompt": "In a code review of the order-matching service, a reviewer comments on this snippet: \"`pending` is empty after line 2, so the print is dead code.\" What does the program actually print?",
+      "code": "#include <iostream>\n#include <utility>\n#include <vector>\n\nint main() {\n    std::vector<int> pending{101, 102, 103};\n    auto&& claimed = std::move(pending);\n    claimed.push_back(104);\n    std::cout << pending.size() << '\\n';\n}",
       "options": [
-        "std::move copies the heap pointer and zeroes a inside the std::move function body",
-        "std::move emits zero instructions; it simply casts a to an xvalue so vector's move constructor is selected",
-        "std::move immediately invokes a.~vector() after returning",
-        "std::move swaps the stack frames of a and b"
+        "0, because `std::move` emptied `pending`",
+        "3, because `claimed` is a moved-into copy",
+        "4",
+        "Undefined behavior, because `pending` is used after being moved from"
       ],
-      "answer": 1,
-      "explanation": "std::move is a pure compile-time cast to std::remove_reference_t<T>&& ([utility.move]). The actual pointer transfer and zeroing happen inside std::vector's move constructor because overload resolution picks vector(vector&&) for the xvalue.",
-      "refs": ["[utility.move]"]
+      "answer": 2,
+      "explanation": "`std::move` is only a cast to `std::vector<int>&&`; it moves nothing. `auto&& claimed` binds a reference to that xvalue, so no vector constructor runs and `claimed` is just another name for `pending`. The push_back grows `pending` to four elements. A move only happens when the xvalue initializes or is assigned to another object, as in `auto claimed = std::move(pending);`.",
+      "refs": [
+        "[utility.move]",
+        "[dcl.init.ref]"
+      ]
     },
     {
       "id": "copy-and-move-q2",
       "kind": "warmup",
-      "prompt": "What happens when you initialize `b` using `const std::string a = \"hello\"; std::string b = std::move(a);`?",
-      "code": "const std::string a = \"hello\";\nstd::string b = std::move(a);",
+      "prompt": "clang-tidy flags `performance-move-const-arg` on this config parser constructor. The author says \"it's a by-value parameter, so the move is free.\" What does the constructor actually do with `text`?",
+      "code": "#include <string>\n#include <utility>\n\nclass ConfigParser {\npublic:\n    explicit ConfigParser(const std::string text) : text_(std::move(text)) {}\nprivate:\n    std::string text_;\n};",
       "options": [
-        "Compilation fails because you cannot pass a const object to std::move",
-        "std::string's move constructor runs and clears a",
-        "std::string's copy constructor runs because std::move(a) has type const std::string&&",
-        "Undefined behavior from modifying a const object"
+        "It copies `text` into `text_`: `std::move(text)` is a `const std::string&&`, which binds only to the copy constructor",
+        "It moves `text` into `text_`: the `const` on a by-value parameter is ignored once inside the body",
+        "It fails to compile, because `std::move` rejects `const` arguments",
+        "It moves, but that is undefined behavior because it modifies a `const` object"
       ],
-      "answer": 2,
-      "explanation": "std::move(a) preserves constness and returns const std::string&&. Because std::string(std::string&&) requires a non-const rvalue reference, overload resolution selects std::string(const std::string&) and copies a.",
-      "refs": ["[utility.move]", "[dcl.init.ref]"]
+      "answer": 0,
+      "explanation": "`std::move` keeps the `const`, so the initializer has type `const std::string&&`. `std::string(std::string&&)` cannot take it, so overload resolution picks `std::string(const std::string&)` and copies the whole buffer, with no error and no UB. The top-level `const` is ignored only in the function's type, not inside its body. Drop the `const` from the parameter and the move is real.",
+      "refs": [
+        "[utility.move]",
+        "[dcl.init.ref]"
+      ]
     },
     {
       "id": "copy-and-move-q3",
       "kind": "tricky",
-      "prompt": "Why does `std::vector<Item>::push_back` copy existing `Item` elements during reallocation when `Item` declares both `Item(const Item&)` and `Item(Item&&)` without `noexcept`?",
-      "code": "struct Item {\n    Item(const Item&);\n    Item(Item&&); // not noexcept\n};",
+      "prompt": "Market-data replay slowed down after someone added a hand-written move constructor to `Tick` that counts moves. While the `std::vector<Tick>` grows, `g_tick_moves` stays at 0 and the profiler shows string and vector copies. Which change makes reallocation move the existing ticks?",
+      "code": "#include <string>\n#include <utility>\n#include <vector>\n\ninline int g_tick_moves = 0;\n\nstruct Tick {\n    std::string symbol;\n    std::vector<double> prices;\n\n    Tick(std::string s, std::vector<double> p)\n        : symbol(std::move(s)), prices(std::move(p)) {}\n    Tick(const Tick&) = default;\n    Tick(Tick&& other)\n        : symbol(std::move(other.symbol)), prices(std::move(other.prices)) {\n        ++g_tick_moves;\n    }\n};\n\nvoid record(std::vector<Tick>& ticks, Tick t) {\n    ticks.push_back(t);\n}",
       "options": [
-        "std::vector never moves elements during reallocation; it always copies",
-        "std::vector uses std::move_if_noexcept, which falls back to copying so the old buffer stays intact if moving throws mid-reallocation",
-        "Non-noexcept move constructors are treated as deleted by std::allocator",
-        "Because Item lacks a user-declared destructor, its move constructor is suppressed"
+        "Replace `ticks.push_back(t)` with `ticks.emplace_back(t)`",
+        "Add `Tick& operator=(Tick&&) = default;` so the class follows the Rule of Five",
+        "Write `ticks.push_back(std::move(t))`",
+        "Mark the move constructor `noexcept`"
       ],
-      "answer": 1,
-      "explanation": "To preserve push_back's strong exception guarantee, std::vector calls std::move_if_noexcept ([utility.move.if.noexcept]). Because Item has a copy constructor and its move constructor is not noexcept, move_if_noexcept yields const Item& and copies safely.",
-      "refs": ["[utility.move.if.noexcept]", "[vector.modifiers]"]
+      "answer": 3,
+      "explanation": "During reallocation `std::vector` relocates elements with `std::move_if_noexcept`, which gives `const Tick&` when the move constructor may throw and a copy constructor exists, so the old buffer survives an exception. Adding `noexcept` makes it yield `Tick&&`. `std::move(t)` is tempting but only moves the new element; the existing elements are still copied on growth. emplace_back and a move assignment do not change how reallocation relocates elements.",
+      "refs": [
+        "[utility.move.if.noexcept]",
+        "[vector.modifiers]"
+      ]
     },
     {
       "id": "copy-and-move-q4",
       "kind": "tricky",
-      "prompt": "What is the effect of adding `~Widget() = default;` to a struct that has a `std::string` member and no explicitly declared copy or move functions?",
-      "code": "struct Widget {\n    std::string name;\n    ~Widget() = default;\n};",
+      "prompt": "A refactor added a destructor to `OrderBook` that logs when a book is torn down. Everything still compiles. What does `OrderBook b2 = std::move(b1);` do now?",
+      "code": "#include <iostream>\n#include <string>\n#include <utility>\n#include <vector>\n\nstruct OrderBook {\n    std::string symbol;\n    std::vector<long> bids, asks;\n    ~OrderBook() { std::clog << \"closing \" << symbol << '\\n'; }\n};\n\nvoid snapshot(OrderBook& b1) {\n    OrderBook b2 = std::move(b1);\n}",
       "options": [
-        "Both copy and move operations remain implicitly defaulted as before",
-        "Copy operations are deleted while move operations remain defaulted",
-        "Move constructor and move assignment are implicitly deleted",
-        "Implicit move constructor and move assignment are not declared (suppressed), so moving Widget silently calls its copy operations"
+        "It moves the members, as before: a destructor has no effect on the implicit move constructor",
+        "It copies `symbol`, `bids` and `asks`: the user-declared destructor stops the move constructor from being implicitly declared, so the copy constructor is chosen",
+        "It fails to compile: the user-declared destructor makes the move constructor implicitly deleted",
+        "It moves the members, but the implicit move constructor is no longer `noexcept`"
       ],
-      "answer": 3,
-      "explanation": "Under [class.copy.ctor] and [class.copy.assign], any user-declared destructor suppresses implicit declaration of both the move constructor and move assignment operator. Implicit copy operations remain declared, so moves quietly degrade into copies.",
-      "refs": ["[class.copy.ctor]", "[class.copy.assign]"]
+      "answer": 1,
+      "explanation": "A user-declared destructor means no move constructor or move assignment is implicitly declared ([class.copy.ctor], [class.copy.assign]). It is not declared at all, not deleted, so overload resolution quietly picks the implicit (deprecated) copy constructor, which binds to the xvalue. A deleted move constructor would have caused a compile error instead. Add `OrderBook(OrderBook&&) = default;` and the other special members, or move the logging into a member type.",
+      "refs": [
+        "[class.copy.ctor]",
+        "[class.copy.assign]",
+        "[depr.impldec]"
+      ]
     },
     {
       "id": "copy-and-move-q5",
       "kind": "standardese",
-      "prompt": "What does the C++ standard guarantee about a moved-from `std::string s` after `auto t = std::move(s);`?",
+      "prompt": "In a logger, `flush` hands the buffer to the sink and then appends a marker. The author says \"the move leaves `buffer_` empty, so the marker starts a fresh buffer.\" Which statement is what the standard guarantees?",
+      "code": "#include <string>\n#include <utility>\n\nstruct Sink { void write(std::string chunk); };\n\nclass Logger {\n    Sink sink_;\n    std::string buffer_;\npublic:\n    void flush() {\n        sink_.write(std::move(buffer_));\n        buffer_ += \"--- flushed ---\\n\";\n    }\n};",
       "options": [
-        "s is in a valid but unspecified state: it can be safely destroyed or reassigned, though its contents and length are unspecified",
-        "s is guaranteed to have s.empty() == true and s.capacity() == 0",
-        "Using s in any way—including destruction—is undefined behavior",
-        "s retains its original characters until s goes out of scope"
+        "`buffer_` is guaranteed empty, because `std::string`'s move constructor leaves the source empty",
+        "Using `buffer_` before assigning it a new value is undefined behavior",
+        "`buffer_` is in a valid but unspecified state: appending is well-defined, but it may still hold old text, so call `buffer_.clear()` first",
+        "`buffer_` keeps its old contents when the small-string optimization applies and is empty otherwise, as the standard specifies"
       ],
-      "answer": 0,
-      "explanation": "[lib.types.movedfrom] specifies that moved-from standard library objects are placed in a valid but unspecified state unless explicitly specified otherwise. Calling clear() or assigning a new value is safe; assuming empty() is not.",
-      "refs": ["[lib.types.movedfrom]"]
+      "answer": 2,
+      "explanation": "`std::string`'s move constructor leaves the source in a valid state with an unspecified value ([string.cons]), matching the general rule for moved-from library objects ([lib.types.movedfrom]). Every operation without a precondition, including `+=`, is well-defined, so there is no UB, but nothing promises the string is empty. Mainstream implementations do leave it empty, which is why the bug hides; `clear()` makes the intent a guarantee.",
+      "refs": [
+        "[lib.types.movedfrom]",
+        "[string.cons]"
+      ]
     },
     {
       "id": "copy-and-move-q6",
       "kind": "standardese",
-      "prompt": "Why does `Output finalize(Builder b) { return b; }` compile in C++23 when `Builder` defines only `operator Output() &&` and deletes `operator Output() const&`?",
-      "code": "struct Output {};\nstruct Builder {\n    operator Output() && { return {}; }\n    operator Output() const& = delete;\n};\nOutput finalize(Builder b) { return b; }",
+      "prompt": "This message-router helper failed to compile with `-std=c++20`. After the project switched to `-std=c++23` it compiles unchanged. A reviewer asks which rule changed.",
+      "code": "#include <string>\n\nstruct Envelope { std::string body; };\n\nEnvelope&& route(Envelope&& env) {\n    return env;\n}",
       "options": [
-        "NRVO eliminates the conversion operator entirely for function parameters",
-        "C++23 P2266R3 classifies b in return b as move-eligible, so overload resolution treats b as an rvalue during implicit move",
-        "Parameters passed by value are always prvalues inside the function body",
-        "Because operator Output() const& is deleted, the compiler calls reinterpret_cast"
+        "C++23 makes `env` in `return env;` move-eligible and treats it as an xvalue, so it binds to the `Envelope&&` return type",
+        "C++23 extended NRVO to parameters, so `env` is constructed directly in the return slot",
+        "C++23 made every named rvalue reference an rvalue, not only in `return` statements",
+        "Nothing in the standard changed; GCC and Clang accept it as an extension and the standard still requires `std::move(env)`"
+      ],
+      "answer": 0,
+      "explanation": "P2266R3 (C++23) says an id-expression naming a move-eligible variable in a `return` statement is an xvalue, and that now includes rvalue-reference variables and functions returning references. In C++20 implicit move only applied when initializing a returned object, so `env`, an lvalue, could not bind to `Envelope&&`. Elsewhere in the body `env` is still an lvalue, and no copy elision is involved because nothing is constructed.",
+      "refs": [
+        "[class.copy.elision]",
+        "[expr.prim.id.unqual]"
+      ]
+    },
+    {
+      "id": "copy-and-move-move-deletes-copy",
+      "kind": "warmup",
+      "prompt": "To trace performance, a developer gave the game loop's `GameState` a hand-written move constructor. Now the autosave code below stops compiling at `GameState saved = current;`. What is the right fix?",
+      "code": "#include <utility>\n#include <vector>\n\nstruct Entity { float x, y; };\n\nstruct GameState {\n    std::vector<Entity> entities;\n    long tick = 0;\n\n    GameState() = default;\n    GameState(GameState&& other) noexcept\n        : entities(std::move(other.entities)), tick(other.tick) {}\n};\n\nvoid autosave(const GameState& current) {\n    GameState saved = current;\n}",
+      "options": [
+        "Write `GameState saved(current);`: the `=` form needs a copy assignment operator",
+        "Add `GameState(const GameState&) = default;` (and copy assignment): declaring a move constructor makes the implicit copy constructor deleted",
+        "Remove `noexcept` from the move constructor, which is what suppresses copying",
+        "Add a `GameState(const GameState&&)` overload so `const` sources can be moved"
       ],
       "answer": 1,
-      "explanation": "Under C++23 [class.copy.elision] (P2266R3), an id-expression naming an automatic variable or parameter in a return statement is move-eligible, triggering an rvalue-first overload lookup that picks operator Output() && without needing std::move(b).",
-      "refs": ["[class.copy.elision]"]
+      "explanation": "When a class declares a move constructor or move assignment, the implicitly declared copy constructor and copy assignment are defined as deleted ([class.copy.ctor], [class.copy.assign]). `GameState saved = current;` is copy-initialization, which calls a constructor, not `operator=`, so changing to direct-initialization still hits the deleted copy constructor. Defaulting the copy operations restores them; `noexcept` has nothing to do with it.",
+      "refs": [
+        "[class.copy.ctor]",
+        "[class.copy.assign]"
+      ]
+    },
+    {
+      "id": "copy-and-move-self-move",
+      "kind": "tricky",
+      "prompt": "A bug report says the audio mixer crashes with a double free when the track list is compacted in place, which sometimes does `buf = std::move(buf);`. Given this move assignment, what does that statement do?",
+      "code": "#include <cstddef>\n#include <utility>\n\nclass SampleBuffer {\n    float* data_ = nullptr;\n    std::size_t size_ = 0;\npublic:\n    explicit SampleBuffer(std::size_t n) : data_(new float[n]{}), size_(n) {}\n    ~SampleBuffer() { delete[] data_; }\n    SampleBuffer(SampleBuffer&& o) noexcept\n        : data_(std::exchange(o.data_, nullptr)), size_(std::exchange(o.size_, 0)) {}\n    SampleBuffer& operator=(SampleBuffer&& o) noexcept {\n        delete[] data_;\n        data_ = std::exchange(o.data_, nullptr);\n        size_ = std::exchange(o.size_, 0);\n        return *this;\n    }\n};",
+      "options": [
+        "Nothing harmful: `std::exchange` leaves `data_` null, so `buf` ends up empty and its destructor deletes `nullptr`",
+        "It loses the samples but is otherwise safe, because the old array is deleted exactly once",
+        "It is ill-formed: an object cannot be both the target and the source of a move assignment",
+        "It leads to undefined behavior: `data_` is set back to the already-deleted pointer, so the destructor deletes it a second time"
+      ],
+      "answer": 3,
+      "explanation": "With `o` aliasing `*this`, `delete[] data_` frees the array, then `std::exchange(o.data_, nullptr)` returns that freed pointer after nulling `data_`, and the outer assignment stores it back into `data_`. The destructor then deletes the same array again, which is undefined behavior. The tempting reading forgets that the outer assignment runs after `exchange` cleared the member. Guard with `if (this != &o)` or use move-and-swap.",
+      "refs": [
+        "[expr.delete]",
+        "[utility.exchange]"
+      ]
     }
   ]
 }

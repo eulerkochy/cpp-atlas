@@ -3,16 +3,16 @@
     {
       "id": "three-way-comparison-no-eq-from-spaceship",
       "kind": "warmup",
-      "prompt": "In C++23, is this program well-formed?",
-      "code": "#include <compare>\n\nstruct P {\n  int x;\n  auto operator<=>(const P& o) const { return x <=> o.x; }\n};\n\nint main() {\n  P a{1}, b{1};\n  return a == b;\n}",
+      "prompt": "In an order book, a colleague gave `Price` a hand-written `operator<=>` so that bids can be sorted. A unit test that checks for a crossed book now fails to build at `bid == ask` (C++23). What is the cause?",
+      "code": "#include <compare>\n\nstruct Price {\n  long ticks;\n  auto operator<=>(const Price& o) const { return ticks <=> o.ticks; }\n};\n\nbool crossed(Price bid, Price ask) {\n  return bid == ask;\n}",
       "options": [
-        "Well-formed: `a == b` is rewritten as `(a <=> b) == 0`",
-        "Well-formed: a user-declared `operator<=>` implicitly declares `operator==`",
-        "Ill-formed: there is no `operator==` for `P`",
-        "Ill-formed: `operator<=>` with a deduced return type must be defaulted"
+        "Nothing should fail: `bid == ask` is rewritten as `(bid <=> ask) == 0`",
+        "A user-declared `operator<=>` implicitly declares `operator==`, but it is deleted because `<=>` is not defaulted",
+        "There is no `operator==` for `Price`: a hand-written `<=>` never provides equality; add `bool operator==(const Price&) const = default;`",
+        "A hand-written `operator<=>` may not use a deduced `auto` return type, so the error is really on the `<=>` line"
       ],
       "answer": 2,
-      "explanation": "Equality is never rewritten in terms of `<=>`; the rewritten candidates for `==` are only reversed `operator==` functions. An `operator==` is implicitly declared only when `operator<=>` is *defaulted* and no `operator==` is declared, and this one is hand-written. A deduced `auto` return type is fine on a user-written `<=>`.",
+      "explanation": "Equality is never rewritten in terms of `<=>`; the only rewritten candidates for `==` are reversed `operator==` functions. An `operator==` is implicitly declared only when `operator<=>` is *defaulted* and no `operator==` is declared, and this one is hand-written, so none exists at all, deleted or otherwise. A deduced `auto` return type is fine on a user-written `<=>`, and `bid < ask` would compile.",
       "refs": [
         "[over.match.oper]",
         "[class.compare.default]"
@@ -21,16 +21,16 @@
     {
       "id": "three-way-comparison-rewritten-ne",
       "kind": "warmup",
-      "prompt": "In C++20 and later, what does `main` return?",
-      "code": "struct Q {\n  int x;\n  bool operator==(const Q&) const = default;\n};\n\nint main() {\n  Q a{1}, b{2};\n  return a != b;\n}",
+      "prompt": "A C++20 cleanup PR deletes the hand-written `operator!=` from `Ticker` and keeps only the defaulted `operator==`. A reviewer worries that the market-data filter, which uses `!=`, will stop compiling. What does `changed(a, b)` do for the values below?",
+      "code": "struct Ticker {\n  int symbol_id;\n  bool operator==(const Ticker&) const = default;\n};\n\nbool changed(const Ticker& prev, const Ticker& next) {\n  return prev != next;\n}\n\nint main() {\n  Ticker a{1}, b{2};\n  return changed(a, b);\n}",
       "options": [
-        "0",
-        "Nothing: ill-formed, because `Q` has no `operator!=`",
-        "Nothing: ill-formed, because `!=` needs a defaulted `operator<=>`",
-        "1"
+        "It fails to compile: `Ticker` has no `operator!=`",
+        "It fails to compile: `!=` is derived only from a defaulted `operator<=>`",
+        "It compiles and returns false",
+        "It compiles and returns true, so `main` returns 1"
       ],
       "answer": 3,
-      "explanation": "Since C++20, `a != b` considers the rewritten candidate `!(a == b)`. The defaulted `operator==` compares `x` memberwise, giving false, so `a != b` is true and `main` returns 1. In C++17 this would have been ill-formed, which is the tempting answer; `operator<=>` plays no part in `!=`.",
+      "explanation": "Since C++20, `prev != next` considers the rewritten candidate `!(prev == next)`. The defaulted `operator==` compares `symbol_id` memberwise and gives false, so `!=` yields true. The reviewer's worry was correct for C++17; `operator<=>` plays no part in `!=` at all.",
       "refs": [
         "[over.match.oper]",
         "[class.eq]"
@@ -39,16 +39,16 @@
     {
       "id": "three-way-comparison-nan-unordered",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <compare>\n#include <cstdio>\n#include <cmath>\n\nint main() {\n  double n = std::nan(\"\");\n  auto r = n <=> 1.0;\n  std::printf(\"%d %d %d %d\\n\", r < 0, r == 0, r > 0,\n              r == std::partial_ordering::unordered);\n}",
+      "prompt": "A sensor driver reports a failed read as NaN. The alarm code classifies each reading against a limit with `<=>` and logs the four tests below. What does it print for the failed read?",
+      "code": "#include <compare>\n#include <cstdio>\n#include <cmath>\n\nint main() {\n  double reading = std::nan(\"\");  // failed read\n  double limit = 80.0;\n  auto r = reading <=> limit;\n  std::printf(\"%d %d %d %d\\n\", r < 0, r == 0, r > 0,\n              r == std::partial_ordering::unordered);\n}",
       "options": [
-        "`0 0 1 0`",
+        "`0 0 1 0`, because NaN sorts above every number",
         "`0 0 0 1`",
-        "`1 0 0 0`",
-        "Nothing: `<=>` on a NaN is undefined behavior"
+        "`1 0 0 0`, because NaN sorts below every number",
+        "Nothing reliable: `<=>` on a NaN is undefined behavior"
       ],
       "answer": 1,
-      "explanation": "Built-in `<=>` on floating-point operands yields `std::partial_ordering`, and when either operand is a NaN the result is `unordered`. An unordered value compares false against literal zero with every relational operator and with `==`, so the first three are 0 and only the comparison with `unordered` is 1. There is no undefined behaviour; partial ordering exists precisely to represent this case.",
+      "explanation": "Built-in `<=>` on floating-point operands yields `std::partial_ordering`, and when either operand is a NaN the result is `unordered`. An unordered value compares false against literal zero with `<`, `==` and `>`, so only the comparison with `unordered` is 1. There is no undefined behavior; partial ordering exists to represent exactly this case, which is why alarm code must test for `unordered` explicitly.",
       "refs": [
         "[expr.spaceship]",
         "[cmp.partialord]"
@@ -57,16 +57,16 @@
     {
       "id": "three-way-comparison-mixed-sign",
       "kind": "tricky",
-      "prompt": "In C++23, what happens with this declaration?",
-      "code": "#include <compare>\n\nauto r = -1 <=> 1u;",
+      "prompt": "A slot allocator uses `-1` as a \"no slot\" sentinel. A colleague modernizes the old `static_assert(kNoSlot < kSlotCount)` into the `<=>` form below. In C++23, what happens?",
+      "code": "#include <compare>\n\nconstexpr int kNoSlot = -1;\nconstexpr unsigned kSlotCount = 64;\n\nstatic_assert((kNoSlot <=> kSlotCount) < 0);",
       "options": [
-        "It is ill-formed",
-        "`r` is `std::strong_ordering::less`",
-        "`r` is `std::strong_ordering::greater`, because `-1` converts to a large unsigned value",
-        "`r` is `std::weak_ordering::less`"
+        "The program is ill-formed: converting `-1` to `unsigned` is narrowing, which `<=>` forbids",
+        "It compiles: `<=>` compares the mathematical values, so the result is `less`",
+        "The `static_assert` fails, because `-1` converts to a huge unsigned value and the result is `greater`",
+        "It compiles, but the result has type `std::weak_ordering` because the operands differ in signedness"
       ],
       "answer": 0,
-      "explanation": "For arithmetic operands, `<=>` applies the usual arithmetic conversions, and [expr.spaceship] makes the program ill-formed if a narrowing conversion is needed, other than integral to floating point. Converting `-1` to `unsigned int` is narrowing. The third option is what `-1 < 1u` effectively does, which is exactly the trap `<=>` was designed to reject.",
+      "explanation": "For arithmetic operands `<=>` applies the usual arithmetic conversions, and [expr.spaceship] makes the program ill-formed if any of them is narrowing, other than integral to floating point. The constant `-1` does not fit in `unsigned int`, so the conversion narrows and both GCC and Clang reject it. The third option is what the old `kNoSlot < kSlotCount` silently did, which is exactly the trap `<=>` refuses to repeat; it does not compare mathematical values either.",
       "refs": [
         "[expr.spaceship]",
         "[dcl.init.list]"
@@ -75,16 +75,16 @@
     {
       "id": "three-way-comparison-auto-deleted",
       "kind": "tricky",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <compare>\n\nstruct Legacy {\n  int v;\n  bool operator<(const Legacy& o) const { return v < o.v; }\n  bool operator==(const Legacy& o) const { return v == o.v; }\n};\n\nstruct W {\n  Legacy l;\n  auto operator<=>(const W&) const = default;\n};\n\nint main() {\n  W a{{1}}, b{{2}};\n  return a < b;\n}",
+      "prompt": "An invoice module wraps a third-party `Money` type, which predates C++20 and only has `<` and `==`. Sorting invoice lines fails to compile at `a < b`. Which diagnosis and fix is right?",
+      "code": "#include <compare>\n\nstruct Money {  // third-party, cannot be changed\n  long cents;\n  bool operator<(const Money& o) const { return cents < o.cents; }\n  bool operator==(const Money& o) const { return cents == o.cents; }\n};\n\nstruct InvoiceLine {\n  Money amount;\n  auto operator<=>(const InvoiceLine&) const = default;\n};\n\nbool before(const InvoiceLine& a, const InvoiceLine& b) {\n  return a < b;\n}",
       "options": [
-        "Well-formed: the defaulted `<=>` synthesizes a result from `<` and `==`",
-        "Well-formed: `a < b` falls back to `Legacy::operator<` directly",
-        "Ill-formed: the defaulted `operator<=>` is defined as deleted, and `a < b` uses it",
-        "Ill-formed: a class without `<=>` cannot be a member of a class that defaults `<=>`"
+        "`a < b` should call `Money::operator<` memberwise; the error is a compiler bug",
+        "The defaulted `<=>` is fine, but `InvoiceLine` also needs `bool operator==(const InvoiceLine&) const = default;`",
+        "A class whose member lacks `<=>` cannot default `<=>` at all; write the comparison by hand",
+        "With `auto`, the defaulted `<=>` is deleted because `Money` has no `<=>`; declare it as `std::weak_ordering operator<=>(const InvoiceLine&) const = default;`"
       ],
-      "answer": 2,
-      "explanation": "With a deduced `auto` return type, a defaulted `operator<=>` needs `<=>` on every member; `Legacy` has none, so the function is defined as deleted. Declaring the class is fine, but `a < b` selects the deleted function through the rewritten candidate. The fallback to `==` and `<` only happens when the return type is named, such as `std::weak_ordering`, which is why the first option is tempting.",
+      "answer": 3,
+      "explanation": "A defaulted `operator<=>` with a deduced `auto` return type needs `<=>` on every member; `Money` has none, so the function is defined as deleted, and `a < b` selects it through the rewritten candidate. If the return type is named, [class.spaceship] synthesizes each member's result from `==` and `<`, so the `std::weak_ordering` version compiles. Declaring a deleted defaulted `<=>` is not itself an error, which rules out the third option, and `==` has nothing to do with `<`.",
       "refs": [
         "[class.spaceship]",
         "[class.compare.default]"
@@ -93,16 +93,16 @@
     {
       "id": "three-way-comparison-deduced-category",
       "kind": "tricky",
-      "prompt": "What is `decltype(M{} <=> M{})`?",
-      "code": "#include <compare>\n\nstruct M {\n  int i;\n  double d;\n  auto operator<=>(const M&) const = default;\n};",
+      "prompt": "A trading tool's `Quote` defaults `<=>`. A teammate stores the result as `std::strong_ordering`, reasoning that the first member, `qty`, is an `int`. The line does not compile. Why?",
+      "code": "#include <compare>\n\nstruct Quote {\n  int qty;\n  double px;\n  auto operator<=>(const Quote&) const = default;\n};\n\nvoid rank(const Quote& a, const Quote& b) {\n  std::strong_ordering r = a <=> b;\n  (void)r;\n}",
       "options": [
-        "`std::strong_ordering`, from the first member",
-        "`std::weak_ordering`",
-        "`std::partial_ordering`",
-        "`auto`; the type is not fixed until the comparison is evaluated"
+        "A defaulted `operator<=>` always returns `std::weak_ordering`, which does not convert to `std::strong_ordering`",
+        "`a <=> b` is `std::partial_ordering`, the common category of `int` and `double` comparisons, and nothing converts to a stronger category",
+        "The type of `a <=> b` is not known until the members are compared at run time",
+        "`std::strong_ordering` has no copy constructor; the result must be held in `auto`"
       ],
-      "answer": 2,
-      "explanation": "A defaulted `operator<=>` with an `auto` return type returns the common comparison category of its member comparisons. `int <=> int` is `std::strong_ordering` and `double <=> double` is `std::partial_ordering`, and the common category is the weakest, `std::partial_ordering`. The first member does not decide the type, even though it is compared first.",
+      "answer": 1,
+      "explanation": "With an `auto` return type, a defaulted `operator<=>` returns the common comparison category of all member comparisons. `int <=> int` is `std::strong_ordering` and `double <=> double` is `std::partial_ordering`, and the common category is the weakest, `std::partial_ordering`. The first member does not decide the type even though it is compared first. Category types only convert towards weaker guarantees, so the initialization is ill-formed.",
       "refs": [
         "[class.spaceship]",
         "[cmp.common]"
@@ -111,15 +111,16 @@
     {
       "id": "three-way-comparison-category-conversion",
       "kind": "standardese",
-      "prompt": "Which of these declarations is ill-formed?",
+      "prompt": "A symbol table returns `std::weak_ordering` from its case-insensitive `compare_symbols`. Four call sites store results in different category types. Which line fails to compile?",
+      "code": "#include <compare>\n#include <string_view>\n\nstd::weak_ordering compare_symbols(std::string_view a, std::string_view b);\nstd::strong_ordering compare_ids(int a, int b) { return a <=> b; }\n\nvoid callers(std::string_view a, std::string_view b) {\n  std::partial_ordering p = compare_ids(1, 2);      // (A)\n  std::weak_ordering w = compare_ids(1, 2);         // (B)\n  std::partial_ordering q = compare_symbols(a, b);  // (C)\n  std::strong_ordering s = compare_symbols(a, b);   // (D)\n}",
       "options": [
-        "`std::partial_ordering p = std::strong_ordering::less;`",
-        "`std::weak_ordering w = std::strong_ordering::equal;`",
-        "`std::partial_ordering q = std::weak_ordering::greater;`",
-        "`std::strong_ordering s = std::weak_ordering::equivalent;`"
+        "(A)",
+        "(B)",
+        "(C)",
+        "(D)"
       ],
       "answer": 3,
-      "explanation": "The comparison category types convert implicitly only towards weaker guarantees: `strong_ordering` to `weak_ordering` and `partial_ordering`, and `weak_ordering` to `partial_ordering`. Turning a weak ordering into a strong one would claim that equivalent values are interchangeable, so no conversion exists. The other three are all permitted widenings.",
+      "explanation": "The category types convert implicitly only towards weaker guarantees: `strong_ordering` to `weak_ordering` and `partial_ordering`, and `weak_ordering` to `partial_ordering`. Turning a weak ordering into a strong one would claim that equivalent symbols such as `\"AAPL\"` and `\"aapl\"` are interchangeable, so no such conversion exists. The other three lines are permitted widenings.",
       "refs": [
         "[cmp.categories]",
         "[cmp.weakord]",
@@ -129,16 +130,16 @@
     {
       "id": "three-way-comparison-reversed-synth",
       "kind": "standardese",
-      "prompt": "Only one comparison function exists. Which expression does the compiler evaluate for `42 < s`, and what is printed?",
-      "code": "#include <compare>\n#include <cstdio>\n\nstruct S {\n  int v;\n  std::strong_ordering operator<=>(int x) const {\n    std::puts(\"member\");\n    return v <=> x;\n  }\n};\n\nint main() {\n  S s{5};\n  std::printf(\"%d\\n\", 42 < s);\n}",
+      "prompt": "A thermostat's `Setpoint` has only `operator<=>(int)`, which logs each call. A reviewer asks which call the compiler actually makes for `42 < sp`, and what the program prints.",
+      "code": "#include <compare>\n#include <cstdio>\n\nstruct Setpoint {\n  int celsius;\n  std::strong_ordering operator<=>(int x) const {\n    std::puts(\"member\");\n    return celsius <=> x;\n  }\n};\n\nint main() {\n  Setpoint sp{5};\n  std::printf(\"%d\\n\", 42 < sp);\n}",
       "options": [
-        "`(42 <=> s) < 0`; prints `member` then `0`",
-        "`0 < (s <=> 42)`; prints `member` then `0`",
-        "`0 < (s <=> 42)`; prints `member` then `1`",
-        "None: the program is ill-formed because `int` has no `operator<=>(S)`"
+        "`(42 <=> sp) < 0`; prints `member` then `0`",
+        "`0 < (sp <=> 42)`; prints `member` then `0`",
+        "`0 < (sp <=> 42)`; prints `member` then `1`",
+        "None: the program is ill-formed because `int` has no `operator<=>(Setpoint)`"
       ],
       "answer": 1,
-      "explanation": "For `x < y`, [over.match.oper] adds the rewritten candidate `(x <=> y) < 0` and the reversed candidate `0 < (y <=> x)`. Only the reversed form matches the member, so `42 < s` becomes `0 < (s <=> 42)`. Since 5 is less than 42, `s <=> 42` is `less`, and `0 < less` is false, so it prints `member` and `0`. The third option forgets that the reversal also flips which side of zero the result is tested on.",
+      "explanation": "For `x < y`, [over.match.oper] adds the rewritten candidate `(x <=> y) < 0` and the reversed candidate `0 < (y <=> x)`. Only the reversed form matches the member, so `42 < sp` becomes `0 < (sp <=> 42)`. Since 5 is less than 42, `sp <=> 42` is `less`, and `0 < less` is false, so it prints `member` and `0`. The third option forgets that reversal also flips which side of zero the result is tested on.",
       "refs": [
         "[over.match.oper]",
         "[expr.spaceship]"

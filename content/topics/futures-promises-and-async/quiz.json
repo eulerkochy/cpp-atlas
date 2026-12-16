@@ -3,16 +3,16 @@
     {
       "id": "futures-promises-and-async-broken-promise",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::future<int> f;\n  {\n    std::promise<int> p;\n    f = p.get_future();\n  }\n  try {\n    std::cout << f.get() << '\\n';\n  } catch (const std::future_error& e) {\n    std::cout << (e.code() == std::future_errc::broken_promise) << '\\n';\n  }\n}",
+      "prompt": "Bug report: \"the pricing screen hangs forever when the symbol box is empty.\" The worker below is the only code involved. What does this program actually do?",
+      "code": "#include <future>\n#include <iostream>\n#include <string>\n#include <thread>\n\nvoid fetch_quote(std::promise<double> reply, std::string symbol) {\n  if (symbol.empty()) return;   // bail out on bad input\n  reply.set_value(101.25);\n}\n\nint main() {\n  std::promise<double> p;\n  std::future<double> price = p.get_future();\n  std::thread worker(fetch_quote, std::move(p), std::string{});\n  try {\n    std::cout << price.get() << '\\n';\n  } catch (const std::future_error& e) {\n    std::cout << (e.code() == std::future_errc::broken_promise) << '\\n';\n  }\n  worker.join();\n}",
       "options": [
-        "`0`, the value-initialized `int`",
-        "Nothing: `f.get()` blocks forever because no value is ever set",
-        "`1`",
-        "Undefined behavior: the future outlives its promise"
+        "It hangs in `price.get()`, as reported, because nothing ever calls `set_value`",
+        "It prints `0`, the value-initialized `double`",
+        "It prints `1`",
+        "Undefined behavior: the promise is destroyed while a future still refers to its state"
       ],
       "answer": 2,
-      "explanation": "Destroying a promise whose shared state is not ready abandons the state: it stores a `future_error` with `broken_promise` and makes the state ready. So `get()` does not block; it throws, and the comparison prints `1`. The future keeps the shared state alive by itself, so outliving the promise is normal, not undefined.",
+      "explanation": "The promise was moved into `fetch_quote`'s parameter, so it is destroyed when the early `return` runs. Destroying a promise whose state is not ready abandons the state: it stores a `future_error` with `broken_promise` and makes the state ready. `get()` therefore wakes up and throws, and the handler prints `1`. The future keeps the shared state alive on its own, so the promise dying first is normal, not undefined; the hang must come from somewhere else, such as code that swallows the exception.",
       "refs": [
         "[futures.promise]",
         "[futures.state]",
@@ -22,16 +22,16 @@
     {
       "id": "futures-promises-and-async-exception-through-get",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <future>\n#include <iostream>\n#include <stdexcept>\n\nint main() {\n  auto f = std::async(std::launch::async, []() -> int {\n    throw std::runtime_error(\"boom\");\n  });\n  try {\n    std::cout << f.get() << '\\n';\n  } catch (const std::runtime_error& e) {\n    std::cout << \"caught \" << e.what() << '\\n';\n  }\n}",
+      "prompt": "A colleague says every function passed to `std::async` must catch its own exceptions, \"otherwise a throw on the worker thread terminates the process, like with `std::thread`\". What does this config loader print?",
+      "code": "#include <future>\n#include <iostream>\n#include <stdexcept>\n#include <string>\n\nint parse_port(const std::string& text) {\n  if (text.empty()) throw std::invalid_argument(\"empty port\");\n  return std::stoi(text);\n}\n\nint main() {\n  auto port = std::async(std::launch::async, parse_port, std::string{});\n  try {\n    std::cout << port.get() << '\\n';\n  } catch (const std::invalid_argument& e) {\n    std::cout << \"config error: \" << e.what() << '\\n';\n  }\n}",
       "options": [
-        "Nothing: `std::terminate` is called because the exception escapes a thread",
-        "`caught boom`",
+        "`config error: empty port`",
+        "Nothing: `std::terminate` is called because the exception escapes the worker thread",
         "`0`, because the task produced no value",
-        "Nothing: `get` throws `std::future_error` with `broken_promise`, which is not caught"
+        "Nothing caught: `get` throws `std::future_error` with `broken_promise`, which the handler does not match"
       ],
-      "answer": 1,
-      "explanation": "`std::async` runs the function so that an exception it throws is stored in the shared state rather than escaping the thread. `get()` then rethrows that exception in the calling thread, where the handler catches it. Termination is what happens with a raw `std::thread`, which is the tempting confusion; `broken_promise` only arises when a provider is destroyed without storing anything.",
+      "answer": 0,
+      "explanation": "`std::async` stores an exception thrown by the function in the shared state instead of letting it escape the thread. `get()` rethrows that same exception in the calling thread, where the `invalid_argument` handler catches it. The colleague is describing a raw `std::thread`, whose escaping exception calls `std::terminate`. `broken_promise` only appears when a provider is destroyed without storing a value or an exception.",
       "refs": [
         "[futures.async]",
         "[futures.unique.future]"
@@ -40,16 +40,16 @@
     {
       "id": "futures-promises-and-async-get-future-twice",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::promise<int> p;\n  auto f1 = p.get_future();\n  try {\n    auto f2 = p.get_future();\n  } catch (const std::future_error& e) {\n    std::cout << (e.code() == std::future_errc::future_already_retrieved) << '\\n';\n  }\n  p.set_value(5);\n  std::cout << f1.get() << '\\n';\n}",
+      "prompt": "A refactor of the log flusher adds a second consumer by calling `get_future()` again on the same promise. What does this program print?",
+      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::promise<int> flushed;   // bytes written by the flusher\n  auto for_metrics = flushed.get_future();\n  try {\n    auto for_shutdown = flushed.get_future();   // added in the refactor\n  } catch (const std::future_error& e) {\n    std::cout << (e.code() == std::future_errc::future_already_retrieved) << '\\n';\n  }\n  flushed.set_value(4096);\n  std::cout << for_metrics.get() << '\\n';\n}",
       "options": [
-        "`5` only: the second call returns another future to the same state",
-        "`1` and then an exception from `f1.get()`, because the failed call broke the state",
-        "`0` then `5`",
-        "`1` then `5`"
+        "`4096` only: the second call returns another future to the same state",
+        "`1`, then `for_metrics.get()` throws because the failed call broke the state",
+        "`0` then `4096`",
+        "`1` then `4096`"
       ],
       "answer": 3,
-      "explanation": "A promise hands out exactly one future. The second `get_future` throws `future_error` with `future_already_retrieved`, and the comparison prints `1`. The failed call leaves the shared state untouched, so `set_value(5)` and `f1.get()` work normally. Sharing a result between several consumers is the job of `shared_future`, not of repeated `get_future` calls.",
+      "explanation": "A promise hands out exactly one future, so the second `get_future` throws `future_error` with `future_already_retrieved` and the comparison prints `1`. The failed call does not touch the shared state, so `set_value(4096)` and `for_metrics.get()` work normally. The right way to give both the metrics code and the shutdown code the result is `for_metrics.share()`, which yields copyable `shared_future`s.",
       "refs": [
         "[futures.promise]",
         "[futures.errors]"
@@ -58,16 +58,16 @@
     {
       "id": "futures-promises-and-async-discarded-async",
       "kind": "tricky",
-      "prompt": "What is guaranteed about the output?",
-      "code": "#include <chrono>\n#include <cstdio>\n#include <future>\n#include <thread>\n\nint main() {\n  std::async(std::launch::async, [] {\n    std::this_thread::sleep_for(std::chrono::milliseconds(100));\n    std::puts(\"a\");\n  });\n  std::async(std::launch::async, [] { std::puts(\"b\"); });\n}",
+      "prompt": "In code review, the author of `warm_caches` says both warm-ups run in the background and the function returns at once; the `(void)` casts are there to silence `[[nodiscard]]`. What output does the standard guarantee for one call to `warm_caches()`?",
+      "code": "#include <chrono>\n#include <cstdio>\n#include <future>\n#include <thread>\n\nvoid warm_caches() {\n  (void)std::async(std::launch::async, [] {\n    std::this_thread::sleep_for(std::chrono::milliseconds(100));\n    std::puts(\"prices warmed\");\n  });\n  (void)std::async(std::launch::async, [] { std::puts(\"symbols warmed\"); });\n  std::puts(\"warm_caches returns\");\n}\n\nint main() { warm_caches(); }",
       "options": [
-        "`a` then `b`",
-        "`b` then `a`, because the second task does not sleep",
-        "`a` and `b` in an unspecified order",
-        "Possibly nothing, because `main` may return before either task runs"
+        "`warm_caches returns` first, then the two warm-ups in an unspecified order",
+        "`prices warmed`, `symbols warmed`, `warm_caches returns`",
+        "`symbols warmed`, `prices warmed`, `warm_caches returns`, because the second task does not sleep",
+        "The two warm-ups in an unspecified order, then `warm_caches returns`"
       ],
-      "answer": 0,
-      "explanation": "Each call returns a temporary future that is destroyed at the end of its full-expression. Because that future is the last reference to a shared state created by `std::async` with a launched thread, the thread's completion synchronizes with the return from that release, so the destructor waits for the first task before the second call starts. The two tasks therefore run one after the other. The tempting `b` then `a` assumes the futures can be dropped without waiting, which is true only of futures from promises and packaged tasks. Compilers warn here because `std::async` is `[[nodiscard]]` since C++20, but the code is valid.",
+      "answer": 1,
+      "explanation": "Each call returns a temporary future that is destroyed at the end of its full-expression. It is the last reference to a state whose thread was launched by `std::async`, and that thread's completion synchronizes with the release, so the destructor waits for the task. The first warm-up therefore finishes before the second starts, and both finish before the final `puts`. The cast to `void` silences the warning but not the wait; keeping the futures in named variables is what gives concurrency.",
       "refs": [
         "[futures.async]",
         "[futures.state]",
@@ -77,16 +77,16 @@
     {
       "id": "futures-promises-and-async-default-policy-poll",
       "kind": "tricky",
-      "prompt": "Which statement about this loop is correct?",
-      "code": "#include <chrono>\n#include <future>\n\nint main() {\n  using namespace std::chrono_literals;\n  auto f = std::async([] { return 42; });\n  while (f.wait_for(10ms) != std::future_status::ready) {\n    // do other work\n  }\n  return f.get();\n}",
+      "prompt": "A game shows a spinner while level assets load, polling the future once per frame. On one platform the loading screen never goes away. Which diagnosis is correct?",
+      "code": "#include <chrono>\n#include <future>\n#include <string>\n#include <vector>\n\nstd::vector<std::string> load_level_assets() { return {\"tiles.png\", \"music.ogg\"}; }\nvoid draw_spinner() {}\n\nint main() {\n  using namespace std::chrono_literals;\n  auto assets = std::async(load_level_assets);\n  while (assets.wait_for(0ms) != std::future_status::ready) {\n    draw_spinner();   // one frame\n  }\n  return static_cast<int>(assets.get().size());\n}",
       "options": [
-        "It always ends, because the default policy is `std::launch::async`",
-        "It may never end: if the implementation chose deferred execution, `wait_for` returns `deferred` and never runs the function",
-        "It always ends, because `wait_for` runs a deferred function when it is called",
-        "It is undefined behavior to call `wait_for` on a future from `std::async`"
+        "That platform's library is non-conforming: with no policy argument `std::async` must start a thread",
+        "A zero timeout never lets the worker report readiness; `wait_for(16ms)` would fix it",
+        "The implementation may choose deferred execution; then `wait_for` returns `future_status::deferred` every frame and nothing ever runs the loader",
+        "Calling `wait_for` repeatedly on the same future is undefined behavior"
       ],
-      "answer": 1,
-      "explanation": "With no policy argument, `std::async` uses `launch::async | launch::deferred` and the implementation may pick either. A deferred function only runs on a call to `get` or a non-timed `wait`; the timed waits just return `future_status::deferred`. So if deferred is chosen, the loop condition never becomes false. Mainstream implementations usually launch a thread here, which is why the first option is tempting, but the standard does not require it.",
+      "answer": 2,
+      "explanation": "With no policy, `std::async` uses `launch::async | launch::deferred`, and the implementation may pick either. A deferred function runs only when `get` or a non-timed `wait` is called; the timed waits return `future_status::deferred` at once and never run it, so the loop condition stays true forever. The fix is to pass `std::launch::async` explicitly, or to treat `deferred` as a reason to call `get`. The timeout length is irrelevant, and mainstream libraries usually launching a thread is a habit, not a requirement.",
       "refs": [
         "[futures.async]",
         "[futures.unique.future]"
@@ -95,16 +95,16 @@
     {
       "id": "futures-promises-and-async-packaged-task-twice",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::packaged_task<int()> task([] { return 7; });\n  auto f = task.get_future();\n  task();\n  try {\n    task();\n  } catch (const std::future_error& e) {\n    std::cout << (e.code() == std::future_errc::promise_already_satisfied);\n  }\n  std::cout << f.get() << '\\n';\n}",
+      "prompt": "A patch to the reconciliation job adds a \"retry\" that simply calls the same `packaged_task` again. What does this program print?",
+      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::packaged_task<int()> reconcile([] { return 7; });   // rows fixed\n  auto done = reconcile.get_future();\n  reconcile();\n  try {\n    reconcile();   // the retry\n  } catch (const std::future_error& e) {\n    std::cout << (e.code() == std::future_errc::promise_already_satisfied);\n  }\n  std::cout << done.get() << '\\n';\n}",
       "options": [
-        "`7`: the second call just recomputes into the same state",
-        "`07`",
         "`17`",
-        "`1` and then `get()` throws, because the second call broke the state"
+        "`7`: the retry recomputes into the same state",
+        "`07`",
+        "`1`, then `done.get()` throws because the retry broke the state"
       ],
-      "answer": 2,
-      "explanation": "The first call stores 7 and makes the shared state ready. A second call would have to store into a state that is already satisfied, so it throws `future_error` with `promise_already_satisfied` and prints `1`. The stored 7 is unaffected, so `f.get()` returns it. To run a task again you must call `reset()`, which creates a new shared state and requires a new future.",
+      "answer": 0,
+      "explanation": "The first call stores 7 and makes the shared state ready. The retry would have to store into a state that is already satisfied, so it throws `future_error` with `promise_already_satisfied`, and `1` is printed. The stored 7 is untouched, so `done.get()` returns it on the same line. A real retry needs `reset()`, which abandons the old state, creates a new one and requires a new `get_future()`.",
       "refs": [
         "[futures.task.members]",
         "[futures.errors]"
@@ -113,16 +113,16 @@
     {
       "id": "futures-promises-and-async-get-twice",
       "kind": "standardese",
-      "prompt": "What does the C++23 standard say about the second `f.get()`?",
-      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::future<int> f = std::async(std::launch::async, [] { return 1; });\n  std::cout << f.get() << '\\n';\n  std::cout << f.get() << '\\n';\n}",
+      "prompt": "A reviewer questions the second `rows.get()` below. Its author says \"the second read just throws `no_state`, so the catch is our 'already consumed' signal\", and it does print that with libstdc++. What does the C++23 standard say about the second `get()`?",
+      "code": "#include <future>\n#include <iostream>\n\nint main() {\n  std::future<int> rows = std::async(std::launch::async, [] { return 1; });\n  std::cout << rows.get() << '\\n';\n  try {\n    std::cout << rows.get() << '\\n';\n  } catch (const std::future_error&) {\n    std::cout << \"already consumed\\n\";\n  }\n}",
       "options": [
         "It returns 1 again, because the value stays in the shared state",
-        "It is required to throw `future_error` with `no_state`",
-        "Undefined behavior",
-        "It is ill-formed, because `get` may be called only once"
+        "It is required to throw `future_error` with `no_state`, so the author is right",
+        "It is ill-formed, because `get` may be called only once",
+        "Undefined behavior"
       ],
-      "answer": 2,
-      "explanation": "`future::get` releases the shared state, so afterwards `valid()` is false. [futures.unique.future] says that calling any member other than the destructor, move assignment, `share` or `valid` on such a future is undefined. Throwing `future_error` with `no_state` is only recommended practice, which libstdc++ follows, so it is not a guarantee. Returning the value again is what `shared_future::get` does.",
+      "answer": 3,
+      "explanation": "`future::get` releases the shared state, so afterwards `valid()` is false. [futures.unique.future] makes calling any member other than the destructor, move assignment, `share` or `valid` on such a future undefined. Throwing `future_error` with `no_state` is only recommended practice, which libstdc++ follows, so the author's catch relies on one implementation. Code that needs to know should test `rows.valid()`, and code that reads repeatedly should use `shared_future`.",
       "refs": [
         "[futures.unique.future]"
       ]
@@ -130,15 +130,15 @@
     {
       "id": "futures-promises-and-async-which-dtor-blocks",
       "kind": "standardese",
-      "prompt": "Under the C++23 standard, which future's destructor may block waiting for unfinished work?",
+      "prompt": "A report builder keeps a `std::vector<std::future<Report>>` filled from several sources, and a colleague claims that destroying the vector never waits, \"because futures just drop their reference\". Under C++23, which element's destructor may block waiting for unfinished work?",
       "options": [
         "Any `std::future` whose shared state is not yet ready",
-        "The last future referring to a state from `std::async` called with `std::launch::deferred`",
-        "A future obtained from a `std::packaged_task` that is running on another thread",
-        "The last future or shared_future referring to a not-yet-ready state created by `std::async` that launched a thread"
+        "The last future referring to a not-yet-ready state created by `std::async` that launched a thread",
+        "A future obtained from a `std::packaged_task` that is still running on a worker thread",
+        "The last future referring to a state from `std::async` called with `std::launch::deferred`"
       ],
-      "answer": 3,
-      "explanation": "[futures.async] requires the completion of a thread launched by `std::async` to synchronize with the return of the last function that releases the shared state, if no one has observed readiness first, which forces that release to wait. No such rule exists for promises or packaged tasks, whose futures release their state immediately. A deferred function never runs if nobody calls `get` or `wait`, so its future has nothing to wait for.",
+      "answer": 1,
+      "explanation": "[futures.async] requires the completion of a thread launched by `std::async` to synchronize with the return of the last function that releases the shared state, unless something observed readiness first, so that release must wait. No such rule exists for promises or packaged tasks: their futures release the state at once, even if a worker is still running. A deferred function never runs unless someone calls `get` or `wait`, so its future has nothing to wait for. The colleague is right for every element except those from a thread-launching `std::async`.",
       "refs": [
         "[futures.async]",
         "[futures.state]"

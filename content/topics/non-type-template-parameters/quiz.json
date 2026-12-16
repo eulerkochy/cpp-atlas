@@ -3,16 +3,16 @@
     {
       "id": "non-type-template-parameters-auto-identity",
       "kind": "warmup",
-      "prompt": "What are the values of `A` and `B`?",
-      "code": "#include <type_traits>\n\ntemplate<auto V> struct X {};\n\nconstexpr bool A = std::is_same_v<X<1>, X<2 - 1>>;\nconstexpr bool B = std::is_same_v<X<1>, X<1u>>;",
+      "prompt": "Bug report on an HTTP status helper: the specialization for 404 is never picked, and `main` prints the fallback. A colleague says \"404 and 404u are the same number, so this must be a compiler bug.\" In C++17 or later, what does `main` print, and why?",
+      "code": "#include <cstdio>\n\ntemplate<auto Code> struct HttpReason {\n    static constexpr const char* text = \"Unknown\";\n};\ntemplate<> struct HttpReason<404u> {\n    static constexpr const char* text = \"Not Found\";\n};\n\nint main() {\n    std::puts(HttpReason<404>::text);\n}",
       "options": [
-        "Both are true",
-        "`A` is true, `B` is false",
-        "`A` is false, `B` is false",
-        "Ill-formed: `auto` cannot be the type of a template parameter"
+        "`Not Found`: the values are equal, so `404` selects the `404u` specialization",
+        "`Unknown`: the `auto` parameter deduces `int` for `404`, and `HttpReason<404>` is a different specialization from `HttpReason<404u>`",
+        "Nothing: ill-formed, because an explicit specialization must use the type the primary template's parameter was declared with",
+        "Nothing: ill-formed, because `404` and `404u` make the choice of specialization ambiguous"
       ],
       "answer": 1,
-      "explanation": "`2 - 1` is the `int` value 1, so `A` names the same specialization twice. For `X<1u>` the placeholder deduces `unsigned int`, and template-argument equivalence requires the same type as well as the same value, so `B` is false. `auto` parameters have been allowed since C++17.",
+      "explanation": "With `template<auto Code>` the parameter's type is deduced from each argument, so `404u` gives a parameter of type `unsigned int` and `404` one of type `int`. Template-argument equivalence requires the same type as well as the same value, so `HttpReason<404>` uses the primary template. The value comparison the colleague has in mind never happens: the two argument lists simply name different specializations. Specializing for `404` (or declaring the parameter as `int`) fixes it.",
       "refs": [
         "[temp.type]",
         "[temp.param]",
@@ -22,16 +22,16 @@
     {
       "id": "non-type-template-parameters-string-literal",
       "kind": "warmup",
-      "prompt": "Which line is ill-formed in C++23?",
-      "code": "template<const char* P> struct Tag {};\n\nconstexpr char name[] = \"hi\";\n\nTag<name> a;      // #1\nTag<\"hi\"> b;      // #2\nTag<nullptr> c;   // #3",
+      "prompt": "A logger names its channels with a pointer NTTP, and `Logger<\"net\"> net_log;` fails to compile. Four fixes are proposed in review. Which one actually compiles in C++23?",
+      "code": "template<const char* Channel> class Logger { /* ... */ };\n\n// Logger<\"net\"> net_log;   // error",
       "options": [
-        "#1, because `name` has internal linkage",
-        "#3, because a null pointer is not an object address",
-        "None of them since C++17",
-        "#2, because a pointer argument cannot designate a string literal"
+        "`Logger<static_cast<const char*>(\"net\")> net_log;`, so the argument is a pointer constant expression rather than an array",
+        "`constexpr const char* net_channel = \"net\";` at namespace scope, then `Logger<net_channel> net_log;`",
+        "Change the parameter to `template<const char (&Channel)[4]>` so the literal binds by reference",
+        "`constexpr char net_channel[] = \"net\";` at namespace scope, then `Logger<net_channel> net_log;`"
       ],
       "answer": 3,
-      "explanation": "[temp.arg.nontype] forbids a pointer or reference argument from referring to a string literal, a temporary, a `typeid` result or `__func__`, so #2 is ill-formed. Internal linkage has been enough since C++11 and no linkage is needed since C++17, so #1 is fine, and a null pointer value is a valid argument for a pointer parameter. Pass text through a class-type parameter that stores the characters instead.",
+      "explanation": "[temp.arg.nontype] forbids a pointer or reference template argument from designating a string literal, however the pointer is obtained. The cast and the `const char*` variable both still point into the literal, and a reference parameter cannot bind to it either, so GCC and Clang reject all three. A named `constexpr char` array is its own object with static storage duration, so its address is a valid argument.",
       "refs": [
         "[temp.arg.nontype]"
       ]
@@ -39,16 +39,16 @@
     {
       "id": "non-type-template-parameters-fixed-string",
       "kind": "warmup",
-      "prompt": "In C++20, what does this program print?",
-      "code": "#include <cstddef>\n#include <cstdio>\n\ntemplate<std::size_t N> struct fixed_string {\n  char data[N];\n  constexpr fixed_string(const char (&s)[N]) {\n    for (std::size_t i = 0; i < N; ++i) data[i] = s[i];\n  }\n};\n\ntemplate<fixed_string S> struct Name {\n  static constexpr const char* get() { return S.data; }\n};\n\nint main() { std::puts(Name<\"ok\">::get()); }",
+      "prompt": "A metrics library names counters with string NTTPs. In review, someone objects that string literals cannot be template arguments and that `Name.data` will dangle after `name()` returns. In C++20, what does this program do?",
+      "code": "#include <cstddef>\n#include <cstdio>\n\ntemplate<std::size_t N> struct fixed_string {\n    char data[N];\n    constexpr fixed_string(const char (&s)[N]) {\n        for (std::size_t i = 0; i < N; ++i) data[i] = s[i];\n    }\n};\n\ntemplate<fixed_string Name> struct Counter {\n    static constexpr const char* name() { return Name.data; }\n};\n\nint main() {\n    std::puts(Counter<\"requests_total\">::name());\n}",
       "options": [
-        "`ok`",
-        "Nothing: ill-formed because string literals cannot be template arguments",
-        "Nothing: ill-formed because `fixed_string` has a user-provided constructor",
-        "Undefined behavior: `S.data` dangles after `get` returns"
+        "Ill-formed: a string literal cannot be a template argument",
+        "Ill-formed: `fixed_string` has a user-provided constructor, so it is not a structural type",
+        "Prints `requests_total`",
+        "Undefined behavior: `Name.data` is a copy local to the call and dangles after `name()` returns"
       ],
-      "answer": 0,
-      "explanation": "The parameter is a placeholder for a deduced class type, so `fixed_string<3>` is deduced from `\"ok\"` and the class copies the characters. The string-literal ban applies to pointer and reference arguments, not to a class value built from a literal, and user-provided constructors are fine in a structural type. `S` names a template parameter object with static storage duration, so the returned pointer stays valid.",
+      "answer": 2,
+      "explanation": "The parameter is a placeholder for a deduced class type, so `fixed_string<15>` is deduced from the literal and the class copies the characters into its own array. The string-literal ban covers pointer and reference arguments, not a class value built from a literal, and a user-provided constexpr constructor does not stop a class from being structural. `Name` denotes a template parameter object with static storage duration, so the pointer to its `data` stays valid for the whole program.",
       "refs": [
         "[temp.param]",
         "[temp.arg.nontype]",
@@ -58,34 +58,35 @@
     {
       "id": "non-type-template-parameters-negative-zero",
       "kind": "tricky",
-      "prompt": "In C++20, on an implementation with IEEE 754 `double` (such as any x86-64 or arm64 target), what is the value of `same`?",
-      "code": "#include <type_traits>\n\ntemplate<double D> struct F {};\n\nconstexpr bool same = std::is_same_v<F<0.0>, F<-0.0>>;",
+      "prompt": "A signal-processing module keeps a per-specialization call counter. After a refactor computed one bias with `mirror(0.0)`, the dashboard shows the 0.0 quantizer handling half the traffic it used to. In C++20, with IEEE 754 `double` (any x86-64 or arm64 target), what does this print?",
+      "code": "#include <cstdio>\n\ntemplate<double Bias> struct Quantizer {\n    static inline int calls = 0;\n    static void run() { ++calls; }\n};\n\nconstexpr double mirror(double bias) { return -bias; }\n\nint main() {\n    Quantizer<0.0>::run();\n    Quantizer<mirror(0.0)>::run();\n    std::printf(\"%d\\n\", Quantizer<0.0>::calls);\n}",
       "options": [
-        "`true`, because `0.0 == -0.0`",
-        "`false`",
-        "Ill-formed: floating-point types cannot be template parameters",
-        "Unspecified"
+        "`1`",
+        "`2`, because `-0.0 == 0.0` and both calls hit the same specialization",
+        "Nothing: ill-formed, because a function call cannot be a template argument",
+        "Unspecified: whether the two arguments name the same specialization is up to the implementation"
       ],
-      "answer": 1,
-      "explanation": "For floating-point arguments, [temp.type] requires the values to be identical, not merely equal under `==`. Positive and negative zero compare equal but are different values, so they give two distinct specializations. Floating-point parameters are allowed since C++20, so the third option describes C++17.",
+      "answer": 0,
+      "explanation": "`mirror(0.0)` is a constant expression with value `-0.0`, and [temp.type] treats floating-point arguments as equivalent only when their values are identical, not when they compare equal with `==`. Positive and negative zero are different values, so `Quantizer<mirror(0.0)>` is a separate specialization with its own `calls`, and `Quantizer<0.0>::calls` is 1. A constexpr function call is a perfectly good argument, since any converted constant expression is accepted.",
       "refs": [
         "[temp.type]",
-        "[temp.param]"
+        "[temp.param]",
+        "[expr.const]"
       ]
     },
     {
       "id": "non-type-template-parameters-int-to-double",
       "kind": "tricky",
-      "prompt": "In C++20, is this well-formed?",
-      "code": "template<double D> struct Scale {};\n\nScale<1> s;",
+      "prompt": "An audio mixer had `GainStage<1.0> master;`. A refactor introduced a named constant, and now the build fails. Which diagnosis is right (C++20)?",
+      "code": "template<double Gain> struct GainStage {};\n\nconstexpr int kUnity = 1;\n\nGainStage<kUnity> master;  // was: GainStage<1.0> master;",
       "options": [
-        "Well-formed: 1 converts exactly to 1.0",
-        "Ill-formed: integral-to-floating conversions are not allowed in a converted constant expression",
-        "Well-formed, but `Scale<1>` and `Scale<1.0>` are different types",
-        "Ill-formed: floating-point parameters require a floating-point literal with a suffix"
+        "The conversion from `int` to `double` is a narrowing conversion, which is never allowed in a template argument",
+        "It is actually well-formed: 1 converts exactly to 1.0, so `GainStage<kUnity>` names the same type as `GainStage<1.0>`; the error must come from elsewhere",
+        "The argument must be a converted constant expression, which does not allow integral-to-floating conversions at all; write `static_cast<double>(kUnity)` or make `kUnity` a `double`",
+        "Only literals may be arguments for a floating-point parameter, not named constants"
       ],
-      "answer": 1,
-      "explanation": "An NTTP argument must be a converted constant expression of the parameter type, and [expr.const] allows only a short list of conversions: non-narrowing integral conversions and promotions, floating-point promotions and exact floating-point conversions, and a few pointer conversions. A floating-integral conversion is not on the list, even though 1 is exactly representable, so the program is ill-formed. GCC and Clang both reject it; write `Scale<1.0>`.",
+      "answer": 2,
+      "explanation": "[expr.const] permits only a short list of conversions in a converted constant expression: non-narrowing integral promotions and conversions, floating-point promotions and exact floating-point conversions, and some pointer conversions. Floating-integral conversions are not on the list, so even the exact value 1 is rejected, and `GainStage<1>` would fail the same way. It is not a narrowing error: a constant 1 converted to `double` is not narrowing. A named constexpr variable is fine once its type is `double`.",
       "refs": [
         "[expr.const]",
         "[temp.arg.nontype]"
@@ -94,16 +95,16 @@
     {
       "id": "non-type-template-parameters-parameter-object",
       "kind": "tricky",
-      "prompt": "In C++20, what does this program print?",
-      "code": "#include <cstdio>\n\nstruct P { int x; };\n\ntemplate<P V> const P* f() { return &V; }\ntemplate<P V> const P* g() { return &V; }\n\nint main() {\n  std::printf(\"%d\\n\", f<P{1}>() == g<P{1}>());\n}",
+      "prompt": "A rate limiter exposes policies through function templates that return a pointer to their class-type NTTP. A reviewer flags `return &R;` as \"a pointer to a template parameter, which is a temporary\". In C++20, what does this program do?",
+      "code": "#include <cstdio>\n\nstruct RateLimit { int per_second; int burst; };\n\ntemplate<RateLimit R> const RateLimit* api_policy() { return &R; }\ntemplate<RateLimit R> const RateLimit* login_policy() { return &R; }\n\nint main() {\n    const RateLimit* a = api_policy<RateLimit{100, 20}>();\n    const RateLimit* b = login_policy<RateLimit{100, 20}>();\n    std::printf(\"%d %d\\n\", a == b, a->burst);\n}",
       "options": [
-        "`0`: each function template has its own copy of the argument",
+        "Prints `0 20`: each function template has its own copy of the argument",
         "Ill-formed: a template parameter is a prvalue and has no address",
-        "Undefined behavior: the pointer dangles after `where` returns",
-        "`1`"
+        "Undefined behavior: `a` and `b` dangle once the calls return",
+        "Prints `1 20`"
       ],
       "answer": 3,
-      "explanation": "A class-type NTTP names a template parameter object of type `const P` with static storage duration, and no two such objects are template-argument-equivalent, so `f<P{1}>` and `g<P{1}>` both refer to the one object for the value `P{1}`. Taking the address is fine because, unlike a scalar NTTP, the name is an lvalue. The prvalue rule in the second option applies to `template<int N>`, where `&N` is ill-formed.",
+      "explanation": "For a class-type NTTP, the name `R` denotes a template parameter object: an lvalue of type `const RateLimit` with static storage duration. There is one such object per distinct value across the whole program, so both templates return the address of the same object and nothing dangles. The prvalue rule the reviewer is thinking of applies to scalar parameters such as `template<int N>`, where `&N` is ill-formed.",
       "refs": [
         "[temp.param]",
         "[temp.type]"
@@ -112,16 +113,16 @@
     {
       "id": "non-type-template-parameters-structural",
       "kind": "standardese",
-      "prompt": "Under C++20 rules, which of these class types can be the type of a non-type template parameter?",
-      "code": "struct A { int v; constexpr A(int x) : v(x) {} };\nclass B { int v = 0; public: constexpr B() = default; };\nstruct C { mutable int v; };\nstruct D : private A { constexpr D() : A(0) {} };",
+      "prompt": "For a serial driver, a colleague proposes making each of these config types the type of a non-type template parameter (`template<T V> struct Driver {};`), arguing \"they're all literal types, so they all work\". Under C++20 rules, which ones can actually be NTTP types?",
+      "code": "struct Baud { int rate; constexpr Baud(int r) : rate(r) {} };\nclass Port { int id = 0; public: constexpr Port() = default; };\nstruct Stats { mutable int hits; };\nstruct SerialCfg : private Baud { constexpr SerialCfg() : Baud(9600) {} };\n\n// Proposed for each type T above: template<T V> struct Driver {};",
       "options": [
-        "Only `A`",
-        "`A` and `B`",
-        "`A` and `D`",
-        "All four, since each is a literal type"
+        "All four, since each is a literal type",
+        "Only `Baud`",
+        "`Baud` and `Port`",
+        "`Baud` and `SerialCfg`"
       ],
-      "answer": 0,
-      "explanation": "A structural class type must be a literal class whose bases and non-static data members are all public and non-mutable, with structural types. `A` qualifies; its user-provided constexpr constructor does not matter. `B` has a private member, `C` a mutable one, and `D` a private base, so none of them is structural even though all are literal types.",
+      "answer": 1,
+      "explanation": "[temp.param] requires a structural class: a literal class whose bases and non-static data members are all public and non-mutable, and of structural type. `Baud` qualifies; its user-provided constexpr constructor does not matter. `Port` has a private member, `Stats` a mutable one and `SerialCfg` a private base, so all three are rejected even though each is a literal type.",
       "refs": [
         "[temp.param]",
         "[basic.types.general]"
@@ -130,16 +131,16 @@
     {
       "id": "non-type-template-parameters-subobject",
       "kind": "standardese",
-      "prompt": "In which standard versions is `Slot<&arr[1]>` a valid template argument?",
-      "code": "template<int* P> struct Slot {};\nint arr[3];\n\nSlot<&arr[1]> s;",
+      "prompt": "Firmware maps register fields with a pointer NTTP. The project builds as C++17, and a colleague says `RegisterField<&regs[2]>` is fine \"because C++17 allows any constant expression as a pointer argument\". Which standard versions accept this argument?",
+      "code": "template<int* Reg> struct RegisterField {};\n\nint regs[4];\n\nRegisterField<&regs[2]> status_field;",
       "options": [
         "C++20 and later",
         "C++17 and later",
         "C++11 and later",
-        "None: array elements can never be template arguments"
+        "None: an array element can never be a template argument"
       ],
       "answer": 0,
-      "explanation": "Before C++17 a pointer argument had to be the address of a complete object with linkage, which an array element is not. C++17 accepted any constant expression but still excluded pointers to subobjects. C++20 lifted that exclusion, keeping only the bans on temporaries, string literals, `typeid` results, `__func__` and their subobjects, so the argument is valid from C++20 on.",
+      "explanation": "Before C++17 a pointer argument had to be spelled as the address of a complete object with linkage, which an array element is not. C++17 did accept any constant expression, but it still excluded pointers to subobjects, so the colleague's rule is only half the story. C++20 lifted that exclusion, keeping only the bans on temporaries, string literals, `typeid` results, `__func__` and their subobjects. GCC and Clang reject the line in C++17 mode and accept it in C++20.",
       "refs": [
         "[temp.arg.nontype]"
       ]

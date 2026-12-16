@@ -3,16 +3,16 @@
     {
       "id": "access-control-and-friends-private-overload",
       "kind": "warmup",
-      "prompt": "Is the definition of `g` well-formed?",
-      "code": "struct S {\n  void f(int);\nprivate:\n  void f(double);\n};\n\nvoid g(S& s) { s.f(1.0); }",
+      "prompt": "A teammate made the `double` overload of `Metrics::record` private, saying \"outside callers will just fall back to the public `long` overload\". What happens when `on_request` is compiled?",
+      "code": "class Metrics {\npublic:\n  void record(long count);\nprivate:\n  void record(double seconds);  // internal: only flush() should use it\n};\n\nvoid on_request(Metrics& m, double elapsed) {\n  m.record(elapsed);\n}",
       "options": [
-        "Well-formed: `f(double)` is private, so `f(int)` is called after converting `1.0`",
-        "Ill-formed: overload resolution selects the private `f(double)`",
-        "Ill-formed: the call is ambiguous between the two overloads",
-        "Undefined behavior: a private member function is called from outside the class"
+        "It compiles and calls `record(long)`, converting `elapsed` because the private overload is not viable here",
+        "It compiles and calls `record(double)`: access is only checked for calls made through `this`",
+        "It is ill-formed: overload resolution picks `record(double)`, and only then is it found to be private",
+        "It is ill-formed: the call is ambiguous between the two overloads"
       ],
-      "answer": 1,
-      "explanation": "Access is checked after overload resolution. `f(double)` is an exact match and wins; then the compiler finds it is private in this context and the program is ill-formed. Access never removes a candidate, so the first option, which is what many people expect, describes a rule C++ does not have. There is no ambiguity because the exact match beats the floating-integral conversion.",
+      "answer": 2,
+      "explanation": "Access is checked after overload resolution. `record(double)` is an exact match, so it wins; the compiler then sees that it is private in this context and rejects the call. Access never removes a candidate, so the teammate's fallback to `record(long)` is a rule C++ does not have. There is no ambiguity, because an exact match beats a floating-integral conversion.",
       "refs": [
         "[over.match.general]",
         "[class.access.general]"
@@ -21,16 +21,16 @@
     {
       "id": "access-control-and-friends-not-inherited",
       "kind": "warmup",
-      "prompt": "Which member function is ill-formed?",
-      "code": "class A { int secret = 1; friend class B; };\n\nclass B {\npublic:\n  int f(A& a) { return a.secret; }\n};\n\nclass C : public B {\npublic:\n  int g(A& a) { return a.secret; }\n};",
+      "prompt": "`Account` already grants friendship to `AuditLog`. Someone adds `ComplianceLog`, derived from `AuditLog`, and the build breaks. Which function does the compiler reject?",
+      "code": "class Account {\n  long balance_cents = 0;\n  friend class AuditLog;\n};\n\nclass AuditLog {\npublic:\n  long snapshot(const Account& a) { return a.balance_cents; }\n};\n\nclass ComplianceLog : public AuditLog {\npublic:\n  long check(const Account& a) { return a.balance_cents; }\n};",
       "options": [
-        "Neither: `C` inherits `B`'s friendship",
-        "Only `B::f`, because a friend class must be declared before `A`",
-        "Both, because `secret` is private",
-        "Only `C::g`"
+        "Only `ComplianceLog::check`",
+        "Only `AuditLog::snapshot`, because `AuditLog` is used in the friend declaration before it is defined",
+        "Both, because `balance_cents` is private to `Account`",
+        "Neither: `ComplianceLog` inherits `AuditLog`'s friendship"
       ],
-      "answer": 3,
-      "explanation": "Friendship is not inherited: `A` granted access to `B`, and a class derived from `B` gets none of it, so `C::g` is ill-formed. `B::f` is fine because `B`'s member functions have the same access as `A`'s own members, and a friend declaration may name a class that is declared later. The tempting first option treats friendship like a member that a derived class inherits, which it is not.",
+      "answer": 0,
+      "explanation": "Friendship is not inherited: `Account` granted access to `AuditLog`'s members, and a class derived from `AuditLog` gets none of it, so `ComplianceLog::check` is ill-formed. `AuditLog::snapshot` is fine, and a friend declaration may name a class that is defined later. The usual fix is for `check` to call the inherited `snapshot`, which keeps the access decision inside the friend.",
       "refs": [
         "[class.friend]"
       ]
@@ -38,16 +38,16 @@
     {
       "id": "access-control-and-friends-private-override",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct B { virtual void f() { std::puts(\"B\"); } };\nclass D : public B { void f() override { std::puts(\"D\"); } };\n\nint main() {\n  D d;\n  B& b = d;\n  b.f();\n}",
+      "prompt": "In review, a comment on `Button` says: \"`render` is private here, so drawing through a `Widget&` will silently fall back to `Widget::render`.\" What does this program actually print?",
+      "code": "#include <cstdio>\n\nstruct Widget {\n  virtual ~Widget() = default;\n  virtual void render() { std::puts(\"widget\"); }\n};\n\nclass Button : public Widget {\n  void render() override { std::puts(\"button\"); }\n};\n\nint main() {\n  Button ok;\n  Widget& w = ok;\n  w.render();\n}",
       "options": [
-        "`B`, because `D::f` is private and cannot be called",
-        "`D`",
-        "Nothing: the program is ill-formed because an override may not be less accessible",
-        "Undefined behavior"
+        "`widget`, because the private override cannot be reached from `main`",
+        "Nothing: an override may not be less accessible than the function it overrides",
+        "Nothing: `w.render()` calls the private `Button::render`, so it is ill-formed",
+        "`button`"
       ],
-      "answer": 1,
-      "explanation": "Access for a virtual call is checked on the name in the call expression, using the static type: `b.f()` names `B::f`, which is public. The call then dispatches to the final overrider, `D::f`, and prints `D`. An override may have any access; only `d.f()` would be ill-formed. Access never changes which function a virtual call reaches.",
+      "answer": 3,
+      "explanation": "Access for a virtual call is checked on the name in the call expression, using its static type: `w.render()` names `Widget::render`, which is public. The call then dispatches to the final overrider, `Button::render`, and prints `button`. Access never changes which function a virtual call reaches, and an override may have any access; only `ok.render()` would be rejected.",
       "refs": [
         "[class.access.virt]",
         "[class.virtual]"
@@ -56,16 +56,16 @@
     {
       "id": "access-control-and-friends-protected-through-base",
       "kind": "tricky",
-      "prompt": "Which member function of `Derived` is ill-formed?",
-      "code": "struct Base { protected: int x = 0; };\n\nstruct Derived : Base {\n  int a()            { return x; }\n  int b(Derived& d)  { return d.x; }\n  int c(Base& o)     { return o.x; }\n};",
+      "prompt": "A game's `Player` class adds three healing helpers that touch the protected `hp` of `Entity`. Which of them does the compiler reject?",
+      "code": "struct Entity {\nprotected:\n  int hp = 100;\n};\n\nstruct Player : Entity {\n  void heal_self()             { hp += 10; }\n  void heal_ally(Player& p)    { p.hp += 10; }\n  void heal_any(Entity& e)     { e.hp += 10; }\n};",
       "options": [
-        "Only `c`",
-        "Only `b`, because `d` might be a different object",
-        "`b` and `c`, since both access another object's protected member",
-        "None of them"
+        "None: all three are members of a class derived from `Entity`",
+        "Only `heal_ally`, because `p` may be a different object",
+        "Only `heal_any`",
+        "`heal_ally` and `heal_any`, since both touch another object's protected member"
       ],
-      "answer": 0,
-      "explanation": "A protected non-static member of `Base` may be used in `Derived` only through an object expression of type `Derived` or a class derived from it. `a` uses `this->x` and `b` uses a `Derived&`, so both are fine, even though `d` is another object. `c` goes through a plain `Base&`, which might be a sibling class's object, so the extra protected check makes it ill-formed.",
+      "answer": 2,
+      "explanation": "Inside `Player`, a protected non-static member of `Entity` may be used only through an object expression of type `Player` or a class derived from it. `heal_self` uses `this->hp` and `heal_ally` uses a `Player&`, so both are fine even though `p` is another object. `heal_any` goes through a plain `Entity&`, which might be a `Monster` or some other sibling class, so the extra protected check rejects it.",
       "refs": [
         "[class.protected]"
       ]
@@ -73,16 +73,16 @@
     {
       "id": "access-control-and-friends-injected-name",
       "kind": "tricky",
-      "prompt": "Is the definition of `C::f` well-formed?",
-      "code": "struct A {};\nstruct B : private A {};\n\nstruct C : B {\n  void f() { A a; (void)a; }\n};",
+      "prompt": "To hide `Buffer`'s API, a refactor changed `Stream` from public to private inheritance. Now `FileStream::reset` fails with \"'Buffer' is a private member of 'Buffer'\". Which fix is correct?",
+      "code": "struct Buffer {};\nstruct Stream : private Buffer {};   // was: public Buffer\n\nstruct FileStream : Stream {\n  void reset() { Buffer scratch; (void)scratch; }\n};",
       "options": [
-        "Well-formed: `A` is a public namespace-scope struct",
-        "Ill-formed: a class cannot use a type that its base inherits privately",
-        "Ill-formed: `A` finds the injected-class-name inherited through `B`, which is private",
-        "Well-formed, but `a` has type `B::A`, a distinct type"
+        "Revert to public inheritance: a class that a base inherits privately cannot be named in further-derived classes at all",
+        "Write `::Buffer scratch;`",
+        "Write `Stream::Buffer scratch;` to make clear which `Buffer` is meant",
+        "Add `friend struct FileStream;` to `Buffer`"
       ],
-      "answer": 2,
-      "explanation": "Every class has its own name injected into its scope as a member. Unqualified lookup inside `C` searches `C`'s bases before the namespace, so `A` finds `A`'s injected-class-name as a member of `B`, where it is private because `B` inherits `A` privately. Writing `::A a;` finds the namespace-scope name and is well-formed, which shows the second option is wrong: the type itself is usable, only that spelling is not.",
+      "answer": 1,
+      "explanation": "Every class has its own name injected into its scope as a member, and unqualified lookup inside `FileStream` searches the bases before the namespace, so `Buffer` finds the injected-class-name as a member of `Stream`, where it is private. `::Buffer` finds the namespace-scope name, which is public, so the type is perfectly usable; only that spelling is blocked. `Stream::Buffer` names the same private member, and a friendship granted by `Buffer` does not help, because the obstacle is that `Buffer` is a private base of `Stream`.",
       "refs": [
         "[class.pre]",
         "[class.access.base]",
@@ -92,16 +92,16 @@
     {
       "id": "access-control-and-friends-hidden-friend",
       "kind": "tricky",
-      "prompt": "Which calls in `main` are well-formed?",
-      "code": "namespace n {\nstruct V {\n  int v;\n  friend void show(V) {}\n};\n}\n\nint main() {\n  n::V a{1};\n  show(a);     // #1\n  n::show(a);  // #2\n}",
+      "prompt": "A teammate turns `to_string(Price)` from a namespace-scope function into a hidden friend to keep it out of unrelated overload sets. Which call site stops compiling?",
+      "code": "#include <string>\n\nnamespace fin {\nstruct Price {\n  long cents;\n  friend std::string to_string(Price p) { return std::to_string(p.cents); }\n};\n}\n\nstd::string label(fin::Price p)  { return to_string(p); }       // #1\nstd::string ticker(fin::Price p) { return fin::to_string(p); }  // #2",
       "options": [
-        "Only #1",
-        "Both: `show` is a member of namespace `n`",
+        "Neither: `to_string` is still a member of namespace `fin`",
         "Only #2",
-        "Neither: a friend defined in a class is a member function of that class"
+        "Only #1, because unqualified lookup from the global namespace cannot see into `fin`",
+        "Both: a friend defined in a class is a member function of that class"
       ],
-      "answer": 0,
-      "explanation": "A friend function first declared in a class is a member of the enclosing namespace, but it is not visible to ordinary or qualified lookup; only argument-dependent lookup finds it, through the associated class `V`. So #1 works and #2 is ill-formed. The second option is half right: `show` really does belong to `n`, it just cannot be named that way until it is also declared at namespace scope.",
+      "answer": 1,
+      "explanation": "A friend function first declared in a class belongs to the enclosing namespace, but ordinary and qualified lookup cannot find it; only argument-dependent lookup can, through the associated class `Price`. So #1 works by ADL and #2 is ill-formed. The first option is half right: `to_string` really is a member of `fin`, it just cannot be named that way unless it is also declared at namespace scope.",
       "refs": [
         "[class.friend]",
         "[basic.lookup.argdep]"
@@ -110,16 +110,16 @@
     {
       "id": "access-control-and-friends-explicit-instantiation",
       "kind": "standardese",
-      "prompt": "In C++23, what does this program do?",
-      "code": "#include <cstdio>\n\nclass Vault { int gold = 7; };\n\ntemplate<int Vault::* P>\nstruct Thief { friend int Vault::* steal() { return P; } };\n\nint Vault::* steal();\ntemplate struct Thief<&Vault::gold>;\n\nint main() { Vault v; std::printf(\"%d\\n\", v.*steal()); }",
+      "prompt": "A unit test reads a private counter with this trick. A colleague insists it cannot compile because `&RateLimiter::tokens_` names a private member. In C++23, what does the program do?",
+      "code": "#include <cstdio>\n\nclass RateLimiter { int tokens_ = 7; };\n\ntemplate<int RateLimiter::* P>\nstruct Peek { friend int RateLimiter::* tokens_ptr() { return P; } };\n\nint RateLimiter::* tokens_ptr();\ntemplate struct Peek<&RateLimiter::tokens_>;\n\nint main() {\n  RateLimiter r;\n  std::printf(\"%d\\n\", r.*tokens_ptr());\n}",
       "options": [
-        "Ill-formed: `&Vault::gold` names a private member",
-        "Undefined behavior: private members may not be read from outside",
-        "Ill-formed: a friend function cannot be defined in a class template",
-        "It prints `7`"
+        "It prints `7`",
+        "It is ill-formed: `&RateLimiter::tokens_` names a private member",
+        "It has undefined behavior: a private member is read from outside the class",
+        "It is ill-formed: a friend function cannot be defined in a class template"
       ],
-      "answer": 3,
-      "explanation": "The usual access checking rules do not apply to names in the declaration of an explicit instantiation, so `&Vault::gold` is allowed as a template argument there. Instantiating `Thief` defines the friend `steal`, which returns that pointer to member, and `v.*steal()` reads `gold`. The first option would be right for an ordinary use such as `Thief<&Vault::gold> t;`. Access is a compile-time rule about names, so nothing here is undefined.",
+      "answer": 0,
+      "explanation": "The usual access checking rules do not apply to names in the declaration of an explicit instantiation, so `&RateLimiter::tokens_` is allowed as a template argument there. Instantiating `Peek` defines the friend `tokens_ptr`, which returns that pointer to member, and `r.*tokens_ptr()` reads the counter. The colleague would be right about an ordinary use such as `Peek<&RateLimiter::tokens_> p;`. Access is a compile-time rule about names, so nothing here is undefined.",
       "refs": [
         "[temp.spec.general]",
         "[temp.explicit]",
@@ -129,16 +129,16 @@
     {
       "id": "access-control-and-friends-nested",
       "kind": "standardese",
-      "prompt": "Which member function is ill-formed?",
-      "code": "class Outer {\n  int x = 0;\n  class Inner {\n    int y = 0;\n  public:\n    int get(Outer& o) { return o.x; }\n  };\npublic:\n  int peek(Inner& i) { return i.y; }\n};",
+      "prompt": "An order book keeps its price levels in a private nested class. A colleague says nested and enclosing classes are \"implicitly friends of each other\". Which member function is ill-formed?",
+      "code": "class OrderBook {\n  int depth_ = 0;\n  class Level {\n    int qty_ = 0;\n  public:\n    int book_depth(OrderBook& b) { return b.depth_; }\n  };\npublic:\n  int level_qty(Level& l) { return l.qty_; }\n};",
       "options": [
-        "Only `Inner::get`: a nested class has no special access to its enclosing class",
-        "Only `Outer::peek`",
+        "Only `Level::book_depth`: a nested class has no special access to its enclosing class",
         "Both",
-        "Neither: enclosing and nested classes are implicitly friends of each other"
+        "Neither, as the colleague says",
+        "Only `OrderBook::level_qty`"
       ],
-      "answer": 1,
-      "explanation": "A nested class is a member of its enclosing class and, since C++11 (CWG 45), has the same access as any other member, so `Inner::get` may read `Outer::x`. The relationship is one-way: [class.access.nest] gives the enclosing class no special access to the nested class's members, so `peek` cannot read `Inner::y` and is ill-formed. The first option describes the C++98 wording, which compilers no longer follow.",
+      "answer": 3,
+      "explanation": "A nested class is a member of its enclosing class and, since C++11 (CWG 45), has the same access as any other member, so `Level::book_depth` may read `depth_`. The relationship is one-way: [class.access.nest] gives the enclosing class no special access to the nested class's members, so `level_qty` cannot read `qty_`. The first option describes the C++98 wording, which compilers no longer follow.",
       "refs": [
         "[class.access.nest]",
         "[class.access.general]"

@@ -55,6 +55,8 @@ static_assert(static_cast<unsigned>(-1) == UINT_MAX); // modular, always was
 
 > **Standardese.** [conv.integral] says that converting an integer to an integer type of width N produces the unique value of the destination type that is congruent to the source modulo 2^N. That sentence covers both signed and unsigned destinations from C++20 on.
 
+::quiz fundamental-types-signed-char-wrap
+
 ## char is three types
 
 `char`, `signed char` and `unsigned char` are three distinct types, even though `char` has the same representation and range as one of the other two. Which one is implementation-defined. On x86-64 Linux and on Apple's arm64 platforms, plain `char` is signed; on arm64 Linux it is unsigned. GCC and Clang let you flip it with `-funsigned-char`, which is a fine way to find code that depends on it.
@@ -69,6 +71,8 @@ bool high_bit(char c) { return c < 0; }  // true for '\xff' only if char is sign
 ```
 
 The character types `char8_t`, `char16_t`, `char32_t` and `wchar_t` are distinct types too, each with an integer type as its underlying type. Their encoding questions belong to the character-types-and-unicode topic; here they matter only for how they promote.
+
+::quiz fundamental-types-char-signedness
 
 ## Integral promotion
 
@@ -94,6 +98,8 @@ static_assert(std::is_same_v<decltype(true + true), int>);  // value 2
 Promotion is why `unsigned short` arithmetic can be undefined. If `int` is 32 bits, both operands of `x * y` become signed `int`, and 65535 times 65535 overflows a signed type.
 
 > **Pitfall.** Multiplying two `unsigned short` or `std::uint16_t` values that are near the top of their range overflows signed `int` on a typical platform. The unsigned operand types do not protect you, because the multiplication happens after promotion. Cast one operand to `unsigned` first, or use `std::uint32_t` from the start.
+
+::quiz fundamental-types-char-plus-char
 
 ## Conversion rank and the usual arithmetic conversions
 
@@ -123,6 +129,8 @@ static_assert(std::is_same_v<decltype(1u + 1ll), long long>);  // step 6 whereve
 
 Mixing an unscoped enumeration with a floating type, or two different enumeration types, was deprecated in C++20 and is ill-formed in C++26.
 
+::quiz fundamental-types-long-vs-unsigned-lp64
+
 ## Signed and unsigned comparison traps
 
 Step 5 means any comparison between a negative `int` and an `unsigned int` or `std::size_t` is wrong. Compilers warn under `-Wsign-compare`, which `-Wall` enables in C++ for GCC. The common shapes are a container's `size()` compared with a signed index, `v.size() - 1` on an empty vector wrapping to the maximum value, and a countdown loop over an unsigned index whose condition `i >= 0` is always true.
@@ -138,6 +146,8 @@ bool safe(int i, const std::vector<int>& v) {
 ```
 
 C++20 added `std::cmp_equal`, `std::cmp_less` and the rest of the family in `<utility>`, which compare the mathematical values of any two standard integer types, and `std::ssize`, which returns a signed size.
+
+::quiz fundamental-types-minus-one-less-than-zero-u
 
 ## bool, fixed-width types and extended floating types
 

@@ -3,16 +3,16 @@
     {
       "id": "simd-data-parallel-types-generator-reduce",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what does this program print?",
-      "code": "#include <simd>\n#include <cstdio>\n\nint main() {\n  std::simd::vec<int, 4> v([](int i) { return i * i; });\n  std::printf(\"%d\\n\", std::simd::reduce(v));\n}",
+      "prompt": "A unit test for an image-blur kernel builds its expected sum of squared tap offsets with the generator constructor (C++26 `<simd>`, N5050). What does the test print?",
+      "code": "#include <simd>\n#include <cstdio>\n\nnamespace simd = std::simd;\n\nint main() {\n  // lane i holds i * i, the squared tap offsets of the kernel\n  simd::vec<int, 4> sq_offsets([](int i) { return i * i; });\n  std::printf(\"%d\\n\", simd::reduce(sq_offsets));\n}",
       "options": [
-        "`14`",
         "`6`",
+        "`14`",
         "`9`",
-        "Nothing; it is ill-formed because the generator must take an `integral_constant` parameter"
+        "Nothing; it is ill-formed because the generator must take an `integral_constant` parameter, not `int`"
       ],
-      "answer": 0,
-      "explanation": "The generator constructor calls the callable once for each lane index `i`, passing `integral_constant<simd-size-type, i>`, which converts implicitly to `int`. So the lanes are 0, 1, 4 and 9. `reduce` with its default `std::plus<>` adds all lanes, giving 14. The answer 6 is the sum of the indices, not of the squares.",
+      "answer": 1,
+      "explanation": "The generator constructor calls the lambda once per lane, passing `integral_constant<simd-size-type, i>`, which converts implicitly to the `int` parameter, so the lanes are 0, 1, 4 and 9. `reduce` with its default `std::plus<>` adds them, giving 14. The tempting 6 is the sum of the indices, not of the squares. (Checked with GCC 16.2's experimental x86 `<simd>`; Clang 21's libc++ has no `<simd>`.)",
       "refs": [
         "[simd.ctor]",
         "[simd.reductions]"
@@ -21,16 +21,16 @@
     {
       "id": "simd-data-parallel-types-mask-in-if",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what happens with this function?",
-      "code": "#include <simd>\n\nusing V = std::simd::vec<float, 4>;\n\nbool smaller(V a, V b) {\n  if (a < b) return true;\n  return false;\n}",
+      "prompt": "A colleague ports a particle system's wall check from one `float` per call to eight particles at a time, and keeps the scalar `if` unchanged. What happens with `any_outside` under C++26 `<simd>`?",
+      "code": "#include <simd>\n\nusing V = std::simd::vec<float, 8>;\n\nbool any_outside(V x, V wall) {\n  if (x > wall) return true;   // unchanged from the scalar version\n  return false;\n}",
       "options": [
-        "It returns true if every lane of `a` is less than the matching lane of `b`",
-        "It returns true if any lane of `a` is less than the matching lane of `b`",
-        "It is ill-formed: `a < b` is a `basic_mask`, which has no conversion to `bool`",
-        "It compiles, but which lanes are tested is implementation-defined"
+        "It is ill-formed: `x > wall` is a `basic_mask`, which has no conversion to `bool`",
+        "It compiles and returns true only if every lane of `x` is beyond `wall`",
+        "It compiles and returns true if any lane of `x` is beyond `wall`",
+        "It compiles, but only lane 0 is tested"
       ],
-      "answer": 2,
-      "explanation": "Comparing two `vec` objects is an element-wise operation that returns `mask_type`, one boolean per lane. `basic_mask` deliberately has no `operator bool`, because \"all lanes\" and \"any lane\" are both plausible meanings. You state which one you want with `all_of(a < b)` or `any_of(a < b)`. For a per-lane choice instead of a branch, use `select`.",
+      "answer": 0,
+      "explanation": "Comparing two `vec` objects is element-wise and yields `mask_type`, one boolean per lane. `basic_mask` deliberately has no conversion to `bool`, because both \"all lanes\" and \"any lane\" are plausible meanings, so the `if` does not compile. The fix states the intent: `return std::simd::any_of(x > wall);` (or `all_of`). For a per-lane choice rather than a branch, use `select`.",
       "refs": [
         "[simd.comparison]",
         "[simd.mask.class]",
@@ -40,16 +40,16 @@
     {
       "id": "simd-data-parallel-types-subscript-assign",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what happens with this code?",
-      "code": "#include <simd>\n\nvoid f() {\n  std::simd::vec<float, 4> v(1.f);\n  v[0] = 5.f;\n}",
+      "prompt": "In an RGBA image filter each pixel is a `vec<float, 4>`. A new contributor adds a helper that forces alpha to 1. What happens under C++26 `<simd>`?",
+      "code": "#include <simd>\n\nusing Pixel = std::simd::vec<float, 4>;   // r, g, b, a\n\nPixel make_opaque(Pixel px) {\n  px[3] = 1.f;                            // force alpha to 1\n  return px;\n}",
       "options": [
-        "Lane 0 becomes 5 and the other lanes stay 1",
-        "All four lanes become 5",
-        "It compiles, but the assignment changes a temporary and has no effect",
-        "It is ill-formed: `operator[]` returns `value_type` by value, which cannot be assigned to"
+        "Lane 3 becomes 1 and the colour lanes are unchanged",
+        "It compiles, but it assigns to a temporary copy, so the returned pixel is unchanged",
+        "It is ill-formed: `operator[]` returns the element by value, and a prvalue `float` cannot be assigned to",
+        "All four lanes become 1, because a scalar assignment broadcasts"
       ],
-      "answer": 3,
-      "explanation": "`basic_vec::operator[]` returns the element as a prvalue of `value_type`. Assigning to a prvalue of a scalar type is ill-formed, so the code does not compile, and the temporary answer is wrong for the same reason. This is intentional, because a lane inside a register is not an addressable object. To change some lanes, build a new vector with `select`, or use a generator.",
+      "answer": 2,
+      "explanation": "`basic_vec::operator[]` returns `value_type` as a prvalue, not a reference, because a lane inside a register is not an addressable object. Assigning to a prvalue of scalar type is ill-formed, so this does not even compile; the \"temporary copy\" answer would be true only for a class-type return. To change one lane, build a new vector, for example `Pixel([&](int i) { return i == 3 ? 1.f : px[i]; })`, or blend with `select`.",
       "refs": [
         "[simd.subscr]",
         "[expr.assign]"
@@ -58,16 +58,16 @@
     {
       "id": "simd-data-parallel-types-int-broadcast",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, which line is ill-formed?",
-      "code": "#include <simd>\n\nusing VF = std::simd::vec<float, 4>;\nusing VD = std::simd::vec<double, 4>;\n\nvoid f(VF vf, VD vd) {\n  auto a = vf * 2.f;   // line A\n  auto b = vd * 2;     // line B\n  auto c = vf * 2;     // line C\n  (void)a; (void)b; (void)c;\n}",
+      "prompt": "An audio engine doubles the gain on its `double` mix bus and its `float` voice path in the same commit. CI rejects one line under C++26 `<simd>`. Which one?",
+      "code": "#include <simd>\n\nusing VoiceBlock = std::simd::vec<float, 8>;\nusing BusBlock   = std::simd::vec<double, 8>;\n\nvoid boost(VoiceBlock& voice, BusBlock& bus) {\n  voice = voice * 2.f;   // line A\n  bus   = bus * 2;       // line B\n  voice = voice * 2;     // line C\n}",
       "options": [
         "Line A only",
         "Line B only",
-        "Line C only",
-        "Lines B and C"
+        "Lines B and C",
+        "Line C only"
       ],
-      "answer": 2,
-      "explanation": "The operands of `basic_vec`'s operators are vectors, so a scalar must be converted by the broadcast constructor. For an arithmetic argument, that constructor requires the conversion to be value-preserving, meaning every value of the source type is representable in the element type. `int` to `double` is value-preserving, but `int` to `float` is not, because `float` cannot represent every 32-bit `int`. So only line C is ill-formed. Writing `2.f` or `std::cw<2>` fixes it.",
+      "answer": 3,
+      "explanation": "`basic_vec`'s operators take two vectors, so a scalar operand must go through the broadcast constructor, which accepts an arithmetic argument only if the conversion is value-preserving: every value of the source type must be representable in the element type. `int` to `double` is value-preserving, so line B is fine, but `int` to `float` is not, because `float` has only 24 significand bits. So only line C is ill-formed; write `2.f` or `std::cw<2>`. Line B surprises people who expect any `int` literal to be rejected.",
       "refs": [
         "[simd.general]",
         "[simd.ctor]",
@@ -77,16 +77,16 @@
     {
       "id": "simd-data-parallel-types-partial-load",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, what are the four lanes of `v`?",
-      "code": "#include <simd>\n\nfloat data[3] = {1.f, 2.f, 3.f};\nauto v = std::simd::partial_load<std::simd::vec<float, 4>>(data, 3);",
+      "prompt": "A sensor pipeline handles readings four at a time and finishes the last, short block with `partial_load`. In code review someone asks what the fourth lane of `tail` holds. What does the program print under C++26 `<simd>`?",
+      "code": "#include <simd>\n#include <cstdio>\n\nusing V = std::simd::vec<float, 4>;\n\nint main() {\n  float readings[7] = {1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f};\n  // the first block (readings[0..3]) was handled by unchecked_load\n  V tail = std::simd::partial_load<V>(readings + 4, 3);\n  std::printf(\"%g %g %g %g\\n\", tail[0], tail[1], tail[2], tail[3]);\n}",
       "options": [
-        "`{1, 2, 3, 0}`",
-        "`{1, 2, 3, 3}`",
-        "`{1, 2, 3, ?}`, where the last lane is indeterminate",
-        "Undefined behavior: four elements are read from a three-element array"
+        "`5 6 7 0`",
+        "`5 6 7 7`",
+        "`5 6 7` followed by an indeterminate value",
+        "Undefined behavior: four floats are read from a range of three"
       ],
       "answer": 0,
-      "explanation": "A partial load produces `mask[i] && i < size ? data[i] : T()` for each lane, with every lane enabled when no mask is given. Lane 3 is past the end of the range, so it is value-initialized to 0.0f and memory past the array is never read. That is the difference from `unchecked_load`, which requires at least `V::size()` elements and would have undefined behaviour here.",
+      "explanation": "A partial load produces, for each lane `i`, `mask[i] && i < size ? data[i] : T()`, with every lane enabled when no mask is given. Lane 3 is past the end of the three-element range, so it is value-initialized to `0.0f`, and as far as the abstract machine is concerned memory past the array is never read. The undefined-behavior answer describes `unchecked_load`, which requires at least `V::size()` elements.",
       "refs": [
         "[simd.loadstore]"
       ]
@@ -94,16 +94,16 @@
     {
       "id": "simd-data-parallel-types-narrowing-copy-init",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, which of these declarations is well-formed?",
-      "code": "#include <simd>\n\nusing VF = std::simd::vec<float, 4>;\nusing VD = std::simd::vec<double, 4>;\n\nvoid f(VF vf, VD vd) {\n  VD d1 = vf;      // (1)\n  VF f1 = vd;      // (2)\n  VF f2(vd);       // (3)\n  (void)d1; (void)f1; (void)f2;\n}",
+      "prompt": "A physics engine refactor moves the solver's velocities from `vec<double, 4>` to `vec<float, 4>` to halve memory traffic, but one function still receives doubles. Under C++26 `<simd>`, which of the three declarations compile?",
+      "code": "#include <simd>\n\nusing Vel4f = std::simd::vec<float, 4>;\nusing Vel4d = std::simd::vec<double, 4>;\n\nvoid integrate(Vel4f vf, Vel4d vd) {\n  Vel4d widened = vf;      // (1)\n  Vel4f narrowed = vd;     // (2)\n  Vel4f narrowed2(vd);     // (3)\n  (void)widened; (void)narrowed; (void)narrowed2;\n}",
       "options": [
         "Only (1)",
         "(1) and (3), but not (2)",
         "All three",
-        "None: different element types never convert"
+        "None: vectors with different element types never convert"
       ],
       "answer": 1,
-      "explanation": "The converting constructor between `basic_vec` specializations of the same width is `explicit` exactly when the element conversion is not value-preserving or would lower the conversion rank. `float` to `double` is value-preserving, so (1) is an implicit conversion. `double` to `float` is not, so the constructor is explicit: copy-initialization (2) is ill-formed, while direct-initialization (3) is fine. Without (2) the function compiles.",
+      "explanation": "The converting constructor between `basic_vec` specializations of the same width is `explicit` exactly when the element conversion is not value-preserving or would lower the conversion rank. `float` to `double` is value-preserving, so (1) is implicit. `double` to `float` is not, so the constructor is explicit: copy-initialization (2) is ill-formed, while direct-initialization (3) is allowed. \"Only (1)\" forgets that `explicit` blocks only copy-initialization.",
       "refs": [
         "[simd.ctor]",
         "[simd.general]"
@@ -112,15 +112,15 @@
     {
       "id": "simd-data-parallel-types-guaranteed-width",
       "kind": "standardese",
-      "prompt": "Under the C++26 draft, which of these is guaranteed to name an enabled `basic_vec` specialization on every conforming implementation?",
+      "prompt": "A library author wants a batch type that every conforming C++26 implementation must accept, with no fallback path. Under N5050, which of these is guaranteed to be an enabled `basic_vec` specialization?",
       "options": [
         "`std::simd::vec<bool, 4>`",
         "`std::simd::vec<long double, 2>`",
-        "`std::simd::vec<float, 128>`",
-        "`std::simd::vec<float, 64>`"
+        "`std::simd::vec<float, 64>`",
+        "`std::simd::vec<float, 128>`"
       ],
-      "answer": 3,
-      "explanation": "`deduce-abi-t<T, N>` names an ABI tag for every vectorizable `T` and every `N` from 1 up to an implementation-defined maximum that is not smaller than 64, so `vec<float, 64>` must work. Widths above 64 may or may not be supported. `bool` and `long double` are not vectorizable types at all, so those specializations are disabled everywhere.",
+      "answer": 2,
+      "explanation": "`deduce-abi-t<T, N>` names an ABI tag for every vectorizable `T` and every `N` from 1 up to an implementation-defined maximum that is at least 64, so `vec<float, 64>` must work. Width 128 may be supported (GCC 16 accepts it) but is not guaranteed. `bool` and `long double` are not vectorizable types, so those specializations are disabled everywhere.",
       "refs": [
         "[simd.general]",
         "[simd.expos.abi]"
@@ -129,16 +129,16 @@
     {
       "id": "simd-data-parallel-types-masked-reduce-empty",
       "kind": "standardese",
-      "prompt": "Under the C++26 draft, what does this program print?",
-      "code": "#include <simd>\n#include <cstdio>\n\nint main() {\n  std::simd::vec<float, 4> v(1.f);\n  float r = std::simd::reduce(v, v > 100.f);\n  std::printf(\"%g\\n\", r);\n}",
+      "prompt": "An order book's risk check sums the quantities of resting orders priced above a limit, using a masked `reduce`. In a test where no order crosses the limit, what does it print under C++26 `<simd>`?",
+      "code": "#include <simd>\n#include <cstdio>\n\nnamespace simd = std::simd;\n\nint main() {\n  simd::vec<float, 4> qty(10.f);\n  simd::vec<float, 4> price(99.5f);\n  float crossing = simd::reduce(qty, price > 100.f);   // sum where price > 100\n  std::printf(\"%g\\n\", crossing);\n}",
       "options": [
-        "`4`",
-        "`0`",
-        "`1`",
-        "Nothing; it is ill-formed because the masked `reduce` always needs an explicit identity element"
+        "`40`",
+        "Nothing; it is ill-formed because a masked `reduce` always needs an explicit identity element",
+        "`10`",
+        "`0`"
       ],
-      "answer": 1,
-      "explanation": "The masked `reduce` returns `identity_element` when `none_of(mask)` is true, and no lane exceeds 100 here. For `plus<>`, the default operation, the identity defaults to `T()`, which is 0. An explicit identity is required only for operations other than `plus<>`, `multiplies<>`, `bit_and<>`, `bit_or<>` and `bit_xor<>`. The answer 4 ignores the mask.",
+      "answer": 3,
+      "explanation": "The masked `reduce` returns its identity element when `none_of(mask)` is true, and no price exceeds 100 here. With the default `plus<>` the identity defaults to `T()`, which is 0. An explicit identity is required only for operations other than `plus<>`, `multiplies<>`, `bit_and<>`, `bit_or<>` and `bit_xor<>`. The answer 40 ignores the mask.",
       "refs": [
         "[simd.reductions]"
       ]

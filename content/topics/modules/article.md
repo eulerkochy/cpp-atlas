@@ -41,6 +41,8 @@ Three isolation guarantees follow immediately from compiling modules semanticall
 
 > **Mental model.** A `#include` copies source code before parsing; a module `import` loads an already-parsed semantic interface. Preprocessor state stops at the module boundary.
 
+::quiz modules-q2
+
 ## Anatomy of a module unit
 
 A **module unit** (`[module.unit]`) is any translation unit containing a `module-declaration`. Its source layout follows a strict three-zone sequence:
@@ -56,6 +58,8 @@ A **module unit** (`[module.unit]`) is any translation unit containing a `module
 | Module partition interface | `export module M:part;` | Yes | Splits large interface `M`; must be `export import :part;` |
 | Internal partition | `module M:impl;` | Yes | Shares internal helpers across `M` without re-exporting |
 | Header unit | `import <vector>;` | Yes | Wraps a legacy header as a precompiled semantic unit with macros |
+
+::quiz modules-q1
 
 ## Visibility versus reachability
 
@@ -117,7 +121,11 @@ int main() {
 
 Notice that `module math;` inside an implementation unit implicitly imports the primary module interface `math`, so `math_impl.cpp` can implement `greet` while seeing `SecretHandle` and all non-exported module-purview helpers.
 
-> **Standardese.** Under `[module.reach]`, a declaration is reachable from an importer whenever an exported declaration exposes its type, base class, or template specialization—even if the declaration itself omits `export`. Lookup visibility requires `export`, whereas semantic completeness (member access, overload checks, destruction) requires only reachability.
+> **Standardese.** Under `[module.reach]`, the interface units of an imported module are necessarily reachable, so every declaration in them (outside a private module fragment) is reachable from the importer, exported or not. Lookup visibility requires `export`, whereas semantic completeness (member access, overload checks, destruction) requires only reachability.
+
+::quiz modules-impl-unit-helpers
+
+::quiz modules-q3
 
 ## Module linkage and TU-local exposure
 
@@ -134,6 +142,8 @@ By contrast, declaring a helper `static` or placing it inside `namespace { ... }
 Large modules split cleanly using **partitions**: `export module M:core;` defines an interface partition that `M` re-exports via `export import :core;`, while `module M:impl;` defines an internal partition that `M` imports via `import :impl;` without exposing it to callers. Note that external consumers can never write `import M:core;` directly—only units of module `M` can import partitions of `M`.
 
 For incremental migration, C++20 provides **header units** (`import <vector>;` or `import "legacy.hpp";`). Unlike named modules, header units *do* export preprocessor macros defined inside the header, allowing gradual replacement of `#include` lines without breaking macro-heavy libraries. Finally, `module` and `import` are **identifiers with special meaning** (`[lex.name]`), not reserved keywords—existing variables or parameters named `module` or `import` remain valid outside module-declaration and import-declaration positions.
+
+::quiz modules-q4
 
 ## What to remember
 

@@ -62,6 +62,8 @@ void slice(D d) {
 }
 ```
 
+::quiz conversion-functions-and-explicit-to-base
+
 ## The one-user-defined-conversion limit
 
 [class.conv.general] says at most one user-defined conversion is implicitly applied to a single value. Standard conversions on either side do not count, so `int` to a class taking `double`, or a class with `operator long()` to `short`, are fine. Two class hops are not.
@@ -81,6 +83,8 @@ void use() {
 The limit is per value, not per expression. In `Name("bob")` the compiler is initializing the parameter of `Name`'s constructor, and that initialization may use its own conversion. The same is why `B b(1);` works when `B` has a constructor from `A` and `A` has a constructor from `int`, while `B b = 1;` does not: direct-initialization calls a `B` constructor whose parameter is converted from `1` in one hop, whereas copy-initialization needs one implicit conversion from `int` all the way to `B`.
 
 The limit also shapes overload resolution. Two user-defined conversion sequences can be ranked against each other only when they use the same constructor or conversion function. If `f(A)` and `f(B)` both exist and `A` and `B` both have a constructor from `int`, then `f(1)` is ambiguous: each candidate needs a different user-defined conversion, and neither is better.
+
+::quiz conversion-functions-and-explicit-two-hops
 
 ## Copy-initialization and direct-initialization pick from different sets
 
@@ -108,6 +112,8 @@ Copy-list-initialization is different again. For `S s = {1};`, [over.match.list]
 When the target is not a class, [over.match.conv] applies. Copy-initialization considers the non-explicit conversion functions that yield the target or something a standard conversion turns into it. Direct-initialization adds the explicit ones, but only those whose result reaches the target through at most a qualification conversion. An `explicit operator int()` therefore makes `int i(e);` well-formed and `long l(e);` ill-formed.
 
 > **Standardese.** [over.match.conv] adds explicit conversion functions to the candidates only for direct-initialization, and only those yielding the target type or a type convertible to it by a qualification conversion. A promotion or integral conversion after an explicit conversion function is not allowed.
+
+::quiz conversion-functions-and-explicit-copy-init-skips-explicit
 
 ## Constructor versus conversion function
 
@@ -163,6 +169,8 @@ Wrap<std::string> b(std::string_view("hi"));    // OK: direct-initialization
 
 Mark single-argument constructors and conversion functions `explicit` by default. The exceptions are types meant to be interchangeable with their source, like `std::string` from `const char*`.
 
+::quiz conversion-functions-and-explicit-return-explicit-bool
+
 ## Conversion function templates
 
 A conversion function may be a template. Its template arguments are deduced from the type the conversion is needed for, not from any argument. [temp.deduct.conv] strips references and top-level cv-qualifiers from that required type before deducing, so converting to `const int&` deduces `int`.
@@ -178,6 +186,8 @@ double d = Any{};       // T = double
 ```
 
 Such a type converts to everything, which makes it useful for test doubles and for proxy objects, and dangerous in overload sets, where it makes every overload viable. Constrain the template, for example with a concept, to keep it from matching by accident.
+
+::quiz conversion-functions-and-explicit-template-deduction
 
 ## What to remember
 

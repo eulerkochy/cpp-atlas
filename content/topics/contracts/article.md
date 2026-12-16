@@ -60,6 +60,10 @@ int isqrt(const int x)
 
 `contract_assert` is a full keyword. It was not named `assert` so that it would not clash with the `<cassert>` macro. `pre` and `post` are identifiers with special meaning, so `int pre = 0;` is still valid. You can write any number of `pre` and `post` specifiers in any order, and each kind is evaluated in the order it was written. A postcondition is never checked when the function exits by an exception or by `longjmp`.
 
+::quiz ct-order
+
+::quiz ct-post-on-exception
+
 ## Where function contract specifiers go
 
 Specifiers belong to a function's **first declaration**. A later declaration may leave them out or repeat the whole sequence, which must match the original under the ODR. It may not repeat only part of the sequence, and it may not add specifiers that the first declaration lacked. If two translation units each contain a first declaration and the sequences differ, the program is ill-formed, no diagnostic required.
@@ -75,6 +79,8 @@ In C++26 these declarations may not have specifiers:
 Contracts on virtual functions were adopted into the C++29 working draft (P3097R3) in June 2026. Under that design, a virtual call checks the statically chosen function's preconditions and then the final overrider's. None of that is in C++26.
 
 Lambdas, constructors, destructors, `main`, and coroutines may all have contracts. A lambda's specifiers go in the lambda declarator and apply to its call operator. A name used only inside a contract assertion cannot trigger an implicit capture, so `[=] pre(i > 0) {}` is ill-formed unless `i` is captured explicitly or used elsewhere in the body. That rule keeps adding a check from changing a closure's layout. In a coroutine, a predicate may not contain `co_await` or `co_yield`, and a postcondition may not odr-use a non-reference parameter, because the coroutine works on mutable copies of its parameters.
+
+::quiz ct-where-allowed
 
 ## Predicates see a const world
 
@@ -95,6 +101,8 @@ void use(Buffer& b) pre(b.csize() > 0);  // OK
 The const applies to the name, not to the object. A `mutable` member, a `const_cast`, or a function that modifies a global can still produce a side effect. That is legal, but it is a trap, as the next section shows.
 
 > **Pitfall.** A postcondition that reads a by-value parameter needs that parameter to be declared `const` on every declaration, including declarations that do not mention the postcondition. Without that rule, the body could modify the parameter and the postcondition would check the wrong value. Arrays decay, so `const int a[10]` is `const int*`, not `const int* const`, and still does not qualify.
+
+::quiz ct-post-param-const
 
 ## Four evaluation semantics
 
@@ -159,6 +167,8 @@ static_assert(half(4) == 2);
 ```
 
 To decide whether a variable is constant-initialized, the implementation pretends that every assertion uses ignore. A failing check therefore cannot quietly turn static initialization into dynamic initialization. If one inline function sees different semantics in different translation units, and a predicate's side effect changes a constant's value, the result is an ODR violation.
+
+::quiz ct-constant-evaluation
 
 ## Relation to assert, [[assume]] and the library
 

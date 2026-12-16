@@ -3,33 +3,34 @@
     {
       "id": "coroutine-library-generator-reference",
       "kind": "warmup",
-      "prompt": "In C++23, what type is `R`?",
-      "code": "#include <generator>\n#include <ranges>\n\nusing R = std::ranges::range_reference_t<std::generator<int>>;",
+      "prompt": "A teammate converts a sensor driver to C++23 `std::generator` and the loop that remaps channel ids in place stops compiling: GCC says it cannot bind a non-const lvalue reference of type `int&` to an rvalue of type `int`. Which diagnosis and fix are right?",
+      "code": "#include <generator>\n\nstd::generator<int> channel_ids() {\n  for (int id = 0; id < 4; ++id) co_yield id;\n}\n\nint remap(int id) { return id + 100; }\n\nvoid reassign() {\n  for (int& id : channel_ids())   // error here\n    id = remap(id);\n}",
       "options": [
-        "`int`",
-        "`int&`",
-        "`const int&`",
-        "`int&&`"
+        "The iterator returns each `int` by value; write `for (auto& id : channel_ids())` so the reference type is deduced",
+        "The reference type of `generator<int>` is `int&&`, which an `int&` cannot bind to; iterate by value or with `auto&&`",
+        "`generator<int>` yields `const int&`, so the loop variable must be `const int&`",
+        "A generator must be an lvalue to be iterated; store `channel_ids()` in a variable first"
       ],
-      "answer": 3,
-      "explanation": "With the default second template argument, `std::generator<T>` uses `T&&` as its reference type, so dereferencing the iterator of a `generator<int>` gives an `int&&`. Its value type is `int`. That is why `for (int& x : g)` does not compile while `for (int x : g)` and `for (auto&& x : g)` do. Write `std::generator<const int&>` if you want lvalue references.",
+      "answer": 1,
+      "explanation": "With the default second template argument, `std::generator<T>` has reference type `T&&` and value type `T`, so `*it` is an xvalue of type `int` and `int&` cannot bind to it. `for (int id : ...)` or `for (auto&& id : ...)` compiles; writing through the reference would only change the yielded temporary anyway, not anything the driver keeps. `auto&` fails for the same reason as `int&`: it deduces `int&` and still cannot bind to an xvalue. To yield lvalue references, declare the generator as `std::generator<const int&>` or `std::generator<int&>`.",
       "refs": [
-        "[coro.generator.class]"
+        "[coro.generator.class]",
+        "[stmt.ranged]"
       ]
     },
     {
       "id": "coroutine-library-noop-done",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <coroutine>\n#include <cstdio>\n\nint main() {\n  std::coroutine_handle<> h = std::noop_coroutine();\n  h.resume();\n  h.destroy();\n  std::printf(\"%d\\n\", h.done());\n}",
+      "prompt": "Bug report: a worker thread pegs a core at 100% whenever it has no job. The `Worker` uses `std::noop_coroutine()` as its \"empty slot\" value. What does `drain()` do on an idle worker?",
+      "code": "#include <coroutine>\n\nstruct Worker {\n  std::coroutine_handle<> job = std::noop_coroutine();   // \"no job yet\"\n\n  void drain() {\n    while (!job.done()) job.resume();\n  }\n};\n\nint main() {\n  Worker w;\n  w.drain();\n}",
       "options": [
-        "`0`",
-        "`1`, because a coroutine that does nothing is immediately finished",
-        "Nothing: calling `destroy()` and then `done()` is undefined behavior",
-        "It is implementation-defined"
+        "It returns at once: a coroutine that does nothing is always `done()`",
+        "Undefined behavior: `resume()` is called on a coroutine that has already finished",
+        "It crashes: the default member initializer leaves `job` as a null handle",
+        "It loops forever: the no-op coroutine's `done()` is always false and `resume()` does nothing"
       ],
-      "answer": 0,
-      "explanation": "The no-op coroutine is never at its final suspend point: `done()` always returns false, and `resume()` and `destroy()` have no effect, even through a converted `coroutine_handle<>`. That is what makes it usable as the \"resume nothing\" result of a handle-returning `await_suspend`. Destroying an ordinary coroutine and then calling `done()` would be undefined behavior, but that rule does not apply here.",
+      "answer": 3,
+      "explanation": "The coroutine returned by `std::noop_coroutine()` never reaches a final suspend point: its `done()` always returns false, and its `resume()` and `destroy()` have no effect, including through a converted `coroutine_handle<>`. So the loop spins forever doing nothing, which is the reported symptom. The tempting idea that an empty coroutine is \"already done\" is wrong; there is no undefined behavior here, because the no-op handle satisfies every precondition. Use a null handle or a separate flag for \"no job\".",
       "refs": [
         "[coroutine.noop]",
         "[coroutine.handle.observers]"
@@ -38,16 +39,16 @@
     {
       "id": "coroutine-library-void-handle-promise",
       "kind": "warmup",
-      "prompt": "Is this function well-formed?",
-      "code": "#include <coroutine>\n\nvoid inspect(std::coroutine_handle<> h) {\n  auto& p = h.promise();\n  (void)p;\n}",
+      "prompt": "To let one ready queue hold several task types, a refactor changes it from `std::deque<std::coroutine_handle<JobPromise>>` to `std::deque<std::coroutine_handle<>>`. The scheduler's priority check stops compiling. Why?",
+      "code": "#include <coroutine>\n#include <deque>\n\nstruct JobPromise { int priority = 0; /* ... */ };\n\nstd::deque<std::coroutine_handle<>> ready;\n\nbool urgent_first() {\n  return !ready.empty() && ready.front().promise().priority > 5;\n}",
       "options": [
-        "Yes: it returns a reference to the promise as `void*`",
-        "Yes, but calling it with a null handle is undefined behavior",
-        "No: `coroutine_handle<void>` has no `promise()` member",
-        "No: `promise()` is a static member function"
+        "`coroutine_handle<>` is type-erased and has no `promise()` member; only `coroutine_handle<Promise>` does",
+        "`coroutine_handle<>::promise()` returns `void*`, which needs a `static_cast<JobPromise*>` before `->priority`",
+        "`promise()` is a static member function, so it cannot be called on `ready.front()`",
+        "`promise()` requires the coroutine to be `done()`, which the compiler cannot check here"
       ],
-      "answer": 2,
-      "explanation": "The call is ill-formed. The type-erased `std::coroutine_handle<>` does not know the promise type, so it provides only `resume`, `destroy`, `done`, `address` and the comparison operations. `promise()` and `from_promise()` exist only in `coroutine_handle<Promise>`. To reach the promise from a `void*` you would use `coroutine_handle<P>::from_address`, which is undefined behavior if `P` is not the coroutine's real promise type.",
+      "answer": 0,
+      "explanation": "`std::coroutine_handle<void>` does not know the promise type, so it offers only `resume`, `destroy`, `done`, `address`, `from_address` and comparison; `promise()` and `from_promise()` exist only on the typed handle. There is no `void*`-returning `promise()` to cast. Keep the priority outside the handle (for example in a struct next to it in the queue); converting back with `coroutine_handle<JobPromise>::from_address(h.address())` is undefined behavior for any coroutine whose promise is not really a `JobPromise`.",
       "refs": [
         "[coroutine.handle]"
       ]
@@ -55,16 +56,16 @@
     {
       "id": "coroutine-library-elements-of-vector",
       "kind": "tricky",
-      "prompt": "In C++23, is this function well-formed?",
-      "code": "#include <generator>\n#include <ranges>\n#include <vector>\n\nstd::generator<int> evens() {\n  std::vector<int> v{0, 2, 4};\n  co_yield std::ranges::elements_of(v);\n}",
+      "prompt": "This generator streams the tick sizes of an order book, but GCC 16 rejects the `co_yield` line with no viable `yield_value`. Which change makes it compile in C++23?",
+      "code": "#include <generator>\n#include <ranges>\n#include <vector>\n\nstd::generator<int> tick_sizes() {\n  std::vector<int> ticks{1, 5, 10, 25};\n  co_yield std::ranges::elements_of(ticks);\n}",
       "options": [
-        "Yes: `elements_of` yields each element of any input range",
-        "No: `v` is an lvalue, so `int&` must convert to the yielded type `int&&`, and it does not",
-        "No: `elements_of` only accepts another `std::generator`",
-        "Yes, but each element is moved out of `v`"
+        "`co_yield std::ranges::elements_of(std::move(ticks));`, because `elements_of` needs an rvalue range",
+        "Nothing short of a loop: `elements_of` only accepts another `std::generator`",
+        "`co_yield std::ranges::elements_of(ticks | std::views::as_rvalue);`",
+        "`co_yield std::ranges::elements_of(std::views::all(ticks));`, because `elements_of` needs a view"
       ],
-      "answer": 1,
-      "explanation": "The yielded type of `std::generator<int>` is `int&&`. The `yield_value` overload for a general range requires the range's reference type to be convertible to the yielded type, and `int&` is not convertible to `int&&`, so overload resolution fails, the program is ill-formed, and GCC 16 rejects it. `elements_of` does accept arbitrary ranges; the fix is `elements_of(v | std::views::as_rvalue)`, or yielding `const int&` from a `std::generator<const int&>`.",
+      "answer": 2,
+      "explanation": "The yielded type of `std::generator<int>` is `int&&`, and the `yield_value` overload for an arbitrary range requires the range's reference type to convert to it. `ticks` has reference type `int&`, which does not convert to `int&&`; `views::as_rvalue` turns it into `int&&`. Moving the vector is the tempting fix, but `range_reference_t<std::vector<int>>` is still `int&` however the vector is passed, and `views::all` does not change it either. `elements_of` does accept any input range; declaring a `std::generator<const int&>` would also work.",
       "refs": [
         "[coro.generator.promise]",
         "[range.elementsof]"
@@ -73,16 +74,16 @@
     {
       "id": "coroutine-library-range-for-temporaries",
       "kind": "tricky",
-      "prompt": "Compiled as C++23, which of the two loops has undefined behavior?",
-      "code": "#include <cstdio>\n#include <generator>\n#include <string>\n\nstd::generator<char> chars(const std::string& s) {\n  for (char c : s) co_yield c;\n}\n\nint main() {\n  auto g = chars(std::string(20, 'x'));\n  for (char c : g) std::putchar(c);                       // loop 1\n\n  for (char c : chars(std::string(20, 'y'))) std::putchar(c);  // loop 2\n}",
+      "prompt": "A readability refactor of a log tokenizer hoists the generator into a named variable. Built as C++23 with GCC 16, AddressSanitizer starts reporting a stack-use-after-scope. Which assessment is right?",
+      "code": "#include <cstdio>\n#include <generator>\n#include <string>\n\nstd::generator<char> chars(const std::string& line) {\n  for (char c : line) co_yield c;\n}\n\nstd::string read_line() { return std::string(40, 'x'); }\n\nvoid before() {\n  for (char c : chars(read_line())) std::putchar(c);\n}\n\nvoid after() {\n  auto tokens = chars(read_line());\n  for (char c : tokens) std::putchar(c);\n}",
       "options": [
-        "Both",
-        "Neither: the coroutine frame keeps the string alive",
-        "Only loop 1",
-        "Only loop 2"
+        "The refactor introduced the bug: in `after` the string dies at the end of the declaration, while `before` is valid C++23",
+        "Both functions were always undefined behavior; the refactor only made ASan notice",
+        "Neither has undefined behavior: the coroutine frame keeps a copy of the argument",
+        "Only `before` is undefined: the string dies before the loop body runs"
       ],
-      "answer": 2,
-      "explanation": "In loop 1 the temporary string is destroyed at the end of the declaration of `g`, while the generator still holds a reference to it, so resuming the body reads a dead object. In loop 2, P2718 (C++23) extends every temporary in the range-for initializer to the end of the loop, so the string outlives the iteration. Before C++23 both loops were undefined. The frame stores the reference parameter as a reference, so it keeps nothing alive.",
+      "answer": 0,
+      "explanation": "Since C++23 (P2718), every temporary created in a range-for initializer lives until the end of the loop, so in `before` the string outlives the iteration. In `after`, the temporary returned by `read_line()` is destroyed at the end of the declaration of `tokens`, and the frame stores only the reference parameter, so resuming the body reads a dead string. Before C++23 `before` was undefined too, which is why \"both\" is tempting. Taking the parameter by value (`std::string line`) fixes both forms.",
       "refs": [
         "[stmt.ranged]",
         "[class.temporary]",
@@ -92,16 +93,16 @@
     {
       "id": "coroutine-library-generator-twice",
       "kind": "tricky",
-      "prompt": "What is the behavior of this program?",
-      "code": "#include <cstdio>\n#include <generator>\n\nstd::generator<int> three() {\n  co_yield 1;\n  co_yield 2;\n  co_yield 3;\n}\n\nint main() {\n  auto g = three();\n  for (int x : g) std::printf(\"%d \", x);\n  for (int x : g) std::printf(\"%d \", x);\n}",
+      "prompt": "A report function reads rows from a generator, first to count them and then to print them. Reviewing it, what do you tell the author?",
+      "code": "#include <cstdio>\n#include <generator>\n\nstd::generator<int> fetch_rows() {\n  co_yield 101;\n  co_yield 102;\n  co_yield 103;\n}\n\nint main() {\n  auto rows = fetch_rows();\n  int count = 0;\n  for (int r : rows) { (void)r; ++count; }\n  std::printf(\"%d rows\\n\", count);\n  for (int r : rows) std::printf(\"%d\\n\", r);\n}",
       "options": [
-        "It prints `1 2 3 1 2 3`",
-        "It prints `1 2 3` and the second loop does nothing",
-        "It throws when the second loop starts",
-        "Undefined behavior"
+        "It prints the count and then the three rows again, because each loop calls `begin()` and restarts the generator",
+        "The second loop has undefined behavior; collect the rows into a container once or call `fetch_rows()` again",
+        "The second loop prints nothing, since the generator is exhausted; harmless but useless",
+        "The second `begin()` throws `std::logic_error`, so the print loop never runs"
       ],
-      "answer": 3,
-      "explanation": "Each range-for calls `g.begin()`, and `std::generator::begin` has the precondition that the coroutine is still suspended at its initial suspend point. The first loop runs it to its final suspend point, so the second call to `begin()` violates the precondition. A generator is an input range: it cannot be restarted, and nothing in the standard makes a second pass an empty range.",
+      "answer": 1,
+      "explanation": "`std::generator::begin()` has the precondition that the coroutine is still suspended at its initial suspend point. The first loop runs it to its final suspend point, so the second loop's call to `begin()` violates the precondition, and the behavior is undefined. A generator is a single-pass input range: nothing in the standard makes a second pass empty or restartable, however it happens to behave on one implementation; GCC 16's libstdc++ happens to stop the program with an assertion.",
       "refs": [
         "[coro.generator.members]",
         "[coro.generator]"
@@ -110,16 +111,16 @@
     {
       "id": "coroutine-library-noop-equality",
       "kind": "standardese",
-      "prompt": "What does the standard say about the value of `same`?",
-      "code": "#include <coroutine>\n\nbool same() {\n  std::coroutine_handle<> a = std::noop_coroutine();\n  std::coroutine_handle<> b = std::noop_coroutine();\n  return a == b;\n}",
+      "prompt": "In a scheduler, a colleague marks \"nothing queued\" by storing `std::noop_coroutine()` and later tests for it as shown. They say the test is fine because \"there is only one no-op coroutine\". What does the standard say?",
+      "code": "#include <coroutine>\n\nstd::coroutine_handle<> next_ready = std::noop_coroutine();\n\nbool queue_empty() {\n  return next_ready == std::noop_coroutine();\n}",
       "options": [
-        "It is always `true`: there is one no-op coroutine",
-        "It is always `false`",
-        "It is unspecified: different calls may or may not return handles that compare equal",
-        "Undefined behavior: comparing no-op handles is not allowed"
+        "It is guaranteed to return `true` until a real handle is stored: all no-op handles compare equal",
+        "Undefined behavior: no-op coroutine handles must not be compared",
+        "Ill-formed: `noop_coroutine_handle` and `coroutine_handle<>` cannot be compared",
+        "The comparison is valid, but whether handles from different `noop_coroutine()` calls compare equal is unspecified"
       ],
-      "answer": 2,
-      "explanation": "[coroutine.noop] explicitly says that handles returned from different calls to `noop_coroutine` may or may not compare equal. Comparison itself is well-defined; only the result is left open, so code must not use equality with a fresh `noop_coroutine()` to detect the no-op handle. An implementation can return the same static frame every time, but it is not required to.",
+      "answer": 3,
+      "explanation": "[coroutine.noop] says that handles returned from different calls to `noop_coroutine` may or may not compare equal, so the result of this test is unspecified and the code must not rely on it. The comparison itself is fine: the no-op handle converts implicitly to `coroutine_handle<>`, and `==` compares addresses. Implementations commonly return one static frame, which is why the colleague's claim seems to hold in testing. Use a null handle or a flag instead.",
       "refs": [
         "[coroutine.noop]",
         "[coroutine.handle.compare]"
@@ -128,16 +129,16 @@
     {
       "id": "coroutine-library-resume-final",
       "kind": "standardese",
-      "prompt": "What is the behavior of the second `resume()`?",
-      "code": "#include <coroutine>\n\nstruct R {\n  struct promise_type {\n    R get_return_object() {\n      return {std::coroutine_handle<promise_type>::from_promise(*this)};\n    }\n    std::suspend_always initial_suspend() noexcept { return {}; }\n    std::suspend_always final_suspend() noexcept { return {}; }\n    void return_void() {}\n    void unhandled_exception() {}\n  };\n  std::coroutine_handle<promise_type> h;\n};\n\nR body() { co_return; }\n\nint main() {\n  R r = body();\n  r.h.resume();      // runs to the final suspend point\n  r.h.resume();\n  r.h.destroy();\n}",
+      "prompt": "A unit test for a database migration job resumes the coroutine once more after it finishes, \"to make sure it flushed\". The author argues this is harmless because `final_suspend` returns `suspend_always`. What is the behavior of the marked call?",
+      "code": "#include <coroutine>\n\nstruct MigrationJob {\n  struct promise_type {\n    MigrationJob get_return_object() {\n      return {std::coroutine_handle<promise_type>::from_promise(*this)};\n    }\n    std::suspend_always initial_suspend() noexcept { return {}; }\n    std::suspend_always final_suspend() noexcept { return {}; }\n    void return_void() {}\n    void unhandled_exception() {}\n  };\n  std::coroutine_handle<promise_type> h;\n};\n\nMigrationJob migrate() { co_return; }\n\nint main() {\n  MigrationJob job = migrate();\n  job.h.resume();   // runs to the final suspend point\n  job.h.resume();   // \"flush\"\n  job.h.destroy();\n}",
       "options": [
         "It has no effect, because `done()` is true",
+        "It restarts the migration from the beginning",
         "Undefined behavior",
-        "It restarts the coroutine from the beginning",
-        "It calls `std::terminate`"
+        "It calls `std::terminate`, because `final_suspend` is `noexcept`"
       ],
-      "answer": 1,
-      "explanation": "[coroutine.handle.resumption] requires that `*this` refer to a suspended coroutine that is not suspended at its final suspend point. After the first `resume()` the coroutine sits at its final suspend point, so the second call violates the precondition. A generator or task must check `done()` before resuming; the only valid operations left are `done()`, `promise()` and `destroy()`.",
+      "answer": 2,
+      "explanation": "[coroutine.handle.resumption] requires that `*this` refer to a suspended coroutine that is not suspended at its final suspend point. After the first `resume()` the job sits at its final suspend point, so the second call violates the precondition. Suspending at the final point keeps the frame alive so that `done()`, `promise()` and `destroy()` remain usable; it does not make `resume()` a no-op. Check `done()` before resuming.",
       "refs": [
         "[coroutine.handle.resumption]"
       ]

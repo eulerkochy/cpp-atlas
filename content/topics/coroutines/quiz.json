@@ -3,31 +3,34 @@
     {
       "id": "coroutines-q1",
       "kind": "warmup",
-      "prompt": "A Task RAII wrapper holds std::coroutine_handle<promise_type> h and calls if (h) h.destroy(); in ~Task(). What happens if promise_type::final_suspend() returns std::suspend_never?",
+      "prompt": "A teammate changed `final_suspend()` in the telemetry uploader's task type from `std::suspend_always` to `std::suspend_never` \"so finished frames are freed sooner\". Since then the process crashes when `t` goes out of scope. What is the diagnosis?",
+      "code": "#include <coroutine>\n#include <cstdio>\n#include <exception>\n\nstruct UploadTask {\n    struct promise_type {\n        UploadTask get_return_object() {\n            return UploadTask{std::coroutine_handle<promise_type>::from_promise(*this)};\n        }\n        std::suspend_never initial_suspend() noexcept { return {}; }\n        std::suspend_never final_suspend() noexcept { return {}; }  // was suspend_always\n        void return_void() noexcept {}\n        void unhandled_exception() { std::terminate(); }\n    };\n    explicit UploadTask(std::coroutine_handle<promise_type> h) : handle(h) {}\n    UploadTask(const UploadTask&) = delete;\n    ~UploadTask() { if (handle) handle.destroy(); }\n    std::coroutine_handle<promise_type> handle;\n};\n\nUploadTask upload_metrics(int batch) {\n    std::printf(\"uploading batch %d\\n\", batch);\n    co_return;\n}\n\nint main() {\n    UploadTask t = upload_metrics(7);\n}  // crash reported at this brace",
       "options": [
-        "h.destroy() safely releases any remaining promise fields",
-        "When the coroutine finishes, its frame self-destructs before ~Task() runs, causing double destruction / use-after-free in ~Task()",
-        "Compilation fails unless final_suspend() returns std::suspend_always",
-        "The coroutine restarts from initial_suspend()"
+        "`initial_suspend()` is also `suspend_never`, so the body runs before `t` exists and the handle stored in `t` is invalid from the start",
+        "Calling `destroy()` on a coroutine that is `done()` is undefined; `~UploadTask` should check `!handle.done()` before destroying",
+        "Flowing off a `suspend_never` final suspend point destroys the frame automatically, so `~UploadTask` destroys an already-freed frame; restore `suspend_always`",
+        "`final_suspend()` must return `std::suspend_always`, so the build is relying on a compiler extension"
       ],
-      "answer": 1,
-      "explanation": "Under [dcl.fct.def.coroutine], if a coroutine does not suspend at final_suspend(), execution flows off the end and automatically destroys the coroutine state. Any Task handle still pointing to that frame now dangles, so checking h.done() or calling h.destroy() in ~Task() is undefined behavior.",
+      "answer": 2,
+      "explanation": "When the coroutine does not suspend at its final suspend point, the coroutine state is destroyed as control flows off the end, so `t.handle` dangles and `handle.destroy()` in the destructor is a use-after-free (AddressSanitizer reports exactly that). Adding a `done()` check does not help: calling `done()` on a destroyed frame is just as undefined. Suspending at `final_suspend()` is what lets the owning wrapper call `destroy()`. The eager `initial_suspend()` is fine: the handle comes from `get_return_object()` and stays valid as long as the frame lives.",
       "refs": [
-        "[dcl.fct.def.coroutine]"
+        "[dcl.fct.def.coroutine]",
+        "[coroutine.handle.resumption]"
       ]
     },
     {
       "id": "coroutines-q2",
       "kind": "warmup",
-      "prompt": "Inside a coroutine body, how does the compiler translate co_yield expr;?",
+      "prompt": "Adding `co_yield line;` to a log-tailing coroutine fails to compile with \"no member named 'yield_value' in 'LineStream::promise_type'\". What does the compiler need `co_yield line;` to mean?",
+      "code": "#include <coroutine>\n#include <exception>\n#include <string>\n\nstruct LineStream {\n    struct promise_type {\n        std::string current;\n        LineStream get_return_object() { return {}; }\n        std::suspend_always initial_suspend() noexcept { return {}; }\n        std::suspend_always final_suspend() noexcept { return {}; }\n        void return_void() noexcept {}\n        void unhandled_exception() { std::terminate(); }\n    };\n};\n\nLineStream tail_access_log() {\n    std::string line = \"GET /health 200\";\n    co_yield line;  // error: no member named 'yield_value' in 'LineStream::promise_type'\n}",
       "options": [
-        "Into co_await promise.yield_value(expr);",
-        "Into promise.return_value(expr);",
-        "Into co_await expr; bypassing the promise",
-        "Into a thread yield call std::this_thread::yield()"
+        "`promise.return_value(line)` followed by an automatic suspension, so `promise_type` needs `return_value`",
+        "`co_await line`, so `std::string` needs an `operator co_await`",
+        "A call to `std::this_thread::yield()` after storing `line`, so the file needs `<thread>`",
+        "`co_await promise.yield_value(line)`, so `promise_type` needs a `yield_value` that stores the line and returns an awaitable such as `std::suspend_always`"
       ],
-      "answer": 0,
-      "explanation": "Per [expr.yield], co_yield expr is defined to be equivalent to co_await p.yield_value(expr), where p is the coroutine's promise object.",
+      "answer": 3,
+      "explanation": "A yield-expression is defined as `co_await p.yield_value(e)`, where `p` is the coroutine's promise object, so the promise must provide `yield_value`. Typically it stores the value (here in `current`) and returns `std::suspend_always` so the consumer can read it. `return_value` is only used by `co_return expr;`, and `co_yield` has nothing to do with thread scheduling.",
       "refs": [
         "[expr.yield]"
       ]
@@ -35,34 +38,35 @@
     {
       "id": "coroutines-q3",
       "kind": "tricky",
-      "prompt": "Assuming Task starts lazily (initial_suspend() returns std::suspend_always), what happens when t.handle.resume() executes below?",
-      "code": "Task t = [msg = std::string(\"hello\")]() -> Task {\n    co_await std::suspend_always{};\n    std::size_t n = msg.size();\n    (void)n;\n}();\nt.handle.resume();",
+      "prompt": "An HTTP client builds lazy request tasks from a lambda. Under the scheduler the requests sometimes go to garbage URLs. What happens at `t.handle.resume()`?",
+      "code": "#include <coroutine>\n#include <cstdio>\n#include <exception>\n#include <string>\n#include <utility>\n\nstruct Task {\n    struct promise_type {\n        Task get_return_object() {\n            return Task{std::coroutine_handle<promise_type>::from_promise(*this)};\n        }\n        std::suspend_always initial_suspend() noexcept { return {}; }  // lazy\n        std::suspend_always final_suspend() noexcept { return {}; }\n        void return_void() noexcept {}\n        void unhandled_exception() { std::terminate(); }\n    };\n    explicit Task(std::coroutine_handle<promise_type> h) : handle(h) {}\n    Task(Task&& other) noexcept : handle(std::exchange(other.handle, {})) {}\n    ~Task() { if (handle) handle.destroy(); }\n    std::coroutine_handle<promise_type> handle;\n};\n\nTask fetch_later(std::string url) {\n    return [url]() -> Task {\n        std::printf(\"GET %s\\n\", url.c_str());\n        co_return;\n    }();\n}\n\nint main() {\n    Task t = fetch_later(\"https://api.example.com/quotes\");\n    t.handle.resume();  // the HTTP client's scheduler starts the request\n}",
       "options": [
-        "msg was copied into the coroutine frame automatically, so msg.size() returns 5",
-        "Compilation fails because lambdas cannot be coroutines",
-        "Undefined behavior: the temporary lambda closure dies at the semicolon while t is suspended, so msg inside the coroutine reads a dangling closure this",
-        "HALO automatically extends the lambda closure lifetime to match t"
+        "Undefined behavior: `url` lives in the temporary closure, which is destroyed at the end of the `return` statement, and the frame only refers to that closure",
+        "It prints `GET https://api.example.com/quotes`, because a capture by value copies `url` into the coroutine frame",
+        "Ill-formed: a lambda cannot be a coroutine",
+        "It prints `GET ` with an empty URL, because `url` was moved out of the closure when the `Task` was returned"
       ],
-      "answer": 2,
-      "explanation": "A coroutine lambda's captures reside in the closure object (*this), not in the coroutine's parameter list. Calling (...)() stores only the closure's this pointer inside the coroutine frame; when the temporary closure is destroyed at the semicolon, resuming t later dereferences a dangling this pointer.",
+      "answer": 0,
+      "explanation": "The lambda's call operator is the coroutine, and its implicit object parameter is a reference, so the frame stores a reference to the closure, not a copy of its captures. The closure is a temporary that dies at the end of the full-expression in `return`, while the body has not run yet because the task starts lazily. Resuming reads a destroyed `std::string`. Fix it by passing `url` as a lambda parameter (`[](std::string url) -> Task {...}(url)`) or by using a plain function, since parameters are copied into the frame.",
       "refs": [
         "[dcl.fct.def.coroutine]",
-        "[expr.prim.lambda.closure]"
+        "[expr.prim.lambda.closure]",
+        "[class.temporary]"
       ]
     },
     {
       "id": "coroutines-q4",
       "kind": "tricky",
-      "prompt": "Why does make_task(std::string(\"transient\")) exhibit undefined behavior when resumed after its initial suspension point?",
-      "code": "Task make_task(std::string_view sv) {\n    co_await std::suspend_always{};\n    use(sv);\n}\nTask t = make_task(std::string(\"transient\"));\nt.handle.resume();",
+      "prompt": "A config loader passes the file text to a parsing coroutine that waits for a schema before it reads its input. A reviewer says the second `resume()` has undefined behavior. Is the reviewer right?",
+      "code": "#include <coroutine>\n#include <cstdio>\n#include <exception>\n#include <string>\n#include <string_view>\n#include <utility>\n\nstruct Task {\n    struct promise_type {\n        Task get_return_object() {\n            return Task{std::coroutine_handle<promise_type>::from_promise(*this)};\n        }\n        std::suspend_always initial_suspend() noexcept { return {}; }\n        std::suspend_always final_suspend() noexcept { return {}; }\n        void return_void() noexcept {}\n        void unhandled_exception() { std::terminate(); }\n    };\n    explicit Task(std::coroutine_handle<promise_type> h) : handle(h) {}\n    Task(Task&& other) noexcept : handle(std::exchange(other.handle, {})) {}\n    ~Task() { if (handle) handle.destroy(); }\n    std::coroutine_handle<promise_type> handle;\n};\n\nstd::string read_file(const char*) { return \"[server]\\nport = 8080\\nthreads = 16\\n\"; }\n\nTask parse_config(std::string_view text) {\n    co_await std::suspend_always{};  // wait for the schema to load\n    std::printf(\"%.*s\", static_cast<int>(text.size()), text.data());\n}\n\nint main() {\n    Task t = parse_config(read_file(\"app.toml\"));\n    t.handle.resume();  // runs to the co_await\n    t.handle.resume();  // prints the config text\n}",
       "options": [
-        "std::string_view cannot be copied into a coroutine frame",
-        "co_await std::suspend_always{} clears all parameters",
-        "std::string temporaries cannot convert to std::string_view in coroutines",
-        "The coroutine frame stores a copy of sv (a pointer+length view), while the temporary std::string is destroyed at the semicolon before t.handle.resume() runs"
+        "No: a coroutine copies its parameters into the frame, so `text` stays valid",
+        "Yes: the frame holds a copy of the `string_view` only, and the `std::string` returned by `read_file` is destroyed at the end of the full-expression that creates `t`",
+        "No: binding the temporary to the parameter extends its lifetime to that of the coroutine frame",
+        "Yes, but only because `string_view` is ill-formed as a coroutine parameter; `const std::string&` would be fine"
       ],
-      "answer": 3,
-      "explanation": "Coroutine parameters are copied/moved into the frame according to their declared parameter types. Because sv is a non-owning std::string_view (just like const std::string&), it does not extend or copy the backing std::string temporary, which dies at the end of the full-expression creating t.",
+      "answer": 1,
+      "explanation": "Parameters are copied or moved into the coroutine frame according to their declared types, so the frame gets a copy of the view: a pointer and a length. The characters belong to the temporary `std::string`, which dies at the semicolon after `parse_config(...)` returns its task, so the later `printf` reads freed memory. No lifetime extension applies to a temporary bound to a function parameter, and `const std::string&` has exactly the same problem. Take `std::string` by value instead.",
       "refs": [
         "[dcl.fct.def.coroutine]",
         "[class.temporary]"
@@ -71,34 +75,73 @@
     {
       "id": "coroutines-q5",
       "kind": "standardese",
-      "prompt": "In void await_suspend(std::coroutine_handle<> h), the awaiter pushes h into a lock-free queue watched by another thread, and then reads this->result on the next line of await_suspend. Why is this a race / use-after-free?",
+      "prompt": "In an order-handling service, coroutines hop onto a thread pool with `co_await ScheduleOn{pool};`. A reviewer flags the last line of `await_suspend`. Which reasoning is right?",
+      "code": "#include <coroutine>\n#include <deque>\n#include <mutex>\n\nclass ThreadPool {\npublic:\n    void enqueue(std::coroutine_handle<> h) {\n        std::lock_guard lock(mutex_);\n        ready_.push_back(h);  // a worker thread pops and resumes it\n    }\nprivate:\n    std::mutex mutex_;\n    std::deque<std::coroutine_handle<>> ready_;\n};\n\n// Used inside order handlers as: co_await ScheduleOn{pool};\nstruct ScheduleOn {\n    ThreadPool& pool;\n    bool scheduled = false;\n\n    bool await_ready() const noexcept { return false; }\n    void await_suspend(std::coroutine_handle<> h) {\n        pool.enqueue(h);\n        scheduled = true;  // reviewer flags this line\n    }\n    void await_resume() const noexcept {}\n};",
       "options": [
-        "await_suspend cannot accept a type-erased std::coroutine_handle<>",
-        "The coroutine is already suspended before await_suspend begins ([expr.await]), so the worker thread can resume and destroy the coroutine (and the awaited temporary awaiter) before await_suspend finishes",
-        "await_suspend automatically holds an internal mutex on h",
-        "Only bool await_suspend permits multi-threaded resumption"
+        "It is fine: the coroutine is not suspended until `await_suspend` returns, so a worker cannot resume it before the write",
+        "It is fine: the mutex in `enqueue` orders the write before anything the worker does",
+        "It is a problem only if `await_suspend` returns `bool`; with `void` the coroutine cannot be resumed elsewhere until it returns",
+        "It is a bug: the coroutine is already suspended when `await_suspend` runs, so a worker can resume it, finish the `co_await` and destroy the awaiter (or the whole frame) before the write; set `scheduled` before `enqueue`"
       ],
-      "answer": 1,
-      "explanation": "Under [expr.await], the coroutine saves state and suspends before await_suspend(h) is entered. Once h is published to another thread, that thread may immediately resume h, run past co_await, and destroy both h and any stack/member awaiter object before await_suspend returns.",
+      "answer": 3,
+      "explanation": "The standard says the coroutine is considered suspended before `await_suspend` is evaluated, so once `h` is published another thread may legally resume it. The `ScheduleOn` temporary lives in the coroutine frame and is destroyed when the `co_await` full-expression ends, so the write can race with that destruction or touch freed memory. The mutex only orders the push against the worker's pop; the write after the unlock is unsynchronized. Do all bookkeeping before handing `h` away and touch nothing afterwards.",
       "refs": [
-        "[expr.await]"
+        "[expr.await]",
+        "[intro.races]"
       ]
     },
     {
       "id": "coroutines-q6",
       "kind": "standardese",
-      "prompt": "How does returning std::coroutine_handle<> from await_suspend prevent stack overflow across long chains of completed coroutines, and what handle stops the chain?",
+      "prompt": "A market-data pipeline awaits a million `Task`s in a loop, most of which complete synchronously, and crashes with a stack overflow inside `FinalAwaiter::await_suspend`. Which fix is correct?",
+      "code": "#include <coroutine>\n#include <exception>\n#include <utility>\n\nstruct Task {\n    struct promise_type {\n        std::coroutine_handle<> continuation;  // the coroutine awaiting this task, if any\n\n        struct FinalAwaiter {\n            bool await_ready() noexcept { return false; }\n            void await_suspend(std::coroutine_handle<promise_type> h) noexcept {\n                if (auto next = h.promise().continuation)\n                    next.resume();  // stack depth grows with every completed task\n            }\n            void await_resume() noexcept {}\n        };\n\n        Task get_return_object() {\n            return Task{std::coroutine_handle<promise_type>::from_promise(*this)};\n        }\n        std::suspend_always initial_suspend() noexcept { return {}; }\n        FinalAwaiter final_suspend() noexcept { return {}; }\n        void return_void() noexcept {}\n        void unhandled_exception() { std::terminate(); }\n    };\n    explicit Task(std::coroutine_handle<promise_type> h) : handle(h) {}\n    Task(Task&& other) noexcept : handle(std::exchange(other.handle, {})) {}\n    ~Task() { if (handle) handle.destroy(); }\n    std::coroutine_handle<promise_type> handle;\n};",
       "options": [
-        "It pushes continuations onto a heap queue; nullptr stops the chain",
-        "It spawns a fresh thread for each continuation; std::coroutine_handle<>::from_address(nullptr) stops it",
-        "It performs symmetric transfer via a tail call to the returned handle's resume() without growing the stack; returning std::noop_coroutine() returns control to the caller",
-        "It runs await_resume() recursively and unwinds with exceptions"
+        "Make `await_suspend` return `std::coroutine_handle<>`: the continuation if there is one, otherwise `std::noop_coroutine()`, so control transfers to it without growing the stack",
+        "Make `await_suspend` return `std::coroutine_handle<>`: the continuation if there is one, otherwise a default-constructed handle to mean \"return to the resumer\"",
+        "Keep calling `next.resume()`, but make `await_suspend` return `bool` and return `true` afterwards so the frame unwinds first",
+        "Change `final_suspend()` to return `std::suspend_never`, so finished frames are freed before the continuation runs"
       ],
-      "answer": 2,
-      "explanation": "Under [expr.await], if await_suspend returns a std::coroutine_handle<Z>, the compiler emits a tail transfer calling resume() on that handle without allocating another C++ stack frame. Returning std::noop_coroutine() invokes a no-op resumption that immediately returns control to whichever caller invoked resume().",
+      "answer": 0,
+      "explanation": "When `await_suspend` returns a `coroutine_handle`, the returned coroutine is resumed as part of the await, which implementations perform as a tail call (symmetric transfer), so long chains run in constant stack. `std::noop_coroutine()` is the handle that means \"nothing to resume, return to whoever resumed me\". Returning a null handle is undefined, because it would be resumed. Any variant that still calls `resume()` inside `await_suspend` keeps the nested frame, and `suspend_never` would also destroy the frame that `~Task` later destroys.",
       "refs": [
         "[expr.await]",
         "[coroutine.handle.noop]"
+      ]
+    },
+    {
+      "id": "coroutines-lazy-start",
+      "kind": "warmup",
+      "prompt": "A cache service wraps maintenance work in a `Job` coroutine type. What does this program print?",
+      "code": "#include <coroutine>\n#include <cstdio>\n#include <exception>\n#include <utility>\n\nstruct Job {\n    struct promise_type {\n        Job get_return_object() {\n            return Job{std::coroutine_handle<promise_type>::from_promise(*this)};\n        }\n        std::suspend_always initial_suspend() noexcept { return {}; }\n        std::suspend_always final_suspend() noexcept { return {}; }\n        void return_void() noexcept {}\n        void unhandled_exception() { std::terminate(); }\n    };\n    explicit Job(std::coroutine_handle<promise_type> h) : handle(h) {}\n    Job(Job&& other) noexcept : handle(std::exchange(other.handle, {})) {}\n    ~Job() { if (handle) handle.destroy(); }\n    std::coroutine_handle<promise_type> handle;\n};\n\nJob flush_cache() {\n    std::puts(\"flushing cache\");\n    co_return;\n}\n\nint main() {\n    Job job = flush_cache();\n    std::puts(\"job scheduled\");\n    job.handle.resume();\n    std::puts(job.handle.done() ? \"done\" : \"pending\");\n}",
+      "options": [
+        "`flushing cache`, `job scheduled`, `done`",
+        "`job scheduled`, `flushing cache`, `done`",
+        "`job scheduled`, `flushing cache`, `pending`",
+        "`flushing cache`, `job scheduled`, `pending`"
+      ],
+      "answer": 1,
+      "explanation": "Calling `flush_cache()` allocates the frame, builds the `Job` through `get_return_object()` and then stops at `initial_suspend()`, which is `suspend_always`, so no body code has run yet. The single `resume()` prints \"flushing cache\" and runs to `final_suspend()`. A coroutine suspended at its final suspend point counts as `done()`, so the last line is \"done\", not \"pending\"; the frame stays alive until `~Job` destroys it.",
+      "refs": [
+        "[dcl.fct.def.coroutine]",
+        "[coroutine.handle.observers]"
+      ]
+    },
+    {
+      "id": "coroutines-elements-of",
+      "kind": "tricky",
+      "prompt": "A tidy-up commit in a scene-graph tool replaced `co_yield std::ranges::elements_of(walk(child));` with the shorter `co_yield walk(child);`. What happens (C++23, `<generator>`)?",
+      "code": "#include <generator>\n#include <ranges>\n#include <string>\n#include <vector>\n\nstruct Node {\n    std::string name;\n    std::vector<Node> children;\n};\n\nstd::generator<const std::string&> walk(const Node& node) {\n    co_yield node.name;\n    for (const Node& child : node.children)\n        co_yield walk(child);  // was: co_yield std::ranges::elements_of(walk(child));\n}",
+      "options": [
+        "It still yields every node name; `elements_of` was only an optimization that avoids per-level hops",
+        "It compiles but yields only the root's name, because each nested generator is created and discarded without being resumed",
+        "Ill-formed: no `yield_value` overload accepts a `std::generator`; nested generators must be wrapped in `elements_of`",
+        "It compiles but has undefined behavior, because the nested generator is destroyed while still suspended"
+      ],
+      "answer": 2,
+      "explanation": "`co_yield e` calls the promise's `yield_value(e)`, and `std::generator<const std::string&>` offers overloads only for its yielded reference type and for `std::ranges::elements_of(...)`. A generator does not convert to `const std::string&`, so overload resolution fails and the program does not compile. `elements_of` is not just an optimization: it is the only way to say \"yield everything this range produces\", and for a nested generator it also gives constant cost per element instead of a loop at every level.",
+      "refs": [
+        "[coro.generator.promise]",
+        "[expr.yield]"
       ]
     }
   ]

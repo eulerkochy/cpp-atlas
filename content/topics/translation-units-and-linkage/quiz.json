@@ -3,88 +3,121 @@
     {
       "id": "translation-units-and-linkage-q1",
       "kind": "warmup",
-      "prompt": "How does the compiler handle a #include \"config.hpp\" directive before phase 7 semantic analysis begins?",
+      "prompt": "A teammate deletes `#include \"order_book.hpp\"` from `matcher.cpp`, reasoning: \"`order_book.cpp` already includes it, and the linker joins all the files anyway.\" What happens when `matcher.cpp` is compiled?",
+      "code": "// matcher.cpp, after the change: nothing declares OrderBook in this file.\n// order_book.cpp still includes order_book.hpp and defines OrderBook's members.\n\ndouble spread_ticks(const OrderBook& book) {\n    return book.best_ask() - book.best_bid();\n}",
       "options": [
-        "It compiles config.hpp once into a cached symbol table shared across all .cpp files.",
-        "It defers resolving declarations in config.hpp until the linker merges object files in phase 9.",
-        "The preprocessor textually pastes config.hpp into the including file in phase 4 to form one translation unit.",
-        "It automatically assigns internal linkage to every function declared inside config.hpp."
+        "It fails to compile: `OrderBook` is not declared in this translation unit, and the compiler never looks at `order_book.cpp`",
+        "It compiles, and the linker resolves `OrderBook` from `order_book.o` in the final phase",
+        "It compiles only if `order_book.cpp` is listed before `matcher.cpp` on the compiler command line",
+        "It compiles with a warning, treating `OrderBook` as an implicitly declared incomplete class"
       ],
-      "answer": 2,
-      "explanation": "Under [lex.phases], preprocessing in phase 4 textually inserts the contents of included headers and expands macros. Phase 7 parses the resulting single translation unit with no separate concept of a header file.",
-      "refs": ["[lex.phases]"]
+      "answer": 0,
+      "explanation": "Each `.cpp` file becomes its own translation unit in phase 4, when `#include` pastes header text into it, and phase 7 analyses that one token stream in isolation. With the include gone, nothing in `matcher.cpp` declares `OrderBook`, so name lookup fails and the file is ill-formed. The linker only matches symbols between already-compiled object files; it cannot supply declarations, and command-line order does not change what one translation unit sees.",
+      "refs": ["[lex.phases]", "[basic.lookup]"]
     },
     {
       "id": "translation-units-and-linkage-q2",
       "kind": "warmup",
-      "prompt": "You need a helper struct Buffer defined in two different .cpp files with different layouts and no ODR collision. Which declaration gives Buffer internal linkage?",
+      "prompt": "A market-data importer crashes inside `std::vector<Row>::push_back`. `csv_import.cpp` and `json_import.cpp` each define their own helper `struct Row` at namespace scope, with different members. Which change makes the two `Row` types distinct?",
+      "code": "#include <string>\n#include <vector>\n\n// csv_import.cpp. json_import.cpp also defines a namespace-scope\n// `struct Row`, holding a std::vector<std::string> instead.\nstruct Row {\n    std::string symbol;\n    double price;\n};\n\nstd::vector<Row> parse_csv(const std::string& text) {\n    std::vector<Row> rows;\n    rows.push_back(Row{text, 0.0});\n    return rows;\n}",
       "options": [
-        "namespace { struct Buffer { int len; }; }",
-        "static struct Buffer { int len; };",
-        "inline struct Buffer { int len; };",
-        "extern \"C\" struct Buffer { int len; };"
+        "Write `static struct Row { ... };` in each file",
+        "Put each file's `Row` inside an unnamed namespace",
+        "Nothing: a class defined in a `.cpp` file is already private to that file, so the crash is elsewhere",
+        "Mark each `Row` definition `inline` so the linker keeps both"
       ],
-      "answer": 0,
-      "explanation": "An unnamed namespace gives internal linkage to every declaration inside it, including class types and templates. The static specifier cannot be applied to a class definition itself.",
-      "refs": ["[basic.link]", "[namespace.unnamed]"]
+      "answer": 1,
+      "explanation": "A class at namespace scope has external linkage, so both files define the same entity `::Row` differently. That breaks the ODR (ill-formed, no diagnostic required), and in practice the linker keeps one copy of the identically named `std::vector<Row>` members for both files. An unnamed namespace gives each `Row` internal linkage, making them distinct types. `static` cannot be applied to a class: GCC rejects `static struct Row {...};` and Clang only warns, and neither gives `Row` internal linkage.",
+      "refs": ["[basic.link]", "[namespace.unnamed]", "[basic.def.odr]"]
     },
     {
       "id": "translation-units-and-linkage-q3",
       "kind": "tricky",
-      "prompt": "Why does putting this header snippet into two translation units violate the One Definition Rule?",
-      "code": "const int kRetries = 4;\ninline const int* retry_ptr() {\n    return &kRetries;\n}",
+      "prompt": "Code review on a shared header, included by about forty `.cpp` files. The reviewer writes: \"This breaks the One Definition Rule.\" Which assessment, with its fix, is right?",
+      "code": "// net_defaults.hpp\n#include <string>\n\nconst std::string kDefaultHost = \"localhost\";\n\ninline const std::string& default_host() {\n    return kDefaultHost;\n}",
       "options": [
-        "A const variable cannot have its address taken at namespace scope.",
-        "Returning a pointer from an inline function makes it non-inline.",
-        "Taking &kRetries forces dynamic initialization across translation units.",
-        "kRetries has internal linkage by default, so retry_ptr() resolves to a different object in each TU (IFNDR)."
+        "The reviewer is wrong: the linker merges identical `const` objects, so every file already returns the same string",
+        "The reviewer is right; write `extern const std::string kDefaultHost = \"localhost\";` so all files share one object",
+        "The reviewer is right; write `inline const std::string kDefaultHost = \"localhost\";` (C++17) so all files share one object",
+        "The reviewer is wrong: the ODR constrains functions and classes, not variables"
       ],
-      "answer": 3,
-      "explanation": "A namespace-scope const variable without extern or inline has internal linkage under [basic.link], giving each TU its own kRetries object. Because retry_ptr() has external linkage and its odr-used name kRetries resolves to different entities across TUs, the program violates [basic.def.odr] (IFNDR). Adding inline constexpr fixes this.",
-      "refs": ["[basic.link]", "[basic.def.odr]"]
+      "answer": 2,
+      "explanation": "A namespace-scope variable of `const`-qualified type has internal linkage, so each translation unit gets its own `kDefaultHost`, and the inline function `default_host` binds a reference to a different object in each of its definitions. Its definitions therefore do not refer to the same entities, which is an ODR violation, ill-formed with no diagnostic required. `inline` gives the variable external linkage and allows one definition per translation unit, all naming the same object. `extern` also gives external linkage, but every including file would then define it, which is a multiple-definition link error.",
+      "refs": ["[basic.link]", "[basic.def.odr]", "[dcl.inline]"]
     },
     {
       "id": "translation-units-and-linkage-q4",
       "kind": "tricky",
-      "prompt": "What happens if a header included by two .cpp files contains `extern \"C\" { int shared_status; }`?",
+      "prompt": "After `device_status.h` is included by a second `.cpp` file, the link fails with `multiple definition of 'device_status'`. The header is shared with a C driver. What is the cause and the fix?",
+      "code": "// device_status.h\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\nint device_status;          // written by the C driver\nvoid poll_device(void);\n\n#ifdef __cplusplus\n}\n#endif",
       "options": [
-        "It compiles and links cleanly because extern suppresses allocating storage.",
-        "Linking fails with a duplicate definition error because braces restrict extern \"C\" to language linkage only.",
-        "shared_status automatically receives internal linkage in each translation unit.",
-        "It is ill-formed at compile time because variables cannot have C language linkage."
+        "Inside the braced `extern \"C\" { }` block, `int device_status;` is a definition; declare it `extern int device_status;` there and define it in exactly one source file",
+        "Variables cannot have C language linkage, so the compiler gave `device_status` C++ linkage; move it out of the block",
+        "`extern \"C\"` disables name mangling, so the two C++ copies clash; mark the variable `static` in the header",
+        "The C driver's object file must come first on the link line, so its definition takes precedence"
       ],
-      "answer": 1,
-      "explanation": "Inside a braced linkage-specification (`extern \"C\" { ... }`), extern specifies language linkage rather than external-declaration-only status ([dcl.link]). Therefore `int shared_status;` is a variable definition in every TU that includes the header.",
-      "refs": ["[dcl.link]", "[basic.def.odr]"]
+      "answer": 0,
+      "explanation": "A declaration directly inside the braces of a linkage specification only gets C language linkage; it is not made a declaration-only `extern`. So `int device_status;` defines the variable in every translation unit that includes the header, and the linker sees two definitions. The braceless `extern \"C\" int device_status;` would be a declaration, as is `extern int device_status;` inside the block. Making it `static` would silence the link error but give every file its own private copy, which the C driver never writes.",
+      "refs": ["[dcl.link]", "[basic.def]", "[basic.def.odr]"]
     },
     {
       "id": "translation-units-and-linkage-q5",
       "kind": "standardese",
-      "prompt": "What are the scope, storage duration, and linkage of `hits` in this inline function?",
-      "code": "inline int bump() {\n    static int hits = 0;\n    return ++hits;\n}",
+      "prompt": "A metrics header defines this counter, and both `rx.cpp` and `tx.cpp` call it. A reviewer claims \"`dropped` has no linkage, so each `.cpp` file counts separately.\" What does the standard say?",
+      "code": "// metrics.hpp\ninline int bump_dropped_packets() {\n    static int dropped = 0;\n    return ++dropped;\n}",
       "options": [
-        "Block scope, static storage duration, and no linkage (yet shared across TUs via bump's ODR identity).",
-        "Block scope, automatic storage duration, and external linkage.",
-        "Namespace scope, static storage duration, and internal linkage.",
-        "Block scope, static storage duration, and external linkage."
+        "Two counters: an entity with no linkage can never be shared between translation units",
+        "One counter, because `dropped` takes on the external linkage of the enclosing function",
+        "One counter: `dropped` has no linkage, but a static local in an inline function with external linkage is the same object in every translation unit",
+        "Unspecified: it depends on whether the linker folds the duplicate function bodies"
       ],
-      "answer": 0,
-      "explanation": "A block-scope static variable has block scope, static storage duration, and no linkage ([basic.link]). However, [dcl.inline] requires that static local variables inside an inline function with external linkage refer to the same single object across all translation units.",
+      "answer": 2,
+      "explanation": "`dropped` has block scope, static storage duration and no linkage; linkage is about names in different scopes referring to the same entity, and nothing outside the function can name it. Separately, [dcl.inline] guarantees that a static local variable in an inline function with external linkage always refers to the same object, so `rx.cpp` and `tx.cpp` increment one counter. That is a guarantee, not a linker accident. Declaring the function `static inline` would give it internal linkage and one counter per file.",
       "refs": ["[basic.link]", "[basic.stc.static]", "[dcl.inline]"]
     },
     {
       "id": "translation-units-and-linkage-q6",
       "kind": "standardese",
-      "prompt": "Under [basic.link], which namespace-scope declaration still has external linkage in C++17 and later?",
+      "prompt": "A unit test checks that `&kMaxLotSize` gives the same address in two translation units that include `exchange_limits.hpp`. In C++17 or later, which header declaration makes the standard guarantee that?",
       "options": [
-        "const int port = 8080;",
-        "constexpr int port = 8080;",
-        "inline constexpr int port = 8080;",
-        "namespace { constexpr int port = 8080; }"
+        "`constexpr int kMaxLotSize = 10000;`",
+        "`static constexpr int kMaxLotSize = 10000;`",
+        "`namespace { constexpr int kMaxLotSize = 10000; }`",
+        "`inline constexpr int kMaxLotSize = 10000;`"
       ],
-      "answer": 2,
-      "explanation": "Both `const` and `constexpr` at namespace scope imply const and yield internal linkage by default unless declared `inline` or `extern` (outside an unnamed namespace). Marking a constexpr variable `inline` gives it external linkage and merges all TU definitions into one object.",
+      "answer": 3,
+      "explanation": "`constexpr` on a variable implies `const`, and a namespace-scope `const` variable has internal linkage unless it is `inline` or `extern`, so the first form gives each translation unit its own object and address. `static` and the unnamed namespace say internal linkage explicitly. `inline constexpr` has external linkage, and every translation unit's definition denotes the same single object.",
       "refs": ["[basic.link]", "[dcl.inline]"]
+    },
+    {
+      "id": "translation-units-and-linkage-static-member-definition",
+      "kind": "warmup",
+      "prompt": "This header compiles in both `gateway.cpp` and `admin.cpp`, but the link fails with `undefined reference to 'RateLimiter::max_per_sec'`. Which change fixes it while keeping everything in the header?",
+      "code": "// rate_limiter.hpp\nstruct RateLimiter {\n    static int max_per_sec;   // tuned at startup by admin.cpp\n    bool allow(int sent_this_second) const {\n        return sent_this_second < max_per_sec;\n    }\n};",
+      "options": [
+        "Add `int RateLimiter::max_per_sec = 100;` below the class in the header",
+        "Add `extern` to the member: `extern static int max_per_sec;`",
+        "Nothing in the code: the error means `rate_limiter.hpp` was not passed to the linker",
+        "Declare the member `inline static int max_per_sec = 100;` (C++17)"
+      ],
+      "answer": 3,
+      "explanation": "A non-inline static data member declared in a class is only a declaration, and an odr-used variable needs a definition somewhere in the program. An `inline` static member is a definition that may appear in every translation unit, all referring to one object. Adding the out-of-class definition to the header defines the same non-inline variable in both `.cpp` files, which trades the undefined reference for a multiple-definition error; it belongs in exactly one `.cpp`. Headers are never linked; they exist only as text pasted into translation units.",
+      "refs": ["[class.static.data]", "[basic.def.odr]"]
+    },
+    {
+      "id": "translation-units-and-linkage-macro-layout",
+      "kind": "tricky",
+      "prompt": "A networking library is built with `-DNET_TRACE`; the application that links it is built without. After `reset_session(s)` the app sees a corrupted `retries` field. What does the standard say about this program?",
+      "code": "// session.hpp, included by the library and by the application\n#include <cstdint>\n#include <string>\n\nstruct Session {\n    std::uint64_t id = 0;\n#ifdef NET_TRACE\n    std::string trace_tag;\n#endif\n    int retries = 0;\n};\n\nvoid reset_session(Session& s);  // defined in the library",
+      "options": [
+        "It is well-formed: each translation unit sees one self-consistent definition of `Session`",
+        "It is ill-formed, no diagnostic required: the two definitions of `Session` are not the same sequence of tokens",
+        "It is ill-formed, and the linker must report that `Session` has two different sizes",
+        "The behavior is implementation-defined, because the macro is set on the command line"
+      ],
+      "answer": 1,
+      "explanation": "A class may be defined in several translation units only if every definition consists of the same token sequence with the same meaning ([basic.def.odr]). After preprocessing, the library's `Session` has an extra member, so the program violates the ODR, and the standard requires no diagnostic. Linkers see symbols, not class layouts, so in practice nothing complains, and the library writes `retries` at an offset the application reads as something else.",
+      "refs": ["[basic.def.odr]", "[lex.phases]"]
     }
   ]
 }

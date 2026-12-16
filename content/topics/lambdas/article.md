@@ -67,6 +67,10 @@ void capture_demo() {
 
 One surprising shortcut in `[expr.prim.lambda.capture]` concerns local constants: if a local `constexpr` variable is read solely for its compile-time value (not odr-used by taking its address or binding a reference), a lambda can use it directly with an empty capture list `[]`.
 
+::quiz lambdas-q1
+
+::quiz lambdas-q2
+
 ## The silent dangling trap with [=] and this
 
 Capturing by reference (`[&]` or `[&x]`) stores a raw reference inside the closure struct; returning that closure from a function or handing it to a thread pool leaves a dangling reference the moment the stack frame unwinds. Less obvious—and far more insidious—is what `[=]` does inside a member function.
@@ -90,6 +94,8 @@ struct Job {
     }
 };
 ```
+
+::quiz lambdas-q3
 
 ## Stateless lambdas, function pointers, and C++20 unevaluated contexts
 
@@ -115,6 +121,8 @@ void stateless_demo() {
     (void)ptr;
 }
 ```
+
+::quiz lambdas-c-callback
 
 ## Generic lambdas, template heads, and C++23 deducing this
 

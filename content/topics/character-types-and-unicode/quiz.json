@@ -3,16 +3,16 @@
     {
       "id": "chr-u8-to-char-pointer",
       "kind": "warmup",
-      "prompt": "In C++20, what is the status of this program?",
-      "code": "const char* p = u8\"abc\";\n\nint main() { return 0; }",
+      "prompt": "After the build moves from `-std=c++17` to `-std=c++20`, this call in the metrics logger stops compiling. The field name must reach `write_field` as UTF-8 bytes whatever the compiler's ordinary literal encoding is. Which replacement for the marked line compiles and does that?",
+      "code": "#include <cstdio>\n\nvoid write_field(const char* key, double value) {\n  std::printf(\"%s=%g\\n\", key, value);\n}\n\nvoid report(double t) {\n  write_field(u8\"temp\\u00e9rature\", t);  // error in C++20\n}\n\nint main() { report(21.5); }",
       "options": [
-        "Well-formed: a UTF-8 literal is an array of `const char`",
-        "Ill-formed: `const char8_t*` does not convert to `const char*`",
-        "Well-formed, but the literal is converted to the ordinary literal encoding",
-        "Undefined behavior at the conversion"
+        "`write_field(static_cast<const char*>(u8\"temp\\u00e9rature\"), t);`",
+        "`write_field(\"temp\\u00e9rature\", t);`",
+        "`write_field(reinterpret_cast<const char*>(u8\"temp\\u00e9rature\"), t);`",
+        "`write_field(std::u8string(u8\"temp\\u00e9rature\").c_str(), t);`"
       ],
-      "answer": 1,
-      "explanation": "Since C++20 a `u8` string literal is an array of `const char8_t`, and `char8_t` is a distinct type, so there is no implicit conversion to `const char*`. In C++17 the literal was an array of `const char`, which is why this code used to compile and why the first option feels right. The diagnosis is a compile-time error, not a run-time problem.",
+      "answer": 2,
+      "explanation": "Since C++20 a `u8` literal is an array of `const char8_t`, and `char8_t` is a distinct type with no implicit conversion to `const char*`. `reinterpret_cast` views the same UTF-8 bytes as `char`, which is allowed because `char` may examine any object's bytes. `static_cast` between unrelated pointer types is ill-formed, and `u8string::c_str()` still returns `const char8_t*`. Dropping the prefix compiles, but then the bytes follow the ordinary literal encoding, which is UTF-8 only by default.",
       "refs": [
         "[lex.string]",
         "[basic.fundamental]"
@@ -21,16 +21,16 @@
     {
       "id": "chr-literal-lengths",
       "kind": "warmup",
-      "prompt": "In C++17 or later, what is printed? The arrays include the terminating null, which the code subtracts.",
-      "code": "#include <cstdio>\n#include <iterator>\n\nint main() {\n  std::printf(\"%zu %zu %zu\\n\", std::size(u8\"\\u00e9\") - 1,\n              std::size(u\"\\U0001F600\") - 1, std::size(U\"\\U0001F600\") - 1);\n}",
+      "prompt": "A chat service limits messages by code units, and each client stores text in a different encoding. A unit test prints how many code units each encoding needs for `é` and for the grinning-face emoji. In C++20, what does it print?",
+      "code": "#include <cstdio>\n#include <iterator>\n\nint main() {\n  // std::size counts the terminating null too, so subtract it.\n  std::printf(\"%zu %zu %zu\\n\",\n              std::size(u8\"\\u00e9\") - 1,      // web client: UTF-8\n              std::size(u\"\\U0001F600\") - 1,   // Windows client: UTF-16\n              std::size(U\"\\U0001F600\") - 1);  // search index: UTF-32\n}",
       "options": [
-        "2 2 1",
-        "2 1 1",
         "1 1 1",
-        "2 2 2"
+        "2 1 1",
+        "2 2 2",
+        "2 2 1"
       ],
-      "answer": 0,
-      "explanation": "`u8\"\\u00e9\"` is encoded as UTF-8, where U+00E9 takes two code units. `u\"\\U0001F600\"` is UTF-16, where a code point above U+FFFF becomes a surrogate pair of two code units, and `U\"\\U0001F600\"` is UTF-32, where it is one unit. The option `1 1 1` counts code points, not the code units the arrays hold.",
+      "answer": 3,
+      "explanation": "U+00E9 is above U+007F, so UTF-8 encodes it in two code units. U+1F600 is above U+FFFF, so UTF-16 needs a surrogate pair of two `char16_t` units, while UTF-32 holds every code point in one unit. `1 1 1` counts code points, which is what a person means by length but not what these arrays hold.",
       "refs": [
         "[lex.string]",
         "[lex.charset]"
@@ -39,16 +39,16 @@
     {
       "id": "chr-cout-u8",
       "kind": "warmup",
-      "prompt": "In C++20, what is the status of this program?",
-      "code": "#include <iostream>\n\nint main() {\n  std::cout << u8\"abc\";\n}",
+      "prompt": "A CLI tool prints its banner with `std::cout << u8\"...\"`. After switching to C++20 the line no longer builds, and a colleague says: \"It's only a warning about printing a pointer; cast it away.\" What is actually going on?",
+      "code": "#include <iostream>\n\nint main() {\n  std::cout << u8\"deploy-tool v2.1\\n\";\n}",
       "options": [
-        "Well-formed: it prints `abc`",
-        "Well-formed: it prints a pointer value",
-        "Ill-formed: the stream insertion for `const char8_t*` is deleted",
-        "Undefined behavior: the stream reads past the array"
+        "It compiles and prints the banner; the colleague is seeing an unrelated warning",
+        "The program is ill-formed: the `operator<<` overload for `const char8_t*` on a narrow stream is deleted",
+        "It compiles but prints the address of the literal, because `const char8_t*` converts to `const void*`",
+        "It compiles but prints each code unit as a number, as for `unsigned char`"
       ],
-      "answer": 2,
-      "explanation": "C++20 added deleted overloads of `operator<<` for `char8_t` and `const char8_t*` on narrow streams, specifically to stop `u8` literals from printing as a pointer or as numbers. Overload resolution selects the deleted function, which makes the program ill-formed. In C++17 the same line compiled and printed `abc`, because the literal was `const char`.",
+      "answer": 1,
+      "explanation": "C++20 declares `operator<<(basic_ostream<char>&, const char8_t*)` (and the `char8_t` overload) as deleted. Overload resolution picks the deleted overload as the best match, so the program is ill-formed: a hard error, not a warning. The deletion exists exactly to prevent the pointer printing that the third option describes. In C++17 the literal was `const char[]` and the line printed the text.",
       "refs": [
         "[lex.string]"
       ]
@@ -56,16 +56,16 @@
     {
       "id": "chr-u8string-size",
       "kind": "tricky",
-      "prompt": "In C++20 or later, what is printed?",
-      "code": "#include <cstdio>\n#include <string>\n\nint main() {\n  std::u8string s = u8\"e\\u0301\";\n  std::printf(\"%zu\\n\", s.size());\n}",
+      "prompt": "Bug report: macOS users cannot sign up with the one-letter nickname `é`, while Windows users can. The macOS input method sends decomposed text, which the test reproduces with an escape. What does the test print?",
+      "code": "#include <cstdio>\n#include <string>\n\nbool nickname_ok(const std::u8string& nick) {\n  return !nick.empty() && nick.size() <= 2;  // \"at most two characters\"\n}\n\nint main() {\n  std::u8string nick = u8\"e\\u0301\";  // 'e' + COMBINING ACUTE ACCENT\n  std::printf(\"%zu %d\\n\", nick.size(), nickname_ok(nick));\n}",
       "options": [
-        "1",
-        "2",
-        "4",
-        "3"
+        "1 1",
+        "2 1",
+        "3 0",
+        "4 0"
       ],
-      "answer": 3,
-      "explanation": "`size()` counts code units. The letter `e` is one UTF-8 code unit and U+0301, the combining acute accent, is two, so the total is 3. It is also two code points and one grapheme cluster, which is why neither `1` nor `2` is a code-unit count.",
+      "answer": 2,
+      "explanation": "`size()` counts code units. `e` is one UTF-8 code unit and U+0301 is two, so the string holds 3 units even though it is 2 code points and a single grapheme cluster that the user sees as one letter. The precomposed form U+00E9 is 2 units and passes, which is why only one platform fails. `2 1` counts code points, which `basic_string` never does.",
       "refs": [
         "[lex.string]",
         "[basic.fundamental]"
@@ -74,16 +74,16 @@
     {
       "id": "chr-three-distinct",
       "kind": "tricky",
-      "prompt": "What is printed on every conforming implementation?",
-      "code": "#include <cstdio>\n#include <type_traits>\n\nint main() {\n  std::printf(\"%d\\n\", std::is_same_v<char, signed char> +\n                       std::is_same_v<char, unsigned char>);\n}",
+      "prompt": "A binary serializer defines codecs for `signed char` and `unsigned char` only. A colleague says the `char` field in `Header` will \"pick up the signed codec on x86 and the unsigned one on ARM\". What happens when this builds?",
+      "code": "#include <cstdint>\n#include <vector>\n\ntemplate <class T> struct Codec;  // no primary definition\n\ntemplate <> struct Codec<signed char> {\n  static void put(std::vector<std::uint8_t>& out, signed char v) { out.push_back(static_cast<std::uint8_t>(v)); }\n};\ntemplate <> struct Codec<unsigned char> {\n  static void put(std::vector<std::uint8_t>& out, unsigned char v) { out.push_back(v); }\n};\n\nstruct Header { char kind; };\n\nvoid encode(std::vector<std::uint8_t>& out, const Header& h) {\n  Codec<decltype(h.kind)>::put(out, h.kind);\n}",
       "options": [
-        "1",
-        "2",
-        "0",
-        "It depends on whether `char` is signed"
+        "It compiles on x86 Linux and fails on ARM Linux",
+        "It compiles everywhere, using whichever codec matches `char`'s signedness",
+        "It compiles everywhere, and `char` always uses the `unsigned char` codec",
+        "It fails on every implementation, because `Codec<char>` is an incomplete type"
       ],
-      "answer": 2,
-      "explanation": "`char`, `signed char` and `unsigned char` are three distinct types in every implementation. Plain `char` behaves like one of the other two, and which one is implementation-defined, but it is never the same type as either. The tempting answer `1` confuses the representation with the type, and the last option is wrong because the result does not change with signedness.",
+      "answer": 3,
+      "explanation": "`char`, `signed char` and `unsigned char` are three distinct types on every implementation. Only the representation and range of `char` match one of the other two, and which one is implementation-defined. Template argument matching is by type, so `Codec<char>` selects neither specialization and names the undefined primary template, which is an error everywhere. The colleague confused sharing a representation with being the same type.",
       "refs": [
         "[basic.fundamental]"
       ]
@@ -91,16 +91,16 @@
     {
       "id": "chr-non-bmp-char16",
       "kind": "tricky",
-      "prompt": "In C++23, what is the status of this declaration?",
-      "code": "char16_t c = u'\\U0001F600';\n\nint main() { return 0; }",
+      "prompt": "A reviewer looks at the emoji reaction table in a chat client that stores reactions as UTF-16. The project builds with C++23. What should the review say about the marked line?",
+      "code": "#include <array>\n\nconstexpr char16_t kHeart = u'\\u2764';      // HEAVY BLACK HEART\nconstexpr char16_t kGrin     = u'\\U0001F600';  // GRINNING FACE\n\nconstexpr std::array<char16_t, 2> kReactions{kHeart, kGrin};",
       "options": [
-        "Well-formed: it holds the high surrogate",
-        "Ill-formed: the code point is not encodable in a single `char16_t`",
-        "Well-formed: the value is truncated to 16 bits",
-        "Implementation-defined value"
+        "It is ill-formed: U+1F600 needs two UTF-16 code units, and a `u` character literal must fit in one",
+        "It compiles and stores the high surrogate 0xD83D, so comparisons against it still work",
+        "It compiles with a narrowing warning and stores 0xF600",
+        "It compiles, and the value is implementation-defined"
       ],
-      "answer": 1,
-      "explanation": "A character literal holds a single code unit. U+1F600 needs two UTF-16 code units, so it cannot be represented by a `char16_t` character literal, and C++23 makes such a literal ill-formed. Both compilers reject it, and neither truncates silently. `U'\\U0001F600'` would be fine, since `char32_t` holds the whole code point.",
+      "answer": 0,
+      "explanation": "A character literal holds one code unit of its type. U+1F600 is outside the Basic Multilingual Plane, so UTF-16 needs a surrogate pair, and since C++23 a `u`, `U` or `u8` character literal that cannot be encoded as a single code unit is ill-formed (GCC and Clang both reject it). There is no truncation or partial value. The fix is to store reactions as `char32_t` with `U'\\U0001F600'`, or as `std::u16string` values.",
       "refs": [
         "[lex.ccon]"
       ]
@@ -108,16 +108,16 @@
     {
       "id": "chr-cctype-negative",
       "kind": "standardese",
-      "prompt": "Assume `char` is signed, `'\\xE9'` converts to -23, and `EOF` is -1. Which function has undefined behavior when called as shown?",
-      "code": "#include <cctype>\n#include <cstdio>\n\nbool a(char c) { return std::isalpha(c); }\nbool b(char c) { return std::isalpha(static_cast<unsigned char>(c)); }\nbool c() { return std::isalpha(EOF); }\n\nint main() { return b('\\xE9') + c(); }",
+      "prompt": "A config parser on x86 Linux, where `char` is signed, crashes on keys like `caf\\xE9` read from a Latin-1 file. Three helpers are proposed in review. `'\\xE9'` converts to -23 there and `EOF` is -1. Which call, as written, has undefined behavior?",
+      "code": "#include <cctype>\n#include <cstdio>\n\nbool is_key_char_a(char c) { return std::isalnum(c); }\nbool is_key_char_b(char c) { return std::isalnum(static_cast<unsigned char>(c)); }\nbool at_end_c(int c) { return c == EOF || !std::isalnum(c); }  // c from std::getc\n\nint main() {\n  return is_key_char_b('\\xE9') + at_end_c(EOF);\n}",
       "options": [
-        "`a`, because `-23` is not representable as `unsigned char` and is not `EOF`",
-        "`b`, because the cast to `unsigned char` can overflow",
-        "`c`, because `EOF` is not a valid argument",
-        "None: `std::isalpha` accepts any `int`"
+        "`is_key_char_b`, because the cast turns -23 into 233, which is out of range for the C locale",
+        "`at_end_c`, because `std::isalnum(EOF)` is undefined",
+        "None of them: `std::isalnum` takes an `int`, so every `char` value is a valid argument",
+        "`is_key_char_a`, because -23 is neither representable as `unsigned char` nor equal to `EOF`"
       ],
-      "answer": 0,
-      "explanation": "The `<cctype>` functions require an argument representable as `unsigned char` or equal to `EOF`; anything else is undefined. In `a`, a plain `char` with a negative value is passed unchanged, which breaks that rule. In `b` the cast yields 233, which is valid, and `c` passes `EOF`, which is explicitly allowed. The last option mistakes the `int` parameter type for the actual domain.",
+      "answer": 3,
+      "explanation": "The `<cctype>` functions (specified by the C standard and adopted by C++) require an argument whose value is representable as `unsigned char` or equals `EOF`; any other value is undefined behavior. Passing a negative plain `char` breaks that rule, and real implementations index a table with it. 233 is a valid argument (in the C locale `isalnum` simply returns false), and `EOF` is explicitly allowed. The `int` parameter type is not the domain.",
       "refs": [
         "[basic.fundamental]"
       ]
@@ -125,16 +125,16 @@
     {
       "id": "chr-codecvt-status",
       "kind": "standardese",
-      "prompt": "A C++23 program uses `std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t>` to convert UTF-32 to UTF-8. What does the C++23 standard say?",
-      "code": "#include <codecvt>\n#include <locale>\n#include <string>\n\nint main() {\n  std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> conv;\n  std::string s = conv.to_bytes(U\"abc\");\n  return s.size() == 3 ? 0 : 1;\n}",
+      "prompt": "Legacy importer code converts UTF-32 to UTF-8 with `std::wstring_convert`. Under `-std=c++23` it builds with deprecation warnings, and a teammate says \"deprecated means it's already gone, so this is relying on a compiler extension\". What does C++23 say?",
+      "code": "#include <codecvt>\n#include <locale>\n#include <string>\n\nstd::string to_utf8(const std::u32string& text) {\n  std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> conv;\n  return conv.to_bytes(text);\n}\n\nint main() { return to_utf8(U\"abc\").size() == 3 ? 0 : 1; }",
       "options": [
-        "Ill-formed: both were removed in C++20",
-        "The program is valid, and this is the recommended way to convert UTF encodings",
-        "The behavior is undefined because `codecvt_utf8` only supports UCS-2",
-        "The program is valid, and both facilities are deprecated, so a compiler may warn"
+        "It is ill-formed: `<codecvt>` and `wstring_convert` were removed in C++20",
+        "It is valid C++23: both are deprecated (since C++17) but still specified in Annex D, and C++26 removes them",
+        "It is valid and not deprecated; only `codecvt_utf8_utf16` was deprecated",
+        "It has undefined behavior, because `codecvt_utf8` handles only UCS-2"
       ],
-      "answer": 3,
-      "explanation": "`<codecvt>` and `std::wstring_convert` were deprecated in C++17 and remain in the C++23 library, so using them is valid and typically produces a deprecation warning. They are listed for removal in C++26. The deprecation is the reason not to call them recommended, and the `char32_t` instantiation is supported, so it is not undefined.",
+      "answer": 1,
+      "explanation": "Deprecated features are still part of the standard: C++23 specifies `<codecvt>` in [depr.locale.stdcvt] and `wstring_convert` in [depr.conversions], so the code is conforming and the warnings are the expected outcome. They were deprecated in C++17 and C++26 removes them, which is the real reason to migrate. `codecvt_utf8<char32_t>` converts the full UCS-4 range, so there is no undefined behavior here.",
       "refs": [
         "[depr.locale.stdcvt]",
         "[depr.conversions]"

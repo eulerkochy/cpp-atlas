@@ -42,6 +42,8 @@ auto z = biggest<double>(1, 2.0); // T given explicitly; 1 converts to double
 
 > **Mental model.** Deduction is pattern matching per parameter, not overload resolution. It never asks "could this convert?", only "what would make these types the same?".
 
+::quiz template-argument-deduction-conflicting
+
 ## Adjusting P and A for a call
 
 Before matching, [temp.deduct.call] adjusts both sides so that the pattern resembles how the argument will actually be passed.
@@ -89,6 +91,8 @@ void demo2() {
 
 > **Pitfall.** Writing a template parameter as `Wrapper<T>` and hoping callers pass a `T` never works. The pattern `Wrapper<T>` cannot match `int`, and the converting constructor is invisible to deduction. Either make the parameter deducible from the argument, or supply `T` explicitly.
 
+::quiz template-argument-deduction-byvalue-const-ref
+
 ## Non-deduced contexts
 
 Some parts of a type are positions from which deduction refuses to learn anything. The main ones are:
@@ -120,6 +124,8 @@ void demo3() {
 
 > **Standardese.** [temp.deduct.type] lists the non-deduced contexts and says that template parameters appearing in them are not deduced there. A parameter used only in non-deduced contexts, and not given explicitly, makes deduction fail; values deduced from other parameters are substituted into those positions afterwards.
 
+::quiz template-argument-deduction-type-identity
+
 ## Braced lists, function addresses and conversion functions
 
 A braced list has no type, so `template<class T> void f(T); f({1, 2});` cannot deduce `T`. Two parameter forms are special-cased. For `std::initializer_list<T>`, each element is deduced against `T` separately. For a reference to an array, `const T(&)[N]`, both the element type and the bound are deduced, which is how a function can learn the length of a braced list.
@@ -149,6 +155,8 @@ double d = Zero{};      // T = double
 bool b = bool(Zero{});  // T = bool
 ```
 
+::quiz template-argument-deduction-braced-list
+
 ## Explicit arguments and default template arguments
 
 Explicit template arguments fill the template parameters from the left, and deduction handles the rest. A function parameter whose type no longer contains any undeduced parameter does not participate in deduction, so implicit conversions are allowed on it. This is why `biggest<double>(1, 2.0)` compiles: both parameters are now just `double`.
@@ -170,6 +178,8 @@ const char* kind(T = {}) {
 ```
 
 Note that `kind()` relies on the default *function* argument `= {}`. A parameter that only appears in a default argument is a non-deduced context, so the default *template* argument is what makes the call work.
+
+::quiz template-argument-deduction-default-vs-deduced
 
 ## Failure versus hard error, and the two relatives
 

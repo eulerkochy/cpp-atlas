@@ -157,6 +157,7 @@ interface ProgressContextValue extends ProgressState {
   togglePageBookmark: (cleanPath: string) => void;
   togglePageReviewed: (cleanPath: string) => void;
   toggleTopicCompleted: (slug: string) => void;
+  markTopicCompleted: (slug: string) => void;
   toggleTopicBookmark: (slug: string) => void;
   exportProgressJson: () => string;
   importProgressJson: (raw: string) => { ok: boolean; error?: string };
@@ -238,6 +239,15 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const markTopicCompleted = useCallback((slug: string) => {
+    const current = getClientSnapshot();
+    if (current.completedTopics.includes(slug)) return;
+    writeStorage({
+      ...current,
+      completedTopics: [...current.completedTopics, slug],
+    });
+  }, []);
+
   const toggleTopicBookmark = useCallback((slug: string) => {
     const current = getClientSnapshot();
     writeStorage({
@@ -295,6 +305,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         togglePageBookmark,
         togglePageReviewed,
         toggleTopicCompleted,
+        markTopicCompleted,
         toggleTopicBookmark,
         exportProgressJson,
         importProgressJson,

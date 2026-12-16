@@ -3,16 +3,16 @@
     {
       "id": "senders-and-receivers-lazy",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what does this program print?",
-      "code": "#include <execution>\n#include <cstdio>\n\nnamespace ex = std::execution;\n\nint main() {\n  auto work = ex::just() | ex::then([] { std::puts(\"A\"); });\n  std::puts(\"B\");\n  (void)work;\n}",
+      "prompt": "A bug report says the game's shutdown path never uploads its last batch of frame-time metrics. Under the C++26 draft, what does `flush_metrics` print?",
+      "code": "#include <cstdio>\n#include <execution>\n#include <utility>\n#include <vector>\n\nnamespace ex = std::execution;\n\nstruct MetricsBatch { std::vector<double> frame_ms; };\n\nvoid send_to_collector(MetricsBatch b) {\n  std::printf(\"sent %zu samples\\n\", b.frame_ms.size());\n}\n\nvoid flush_metrics(MetricsBatch batch) {\n  auto upload = ex::just(std::move(batch)) | ex::then(send_to_collector);\n  std::puts(\"shutdown complete\");\n}",
       "options": [
-        "`A` then `B`",
-        "`B` only",
-        "`B` then `A`",
-        "Either order, because `then` runs on an unspecified thread"
+        "`sent ... samples`, then `shutdown complete`",
+        "Only `shutdown complete`: `upload` is never connected and started, so `send_to_collector` never runs",
+        "Both lines in an unspecified order, because `then` runs `send_to_collector` on an unspecified thread",
+        "`shutdown complete`, then `sent ... samples` when `upload` is destroyed at the closing brace"
       ],
       "answer": 1,
-      "explanation": "Senders are lazy. `just() | then(f)` only builds a description of the work, and `f` runs only after the sender is connected to a receiver and the operation state is started. Nothing here does that, because there is no `sync_wait`, `spawn`, or `co_await`. So only `B` is printed, and `work` is destroyed without ever running. This is the main difference from `std::async`, which starts work immediately.",
+      "explanation": "Senders are lazy: `just(...) | then(f)` only builds a description of the work, and `f` runs only after the sender is connected to a receiver and the operation state is started. Nothing here does that (no `sync_wait`, `spawn` or `co_await`), and destroying an unstarted sender runs nothing. Coming from `std::async`, which starts work immediately, it is tempting to expect the upload to be already in flight. The fix is to hand `upload` to a consumer, for example `std::this_thread::sync_wait(std::move(upload));`.",
       "refs": [
         "[exec.async.ops]",
         "[exec.then]"
@@ -21,16 +21,16 @@
     {
       "id": "senders-and-receivers-sync-wait-type",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what is the type of `r`?",
-      "code": "#include <execution>\n\nauto r = std::this_thread::sync_wait(std::execution::just(1, 2.0));",
+      "prompt": "CI rejects this order-book helper at the structured binding. Under the C++26 draft, which change makes it compile and keeps its meaning?",
+      "code": "#include <execution>\n\nnamespace ex = std::execution;\n\nstruct TopOfBook { double bid; int qty; };\n\nTopOfBook snapshot(double best_bid, int best_qty) {\n  auto [bid, qty] = std::this_thread::sync_wait(ex::just(best_bid, best_qty));\n  return {bid, qty};\n}",
       "options": [
-        "`std::optional<std::tuple<int, double>>`",
-        "`std::tuple<int, double>`",
-        "`std::variant<std::tuple<int, double>>`",
-        "`std::expected<std::tuple<int, double>, std::exception_ptr>`"
+        "Use `std::get<0>(...)`: `sync_wait` returns `std::variant<std::tuple<double, int>>`",
+        "Bind one name, `auto [both] = ...`: `sync_wait` wraps all the values in a single tuple element",
+        "Dereference with `*`: `sync_wait` returns `std::expected<std::tuple<double, int>, std::exception_ptr>`",
+        "Append `.value()`: `sync_wait` returns `std::optional<std::tuple<double, int>>`, and the tuple can be destructured"
       ],
-      "answer": 0,
-      "explanation": "`sync_wait` returns `optional` of a tuple of the decayed value types of the sender's single value completion. The tuple holds all values, because a value completion can carry any number of arguments. The optional is empty when the sender completes with `set_stopped`, and errors are thrown rather than returned, so there is no `expected`. The `variant` form is what `sync_wait_with_variant` returns.",
+      "answer": 3,
+      "explanation": "`sync_wait` returns `std::optional` of a tuple of the decayed value types of the sender's single value completion, here `optional<tuple<double, int>>`. An `optional` cannot be destructured, but the tuple inside it can, so `sync_wait(...).value()` gives `bid` and `qty`. The optional is empty only on a stopped completion; errors are thrown rather than returned, so there is no `expected`. The `variant` shape belongs to `sync_wait_with_variant`.",
       "refs": [
         "[exec.sync.wait]",
         "[exec.just]"
@@ -39,15 +39,16 @@
     {
       "id": "senders-and-receivers-stopped-result",
       "kind": "warmup",
-      "prompt": "A sender has completion signatures `set_value_t(int)`, `set_error_t(std::error_code)` and `set_stopped_t()`. At run time it completes with `set_stopped`. What does `std::this_thread::sync_wait` do?",
+      "prompt": "The config service crashes intermittently when an operator cancels a reload. The `fetch` sender has completion signatures `set_value_t(Config)`, `set_error_t(std::error_code)` and `set_stopped_t()`. Under the C++26 draft, what happens when `fetch` completes with `set_stopped`?",
+      "code": "#include <cstdio>\n#include <execution>\n#include <system_error>\n#include <tuple>\n#include <utility>\n\nnamespace ex = std::execution;\n\nstruct Config { int max_connections; };\nvoid apply_config(const Config&);\n\ntemplate <ex::sender ConfigFetch>\nvoid reload_config(ConfigFetch fetch) {\n  try {\n    auto result = std::this_thread::sync_wait(std::move(fetch));\n    apply_config(std::get<0>(*result));\n  } catch (const std::system_error& e) {\n    std::fprintf(stderr, \"reload failed: %s\\n\", e.what());\n  }\n}",
       "options": [
-        "It throws `std::system_error`",
-        "It calls `std::terminate`",
-        "It returns an empty `std::optional`",
-        "It blocks forever, because no value ever arrives"
+        "`sync_wait` throws `std::system_error` with `errc::operation_canceled`, and the handler logs it",
+        "`sync_wait` calls `std::terminate`, because a stopped completion carries no result",
+        "`sync_wait` returns an empty `optional`, and `*result` on it is undefined behavior",
+        "`sync_wait` blocks forever, because no value ever arrives"
       ],
       "answer": 2,
-      "explanation": "The stopped channel means that the work was cancelled, which is not an error, so `sync_wait` reports it as a disengaged `optional`. Throwing `std::system_error` is what happens on the error channel when the error is a `std::error_code`. Every started operation completes exactly once, so `sync_wait` always returns or throws.",
+      "explanation": "A stopped completion means the work was cancelled, which is not an error, so `sync_wait` reports it as a disengaged `optional`. Dereferencing that optional with `*` is undefined behavior, which matches the intermittent crash; the code must check `if (!result) return;` first. Throwing `std::system_error` is what happens on the error channel when the error is a `std::error_code`, so the catch block never sees a cancellation. Every started operation completes exactly once, so `sync_wait` always returns or throws.",
       "refs": [
         "[exec.sync.wait]",
         "[exec.async.ops]"
@@ -56,16 +57,16 @@
     {
       "id": "senders-and-receivers-then-returns-sender",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, what is true of `r`?",
-      "code": "#include <execution>\n\nnamespace ex = std::execution;\n\nauto r = std::this_thread::sync_wait(\n    ex::just() | ex::then([] { return ex::just(42); }));",
+      "prompt": "A refactor replaced `let_value` with `then` in this price lookup, with the comment \"the lambda just returns a sender, `then` is simpler\". Under the C++26 draft, what does `r` hold now?",
+      "code": "#include <execution>\n#include <string>\n\nnamespace ex = std::execution;\n\n// stand-in for an asynchronous quote fetch\nex::sender auto fetch_price(std::string symbol) {\n  return ex::just(symbol.size() * 10.0);\n}\n\nauto r = std::this_thread::sync_wait(\n    ex::just(std::string(\"AAPL\"))\n  | ex::then([](std::string sym) { return fetch_price(sym); }));",
       "options": [
-        "It is an `optional<tuple<int>>` holding `42`",
-        "It is ill-formed: the callable given to `then` may not return a sender",
-        "It is an `optional` holding a tuple whose element is the sender returned by the lambda, and the value 42 is never produced",
-        "Undefined behavior: the inner sender is destroyed without being started"
+        "An engaged `optional` whose tuple holds the sender returned by `fetch_price`; the fetch is never started and no price is produced",
+        "An `optional<tuple<double>>` holding `40.0`, exactly as with `let_value`",
+        "Nothing: the program is ill-formed, because the callable given to `then` may not return a sender",
+        "Undefined behavior, because the inner sender is destroyed without being started"
       ],
-      "answer": 2,
-      "explanation": "`then` sends whatever its callable returns as a value, and a sender is just an object, so the result is a tuple holding a `just(42)` sender that nobody connects or starts. Destroying a sender that was never connected is fine, so there is no undefined behaviour. To run the returned sender and forward its completion, use `let_value`, which turns the same code into an `optional<tuple<int>>` holding 42.",
+      "answer": 0,
+      "explanation": "`then` sends whatever its callable returns as a value, and a sender is just an object, so the result tuple holds the `fetch_price` sender that nobody connects or starts. Destroying a sender that was never connected is fine, so there is no undefined behavior, and `then` places no restriction on the callable's return type. `let_value` is the adaptor that connects and starts the returned sender and forwards its completion, which is why the original code produced an `optional<tuple<double>>`.",
       "refs": [
         "[exec.then]",
         "[exec.let]"
@@ -74,16 +75,16 @@
     {
       "id": "senders-and-receivers-sync-wait-stopped-only",
       "kind": "tricky",
-      "prompt": "Under the C++26 draft, what happens with this code?",
-      "code": "#include <execution>\n\nint main() {\n  auto r = std::this_thread::sync_wait(std::execution::just_stopped());\n  return r.has_value();\n}",
+      "prompt": "A developer writes a unit test for the cancellation path of a job runner by feeding it a sender that only ever stops. Under the C++26 draft, what happens with this test?",
+      "code": "#include <cassert>\n#include <execution>\n\nvoid test_cancelled_job_reports_no_result() {\n  auto r = std::this_thread::sync_wait(std::execution::just_stopped());\n  assert(!r.has_value());\n}",
       "options": [
-        "It is ill-formed: `sync_wait` mandates exactly one value completion signature, and `just_stopped()` has none",
-        "It returns 0, because `r` is an empty optional",
-        "It throws `std::system_error` with `errc::operation_canceled`",
-        "Undefined behavior: a stopped completion has no value to store"
+        "It compiles, and the assertion passes because `r` is an empty optional",
+        "It compiles, and `sync_wait` throws `std::system_error` with `errc::operation_canceled`",
+        "It does not compile: `sync_wait` mandates exactly one value completion signature, and `just_stopped()` has none",
+        "It compiles, but the call is undefined behavior because a stopped completion has no value to store"
       ],
-      "answer": 0,
-      "explanation": "`sync_wait` needs a single value completion signature to name its `optional<tuple<...>>` return type. `just_stopped()` has only `set_stopped_t()`, so the result type is ill-formed and the call violates a Mandates element. The empty-optional answer would be correct for a sender that may complete with a value but stops at run time. The same rule rejects a sender with two value signatures, which needs `sync_wait_with_variant`.",
+      "answer": 2,
+      "explanation": "`sync_wait` must name its return type `optional<tuple<...>>` from the sender's single value completion signature. `just_stopped()` has only `set_stopped_t()`, so that type is ill-formed and the call violates a Mandates element. The empty-optional answer is right for a sender that can complete with a value but stops at run time, which is what a realistic cancellation test should use. The same rule rejects a sender with two value signatures, which needs `sync_wait_with_variant`.",
       "refs": [
         "[exec.sync.wait]",
         "[exec.just]"
@@ -92,15 +93,16 @@
     {
       "id": "senders-and-receivers-where-continuation-runs",
       "kind": "tricky",
-      "prompt": "`pool` is a scheduler for a thread pool whose threads are all distinct from the calling thread. In `std::this_thread::sync_wait(X | std::execution::then(f))`, which choice of `X` makes `f` run on the thread that called `sync_wait`?",
+      "prompt": "A bug report from a game client: `upload_to_gpu` must run on the main thread (the one calling `load_texture`), but it is being called on a texture-pool thread. `pool` schedules onto threads that are all distinct from the main thread. Under the C++26 draft, which change fixes it while keeping the decode on the pool?",
+      "code": "#include <execution>\n#include <string>\n#include <utility>\n\nnamespace ex = std::execution;\n\nstruct Image { int width, height; };\nImage decode_png(std::string path);\nvoid upload_to_gpu(Image img);  // must run on the main thread\n\nvoid load_texture(ex::scheduler auto pool, std::string path) {\n  auto decode = ex::just(std::move(path)) | ex::then(decode_png);\n  std::this_thread::sync_wait(ex::starts_on(pool, decode)  // bug: upload runs on a pool thread\n                              | ex::then(upload_to_gpu));\n}",
       "options": [
-        "`std::execution::starts_on(pool, std::execution::just())`",
-        "`std::execution::just() | std::execution::continues_on(pool)`",
-        "`std::execution::schedule(pool)`",
-        "`std::execution::on(pool, std::execution::just())`"
+        "Replace `ex::starts_on(pool, decode)` with `ex::schedule(pool) | ex::let_value([&] { return decode; })`",
+        "Replace `ex::starts_on(pool, decode)` with `ex::on(pool, decode)`",
+        "Replace `ex::starts_on(pool, decode)` with `decode | ex::continues_on(pool)`",
+        "Nothing: `starts_on` already transfers back to the thread that called `sync_wait`, so the bug is elsewhere"
       ],
-      "answer": 3,
-      "explanation": "`on(sch, sndr)` starts `sndr` on `sch` and, when it completes, transfers execution back to the resource the `on` sender was started on. Under `sync_wait`, that is the `run_loop` driven by the waiting thread. `starts_on` begins on the pool and leaves the completion there. `continues_on(pool)` and `schedule(pool)` both complete on the pool, so `f` runs on a pool thread in all three cases.",
+      "answer": 1,
+      "explanation": "`on(sch, sndr)` starts `sndr` on `sch` and, when it completes, transfers back to the scheduler that the `on` operation was started on, which it finds through the receiver's environment. Under `sync_wait` that is the `run_loop` driven by the waiting main thread. `starts_on` begins on the pool and leaves the completion there, so it is the tempting wrong choice. The `schedule(pool)` chain also completes on the pool, and `continues_on(pool)` even moves `decode_png` itself to the main thread while sending the upload to the pool.",
       "refs": [
         "[exec.on]",
         "[exec.starts.on]",
@@ -111,15 +113,16 @@
     {
       "id": "senders-and-receivers-opstate-lifetime",
       "kind": "standardese",
-      "prompt": "A program connects a library sender to a receiver, calls `start` on the operation state, and then lets the operation state go out of scope before any completion function has been called. Under the C++26 draft, what is the status of this program?",
+      "prompt": "A reviewer flags this helper, used to start log-rotation work scheduled on a background thread pool. Under the C++26 draft, what does the standard say about calling it with a sender that completes later on another thread?",
+      "code": "#include <cstdio>\n#include <exception>\n#include <execution>\n#include <utility>\n\nnamespace ex = std::execution;\n\nstruct log_receiver {\n  using receiver_concept = ex::receiver_tag;\n  void set_value() && noexcept { std::puts(\"rotated\"); }\n  void set_error(std::exception_ptr) && noexcept { std::puts(\"rotation failed\"); }\n  void set_stopped() && noexcept {}\n};\n\ntemplate <ex::sender Work>\nvoid fire_and_forget(Work work) {\n  auto op = ex::connect(std::move(work), log_receiver{});\n  ex::start(op);\n}  // op is destroyed here",
       "options": [
-        "The operation is cancelled, and the receiver gets `set_stopped`",
-        "Undefined behavior",
-        "The destructor blocks until the operation completes",
-        "It is ill-formed"
+        "The destructor of `op` requests stop, so the receiver gets `set_stopped`",
+        "The destructor of `op` blocks until the operation completes",
+        "The program is ill-formed, because an operation state must not go out of scope while started",
+        "Undefined behavior, because the operation state is destroyed during the lifetime of its operation"
       ],
-      "answer": 1,
-      "explanation": "[exec.opstate.general] says that if an operation state object is destroyed during the lifetime of its asynchronous operation, the behaviour is undefined. The operation state is where the running work keeps its data, so nothing is cancelled and nothing waits. It is not ill-formed, because the compiler cannot know when the operation will complete. What is ill-formed is copying or moving an operation state created from a library-provided sender.",
+      "answer": 3,
+      "explanation": "[exec.opstate.general] says that destroying an operation state during the lifetime of its asynchronous operation is undefined behavior. The operation state is where the running work keeps its data, so nothing is cancelled and nothing waits; the pool thread later touches a dead object. It cannot be ill-formed, because the compiler cannot know when the operation will complete. The structured fix is to `spawn` the work into a `counting_scope` that is joined before shutdown.",
       "refs": [
         "[exec.opstate.general]",
         "[exec.async.ops]"
@@ -128,7 +131,7 @@
     {
       "id": "senders-and-receivers-removed-algorithm",
       "kind": "standardese",
-      "prompt": "Which of these names is NOT declared in namespace `std::execution` by N5050, the final C++26 draft?",
+      "prompt": "A team is porting a market-data service from stdexec to the C++26 `std::execution` in N5050, the final C++26 draft. Which of these stdexec facilities has no counterpart of the same name in `std::execution`?",
       "options": [
         "`ensure_started`",
         "`counting_scope`",
@@ -136,7 +139,7 @@
         "`stopped_as_optional`"
       ],
       "answer": 0,
-      "explanation": "P3187R1 removed `ensure_started` and `start_detached`, because they let work escape without anyone waiting for it, which breaks structured concurrency. Their role is taken by async scopes from P3149: `counting_scope`, `spawn` and `spawn_future`. `stopped_as_optional` is a standard adaptor that turns a stopped completion into an empty optional value. Reference implementations such as stdexec still offer `ensure_started` as an extension, which is why it may look familiar.",
+      "explanation": "P3187R1 removed `ensure_started` and `start_detached`, because they let work escape without anyone waiting for it, which breaks structured concurrency. Their role is taken by the async scopes of P3149: `counting_scope`, `spawn` and `spawn_future`. `stopped_as_optional` is a standard adaptor that turns a stopped completion into an empty optional value. stdexec still offers `ensure_started` as an extension in its `exec` namespace, which is why it looks familiar.",
       "refs": [
         "[execution.syn]",
         "[exec.counting.scopes]",

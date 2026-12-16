@@ -74,6 +74,8 @@ Converting the other way has the same offset. `std::reverse_iterator(it)` denote
 
 The same offset explains why `reverse_iterator` needs a bidirectional iterator and costs a decrement on every dereference. `views::reverse` uses it too, and for a range that is not common it must first walk to the end to find the position to start from, which is why `reverse_view` caches its `begin()`.
 
+::quiz iterator-adaptors-and-sentinels-reverse-base
+
 ## move_iterator and move_sentinel
 
 A `move_iterator` dereferences to an rvalue reference, `std::ranges::iter_move` of the underlying iterator since C++20. Passing a pair of them to a constructor or algorithm that copies turns the copies into moves.
@@ -133,6 +135,10 @@ void fill() {
 
 Stream iterators adapt a stream. `std::istream_iterator<T>` reads with `>>`, and it reads the first value in its constructor, so creating one consumes input even if you never dereference it. A default-constructed one is the end-of-stream iterator, and an iterator becomes equal to it when extraction fails. `std::ostream_iterator<T>(os, delim)` writes each value followed by the delimiter, so the output ends with a trailing delimiter. `istreambuf_iterator` and `ostreambuf_iterator` work on raw characters with no formatting and no skipping of whitespace.
 
+::quiz iterator-adaptors-and-sentinels-front-inserter
+
+::quiz iterator-adaptors-and-sentinels-ostream-delimiter
+
 ## Sentinels, iterator_t and sentinel_t
 
 `std::sentinel_for<S, I>` requires `S` to be semiregular and comparable with `I` through `==` and `!=`. Thanks to C++20's rewritten comparisons, one `operator==` taking the iterator and the sentinel is enough.
@@ -177,9 +183,11 @@ static_assert(std::is_same_v<decltype(a),
 static_assert(std::is_same_v<decltype(b), std::span<int>>);
 ```
 
-`views::counted` picks the cheapest representation: a `std::span` for contiguous iterators, a plain `subrange(it, it + n)` for other random-access iterators, and a counted iterator with `default_sentinel` otherwise. `views::take` uses the same machinery when its input is not random access. Two counted iterators over the same sequence can be subtracted by comparing their counts, so the distance is O(1) even when the underlying iterator cannot provide it.
+`views::counted` picks the cheapest representation: a `std::span` for contiguous iterators, a plain `subrange(it, it + n)` for other random-access iterators, and a counted iterator with `default_sentinel` otherwise. `views::take` uses the same machinery unless its input is both sized and random access. Two counted iterators over the same sequence can be subtracted by comparing their counts, so the distance is O(1) even when the underlying iterator cannot provide it.
 
 > **Pitfall.** `views::counted(it, n)` trusts you. If fewer than `n` elements follow `it`, iterating the view runs past the end of the underlying sequence, and the behaviour is undefined.
+
+::quiz iterator-adaptors-and-sentinels-counted-list
 
 ## common_iterator and views::common
 
@@ -221,6 +229,8 @@ static_assert(std::is_same_v<decltype(*std::cbegin(sp)), int&>);  // still mutab
 ```
 
 > **Standardese.** [range.access.cbegin] in C++23 defines `ranges::cbegin(E)` through `const_iterator<decltype(U)>` built from `ranges::begin` of a possibly const view of `E`, and [const.iterators] specifies `basic_const_iterator` as an adaptor whose reference type is the iterator's const reference type. The guarantee is about the type, so writing through it is ill-formed rather than undefined.
+
+::quiz iterator-adaptors-and-sentinels-cbegin-span
 
 ## What to remember
 

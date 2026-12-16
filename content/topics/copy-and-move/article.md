@@ -44,6 +44,10 @@ That permission slip is easily revoked by `const`. If `s` is declared `const std
 
 > **Pitfall.** Calling `std::move` on a `const` object compiles cleanly and quietly invokes the copy constructor instead of moving, because `const T&&` cannot bind to a mutable `T&&` move parameter.
 
+::quiz copy-and-move-q1
+
+::quiz copy-and-move-q2
+
 ## Special member generation rules
 
 C++ tracks six special member functions: default constructor, destructor, copy constructor, copy assignment operator, move constructor, and move assignment operator. Declaring one affects whether the compiler implicitly generates the others (`[class.copy.ctor]`, `[class.copy.assign]`).
@@ -62,6 +66,10 @@ Two interactions catch experienced engineers off guard:
 2. **Declaring a move operation deletes copying.** Adding a custom move constructor (`T(T&&)`) marks both the copy constructor and copy assignment operator as implicitly `= delete` unless you explicitly declare or `= default` them.
 
 Follow the **Rule of Zero** whenever possible: store resources in standard RAII wrappers (`std::unique_ptr`, `std::vector`, `std::string`) and declare none of the five ownership members. When building a low-level RAII handle directly, follow the **Rule of Five** and declare all five explicitly.
+
+::quiz copy-and-move-q4
+
+::quiz copy-and-move-move-deletes-copy
 
 ## Implementing move operations cleanly and exception-safely
 
@@ -101,6 +109,8 @@ public:
 
 Wait before reading anything out of a moved-from standard library object. Under `[lib.types.movedfrom]`, a moved-from standard type is guaranteed to be in a **valid but unspecified state**: you can destroy it, assign a fresh value to it, or invoke precondition-free observers such as `clear()`, while assuming `vec.empty()` without checking is a logic bug unless a specific type documents it (like `std::unique_ptr`, which guarantees `get() == nullptr`).
 
+::quiz copy-and-move-q5
+
 ## The noexcept cliff and std::move_if_noexcept
 
 Containers such as `std::vector` enforce the **strong exception guarantee** during reallocation (`push_back` or `reserve`): if migrating elements from the old buffer to the new buffer throws an exception midway, the original vector must remain completely intact.
@@ -129,25 +139,23 @@ static_assert(std::is_same_v<decltype(std::move_if_noexcept(std::declval<SafeMov
 
 Compiler-defaulted move constructors (`= default`) automatically compute `noexcept` from their members and bases. Hand-written move constructors and move assignment operators must spell `noexcept` explicitly.
 
+::quiz copy-and-move-q3
+
 ## Implicit move on return from C++11 through C++23
 
 When returning a named automatic variable or function parameter by value (`return local;`), compilers try copy elision first if permitted. When elision does not occur—for example, returning a function parameter or converting a local variable to another type—`[class.copy.elision]` performs **implicit move**: overload resolution runs a first pass treating the returned local or parameter as an rvalue, falling back to an lvalue only if no viable rvalue match exists.
 
-C++23 (P2266R3) simplified these rules cleanly around **move-eligible** expressions in `return`, `co_return`, and `throw`. Previously, implicit move only applied to constructors returning the exact type or compatible types under awkward special-case wording, failing on user-defined rvalue conversion operators or returning rvalue references:
+C++23 (P2266R3) simplified these rules cleanly around **move-eligible** expressions in `return`, `co_return`, and `throw`. C++20 (P1825R0) had already extended implicit move to rvalue conversion operators and to constructors taking a different type, but it still applied only when the function returned an object, never a reference. C++23 treats a move-eligible name as an xvalue outright, so returning an rvalue-reference parameter by name now works:
 
 ```cpp
-struct Output {};
-struct Builder {
-    operator Output() && { return Output{}; }
-    operator Output() const& = delete;
-};
+#include <string>
 
-Output finalize(Builder b) {
-    return b; // Compiles in C++23 (P2266R3); failed in C++20
+std::string&& pass_through(std::string&& msg) {
+    return msg; // Compiles in C++23 (P2266R3); ill-formed in C++20
 }
 ```
 
-> **Standardese.** Under `[class.copy.elision]`, an id-expression naming an automatic variable or parameter in a `return` or `throw` statement is move-eligible, so overload resolution treats it as an rvalue first without needing `std::move`.
+> **Standardese.** Under `[class.copy.elision]`, an id-expression naming an automatic variable or parameter in a `return` or `throw` statement is move-eligible; since C++23 such an expression is an xvalue (`[expr.prim.id.unqual]`), so it binds to rvalue overloads without `std::move` and without the old lvalue fallback.
 
 ## What to remember
 

@@ -50,6 +50,8 @@ When existing non-atomic aligned data needs temporary atomic access during a par
 
 > **Standardese.** Per `[intro.races]`, a data race on any non-atomic variable poisons the entire execution with undefined behavior—even on architectures where aligned word reads and writes appear atomic at the assembly level.
 
+::quiz atomics-and-memory-ordering-q4
+
 ## Sequenced-before, synchronizes-with, and happens-before
 
 The C++ memory model guarantees visibility across threads by composing three partial-order relations:
@@ -73,6 +75,8 @@ Because `payload = 42` is sequenced-before `ready.store(true, release)`, and the
 
 > **Mental model.** Release-acquire synchronization does not "flush CPU caches." It erects a one-way happens-before bridge: ordinary writes before a release store cannot sink past it, and ordinary reads after an acquire load cannot hoist ahead of it.
 
+::quiz atomics-and-memory-ordering-publish
+
 ## The memory_order spectrum compared
 
 Every `std::atomic` operation accepts one of the `std::memory_order` modes (`std::memory_order_seq_cst` by default):
@@ -83,9 +87,11 @@ Every `std::atomic` operation accepts one of the `std::memory_order` modes (`std
 | `acquire` | Indivisible read or RMW | Prevents later reads/writes hoisting ahead of load | Pairwise with matching `release` |
 | `release` | Indivisible store or RMW | Prevents earlier reads/writes sinking past store | Pairwise with matching `acquire` |
 | `acq_rel` | Indivisible RMW | Combines `acquire` and `release` on RMWs | Pairwise on read and write sides |
-| `seq_cst` | Indivisible load, store, or RMW | Full `acquire`/`release` semantics plus global order | Single total modification order `S` |
+| `seq_cst` | Indivisible load, store, or RMW | Full `acquire`/`release` semantics plus global order | Single total order `S` over all `seq_cst` operations |
 
 Note that `memory_order::consume` (intended for hardware data-dependency ordering) has been discouraged since C++17; compilers treat it identically to `acquire`.
+
+::quiz atomics-and-memory-ordering-q1
 
 ## Store buffering and why acquire-release is not seq_cst
 
@@ -101,6 +107,8 @@ Can **both `r1 == 0` and `r2 == 0`** occur? **Yes.** Release forbids prior write
 Replacing those operations with `std::memory_order::seq_cst` forces a single global order `S` across all `seq_cst` operations, making `r1 == 0 && r2 == 0` impossible.
 
 > **Pitfall.** Sequential consistency holds **only** among `seq_cst` operations. Mixing `relaxed` or `acquire`/`release` operations into a `seq_cst` protocol breaks the global `S` ordering guarantees you relied on to prevent store-buffering anomalies.
+
+::quiz atomics-and-memory-ordering-q3
 
 ## Compare-exchange loops and fences
 
@@ -147,6 +155,8 @@ int fence_consume() {
 ```
 
 > **Pitfall.** `std::atomic<BigStruct>` compiles quietly for arbitrary trivially copyable structs by falling back to an internal mutex shard table. Always verify `std::atomic<T>::is_always_lock_free` with `static_assert` when targeting real-time or lock-free paths.
+
+::quiz atomics-and-memory-ordering-q2
 
 ## What to remember
 

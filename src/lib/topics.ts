@@ -7,6 +7,7 @@ import {
   SIMULATOR_BY_TOPIC,
   slugifyHeading,
   standardRefToUrl,
+  stripQuizDirectives,
   type CppRefLink,
   type SimulatorKind,
   type Topic,
@@ -890,7 +891,7 @@ export function topicToMarkdown(
   lines.push("");
 
   if (topic.body) {
-    lines.push(topic.body);
+    lines.push(stripQuizDirectives(topic.body));
     lines.push("");
   }
 

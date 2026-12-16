@@ -3,16 +3,16 @@
     {
       "id": "overload-resolution-q1",
       "kind": "warmup",
-      "prompt": "Given `void f(int, double);` and `void f(double, int);`, what happens at the call site `f(1, 2);`?",
-      "code": "void f(int, double);\nvoid f(double, int);\n\nf(1, 2);",
+      "prompt": "A charting library had only `plot_point(double, double)`. A contributor adds an `(int, double)` overload and its mirror image \"so integer pixel coordinates skip the conversion\". The next build breaks at an existing call site. What does the compiler report for `plot_point(1, 2)`?",
+      "code": "void plot_point(int x_px, double y);\nvoid plot_point(double x, int y_px);\n\nvoid draw_origin_marker() {\n    plot_point(1, 2);\n}",
       "options": [
-        "Calls `f(int, double)` because the first parameter is an exact match.",
-        "Ill-formed due to ambiguity because each candidate is strictly better on one argument and worse on the other.",
-        "Calls `f(double, int)` because the second parameter converts last.",
-        "Calls whichever overload was declared earlier in the translation unit."
+        "Nothing: it calls `plot_point(int, double)`, because the first argument is an exact match and arguments are compared left to right",
+        "Nothing: it calls whichever overload is declared first in the header",
+        "An ambiguity error: each overload is better on one argument and worse on the other, so neither beats the other",
+        "Nothing: it calls `plot_point(double, int)`, because the last argument decides ties"
       ],
-      "answer": 1,
-      "explanation": "Under `[over.match.best]`, a winner must be at least as good on *all* arguments and strictly better on at least one. On `f(1, 2)`, the first overload wins argument 1 (`int` exact vs `int->double`), while the second wins argument 2, resulting in an ambiguity error.",
+      "answer": 2,
+      "explanation": "To win, a candidate must be no worse on every argument and strictly better on at least one. The first overload is better on argument 1 (exact match against int-to-double) and worse on argument 2; the second is the reverse, so there is no best viable function and the call is ill-formed. Overload resolution has no left-to-right priority and never looks at declaration order.",
       "refs": [
         "[over.match.best]"
       ]
@@ -20,34 +20,52 @@
     {
       "id": "overload-resolution-q2",
       "kind": "warmup",
-      "prompt": "Given `void g(int);` and `void g(double) = delete;`, what happens when calling `g(2.5)`?",
-      "code": "void g(int);\nvoid g(double) = delete;\n\ng(2.5);",
+      "prompt": "A rate limiter takes whole requests per second. To catch callers passing fractional rates, a reviewer adds a deleted `double` overload. A colleague objects: \"deleted functions are ignored, so `set_rate(2.5)` will still silently truncate to 2\". Who is right?",
+      "code": "class RateLimiter {\npublic:\n    void set_rate(int requests_per_sec);\n    void set_rate(double) = delete;\n};\n\nvoid configure(RateLimiter& limiter) {\n    limiter.set_rate(2.5);\n}",
       "options": [
-        "Calls `g(int)` by truncating `2.5` to `2` because the deleted overload is skipped during viability.",
-        "Ambiguous between `g(int)` and `g(double)`.",
-        "Compile error: `g(double)` wins overload resolution and is then rejected as deleted.",
-        "Undefined behavior at runtime."
+        "The colleague: a deleted overload is removed from the candidate set, so `set_rate(int)` is chosen",
+        "The reviewer: `set_rate(double)` is an exact match, wins overload resolution, and the call is then rejected as a use of a deleted function",
+        "Neither: the call is ambiguous between `set_rate(int)` and the deleted overload",
+        "Neither: it compiles and calling the deleted function terminates the program at run time"
       ],
-      "answer": 2,
-      "explanation": "Deleted functions participate in Phase 1 and Phase 2 of overload resolution just like ordinary functions (`[dcl.fct.def.delete]`). Because `2.5` (`double`) is an exact match for `g(double)`, overload resolution selects `g(double)` and then diagnoses the call to a deleted function.",
+      "answer": 1,
+      "explanation": "A deleted function is a normal declaration for lookup and overload resolution; only after it is selected does the program become ill-formed for using it. `2.5` matches `double` exactly and needs a floating-integral conversion for `int`, so the deleted overload wins and compilation stops. That is exactly why `= delete` works as a trap for unwanted conversions.",
       "refs": [
         "[over.match.viable]",
         "[dcl.fct.def.delete]"
       ]
     },
     {
+      "id": "overload-resolution-promotion",
+      "kind": "warmup",
+      "prompt": "A telemetry module overloads `record` for counters (`int`) and measurements (`double`). A sensor driver passes a `float` reading, and a reviewer predicts an ambiguity error \"because `float` needs a conversion either way\". What does the program print?",
+      "code": "#include <cstdio>\n\nvoid record(int)    { std::puts(\"int\"); }\nvoid record(double) { std::puts(\"double\"); }\n\nint main() {\n    float cabin_temp = 21.5f;\n    record(cabin_temp);\n}",
+      "options": [
+        "`int`",
+        "Nothing: the call is ambiguous and does not compile",
+        "`double`, but only because `double` is declared second",
+        "`double`"
+      ],
+      "answer": 3,
+      "explanation": "`float` to `double` is a floating-point promotion, which ranks above the floating-integral conversion `float` to `int`. Both overloads are viable, but promotion beats conversion, so `record(double)` is chosen. The reviewer is lumping all standard conversions into one rank; inside the standard tier, exact match beats promotion, which beats conversion.",
+      "refs": [
+        "[conv.fpprom]",
+        "[over.ics.rank]"
+      ]
+    },
+    {
       "id": "overload-resolution-q3",
       "kind": "tricky",
-      "prompt": "Given `int log(bool);` and `int log(const std::string&);`, which overload does `log(\"hello\")` invoke?",
-      "code": "#include <string>\nint log(bool);\nint log(const std::string&);\n\nint r = log(\"hello\");",
+      "prompt": "Bug report: the audit log shows `true` where a message should be. The logger has an overload for flags and one for text. Which overload does `audit.write(\"user logged in\")` call, and why?",
+      "code": "#include <string>\n\nstruct AuditLog {\n    int write(bool flag) { return flag ? 1 : 0; }\n    int write(const std::string&) { return 2; }\n};\n\nint log_login(AuditLog& audit) {\n    return audit.write(\"user logged in\");\n}",
       "options": [
-        "`log(bool)`, because array-to-pointer plus pointer-to-boolean is a Standard Conversion Sequence.",
-        "`log(const std::string&)`, because `\"hello\"` is text.",
-        "Ambiguous, because both `bool` and `std::string` require one conversion step.",
-        "Ill-formed, because string literals cannot convert to `bool`."
+        "`write(bool)`: array-to-pointer followed by pointer-to-`bool` is a standard conversion sequence, and any standard conversion sequence beats a user-defined one such as constructing `std::string`",
+        "`write(const std::string&)`: a string literal is text, so the string overload is an exact match",
+        "Neither: the call is ambiguous because each overload needs exactly one conversion",
+        "Neither: a pointer cannot convert to `bool` implicitly, so only the string overload is viable and the bug is elsewhere"
       ],
       "answer": 0,
-      "explanation": "In `[over.ics.rank]/2`, *every* Standard Conversion Sequence strictly outranks *every* User-Defined Conversion Sequence. Turning `const char[6]` into `bool` (array-to-pointer + boolean conversion) is purely a Standard Conversion, defeating `std::string(const char*)`.",
+      "explanation": "Turning `const char[15]` into `bool` takes array-to-pointer then a boolean conversion, which is still a standard conversion sequence. Reaching `std::string` needs the converting constructor, a user-defined conversion sequence, and every standard sequence ranks above every user-defined one. The literal is not an exact match for `std::string`; the usual fix is a `const char*` or `std::string_view` overload, or deleting `write(const char*)`.",
       "refs": [
         "[over.ics.rank]",
         "[conv.bool]"
@@ -56,52 +74,71 @@
     {
       "id": "overload-resolution-q4",
       "kind": "tricky",
-      "prompt": "Given `int pick(const int&);` and `template <class T> int pick(T&);`, what does `int x = 10; pick(x);` return?",
-      "code": "int pick(const int&) { return 1; }\ntemplate <class T> int pick(T&) { return 2; }\n\nint x = 10;\nint r = pick(x);",
+      "prompt": "A serializer has a generic `encode(T&)` template. Someone adds a non-template `encode(const int&)` with a fast path for ints, and the commit message says \"non-templates always win, so ints now take the fast path\". What does `encode(packet_len)` return?",
+      "code": "int encode(const int&) { return 1; }   // fast path\n\ntemplate <class T>\nint encode(T&) { return 2; }           // generic path\n\nint send_header() {\n    int packet_len = 512;\n    return encode(packet_len);\n}",
       "options": [
-        "`1`, because non-template functions always beat function templates.",
-        "Compile error: ambiguous between `const int&` and `T&`.",
-        "`1`, because `const int&` is preferred for scalar types.",
-        "`2`, because `int&` has a strictly better reference-binding conversion than `const int&`, before template tie-breaking runs."
+        "`1`, because a non-template function always beats a function template",
+        "It does not compile: the two overloads are ambiguous",
+        "`1`, because `const int&` binds to any `int` argument",
+        "`2`, because binding `int&` to a non-const lvalue is a better conversion sequence than binding `const int&`, and that comparison runs before the non-template tie-breaker"
       ],
       "answer": 3,
-      "explanation": "Overload resolution compares conversion sequences *before* applying the non-template-vs-template tie-breaker (`[over.match.best]/2`). Binding mutable lvalue `x` to `int&` (deduced from `T&`) is strictly better than binding to `const int&` (`[over.ics.rank]/3.2.6`), so the template wins.",
+      "explanation": "Deduction gives the template the signature `encode(int&)`. Both bind a reference directly, but `[over.ics.rank]` prefers the reference to the less cv-qualified type, so `int&` is strictly better for the mutable `packet_len`. The non-template preference only applies when the conversion sequences tie, which they do not here; passing a `const int` would pick the fast path.",
       "refs": [
         "[over.match.best]",
         "[over.ics.rank]"
       ]
     },
     {
-      "id": "overload-resolution-q5",
-      "kind": "standardese",
-      "prompt": "Why does declaring both `void h(int);` and `void h(const int&);` make the call `h(5)` ambiguous?",
-      "code": "void h(int);\nvoid h(const int&);\n\nh(5);",
+      "id": "overload-resolution-string-view",
+      "kind": "tricky",
+      "prompt": "During a migration, a network client keeps its `send(const std::string&)` and gains a `send(std::string_view)` overload. The heartbeat call `sock.send(\"PING\")` stops compiling. Why?",
+      "code": "#include <string>\n#include <string_view>\n\nstruct Socket {\n    void send(const std::string& payload);\n    void send(std::string_view payload);\n};\n\nvoid heartbeat(Socket& sock) {\n    sock.send(\"PING\");\n}",
       "options": [
-        "`const int&` cannot bind to a prvalue literal `5`.",
-        "Both `int` (identity/Exact Match) and `const int&` (Exact Match binding a materialized temporary) have indistinguishable conversion ranks.",
-        "By-value `int` always ranks lower than reference parameters.",
-        "Only `h(const int&)` is viable for literals."
+        "`std::string_view` has no constructor from `const char*`, so neither overload is viable",
+        "Both overloads need a user-defined conversion through different constructors, and two such sequences are indistinguishable, so the call is ambiguous",
+        "It compiles and picks `send(std::string_view)`, because a view does not allocate",
+        "It compiles and picks `send(const std::string&)`, because reference parameters beat by-value parameters"
       ],
       "answer": 1,
-      "explanation": "Under `[over.best.ics]` and `[over.ics.rank]`, passing a prvalue `5` to `int` is an Identity Exact Match, and binding it to `const int&` is also an Exact Match with no distinguishing sub-rank difference against a non-reference parameter. Neither sequence is better, so the call is ambiguous.",
+      "explanation": "Each overload reaches its parameter type through a converting constructor, so both are user-defined conversion sequences. Two user-defined sequences are only ranked against each other when they use the same conversion function; here they use `std::string`'s and `std::string_view`'s constructors, so neither is better and the call is ambiguous. Overload resolution knows nothing about allocation cost; the usual fix is to keep only the `std::string_view` overload or add a `const char*` one.",
+      "refs": [
+        "[over.ics.rank]",
+        "[over.best.ics]"
+      ]
+    },
+    {
+      "id": "overload-resolution-q5",
+      "kind": "standardese",
+      "prompt": "A pricing API had `void set_price(int cents);`. A refactor adds `void set_price(const int&);` \"for consistency with the other setters\", and `set_price(499)` no longer compiles. Which rule explains the error?",
+      "code": "void set_price(int cents);\nvoid set_price(const int& cents);\n\nvoid apply_discount() {\n    set_price(499);\n}",
+      "options": [
+        "`const int&` cannot bind to the prvalue `499`, so only the `int` overload is viable and the error must be elsewhere",
+        "Passing `499` by value is an identity conversion and binding `const int&` to it is also an exact match, and the reference tie-breakers only compare two reference bindings, so neither sequence is better",
+        "Reference parameters always outrank by-value parameters, so the error is a redefinition of `set_price`",
+        "By-value parameters always outrank reference parameters, so the error comes from the unused overload"
+      ],
+      "answer": 1,
+      "explanation": "Both implicit conversion sequences have Exact Match rank: the by-value parameter is an identity conversion, and binding a reference directly to the argument is treated as identity too. The extra tie-breakers in `[over.ics.rank]` (rvalue versus lvalue reference, less cv-qualified reference) apply only when both sequences bind references, so nothing separates the two and the call is ambiguous. `const int&` binds to a prvalue fine, through temporary materialization.",
       "refs": [
         "[over.best.ics]",
-        "[over.ics.rank]"
+        "[over.ics.rank]",
+        "[over.ics.ref]"
       ]
     },
     {
       "id": "overload-resolution-q6",
       "kind": "standardese",
-      "prompt": "In C++20 and C++23, why does `7 != Key{7}` compile when `Key` only defines `friend bool operator==(const Key&, int);`?",
-      "code": "struct Key {\n    int id;\n    friend bool operator==(const Key& a, int b) { return a.id == b; }\n};\nbool diff = (7 != Key{7});",
+      "prompt": "In an inventory system built as C++20, `Sku` defines only `operator==(const Sku&, int)`. A reviewer is surprised that `7 != item` compiles, with the `int` on the left and no `!=` defined anywhere. Which rule makes it work?",
+      "code": "struct Sku {\n    int id;\n    friend bool operator==(const Sku& s, int code) { return s.id == code; }\n};\n\nbool is_other_item(const Sku& item) {\n    return 7 != item;\n}",
       "options": [
-        "The compiler generates an implicit conversion from `int` to `Key` automatically.",
-        "Friend declarations inject free operators for both argument orders automatically.",
-        "`[over.match.oper]` synthesizes rewritten `!=` and reversed `operator==` candidates during overload resolution.",
-        "Because `Key` is an aggregate, `!=` performs memberwise comparison."
+        "The compiler adds an implicit conversion from `int` to `Sku`, because `Sku` is an aggregate",
+        "Hidden friends are found for both argument orders by argument-dependent lookup",
+        "For `!=`, overload resolution also considers rewritten candidates `!(x == y)` and reversed `!(y == x)` built from `operator==`, so the call becomes `!(item == 7)`",
+        "Aggregates get a memberwise `operator!=` generated by the compiler"
       ],
       "answer": 2,
-      "explanation": "In C++20 (`[over.match.oper]/3`), an expression `a != b` considers rewritten candidates `!(a == b)` and `!(b == a)` synthesized from viable `operator==` overloads, allowing `7 != Key{7}` to resolve to `!(Key{7} == 7)` without writing boilerplate reverse overloads.",
+      "explanation": "Since C++20, `[over.match.oper]` adds rewritten candidates for `!=` from every `operator==` found, in both the written and the reversed argument order. Only the reversed form `item == 7` is viable, so the expression is evaluated as `!(item == 7)`. ADL finds the hidden friend because `Sku` is an argument, but it does not swap arguments; the reversal is the C++20 rewrite rule, and under C++17 this code does not compile.",
       "refs": [
         "[over.match.oper]"
       ]

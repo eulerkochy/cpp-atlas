@@ -3,90 +3,147 @@
     {
       "id": "crtp-and-deducing-this-q1",
       "kind": "warmup",
-      "prompt": "What primary performance advantage does CRTP offer over virtual dispatch when all concrete types are known at compile time?",
+      "prompt": "A pull request replaces the market-data handler's `virtual std::size_t decode(...)` with the CRTP base below. Which sentence from the PR description is accurate?",
+      "code": "#include <cstddef>\n#include <span>\n\ntemplate <class Feed>\nclass FeedParser {\npublic:\n    std::size_t parse(std::span<const std::byte> packet) {\n        return static_cast<Feed&>(*this).decode(packet);\n    }\n};\n\nclass NasdaqItch : public FeedParser<NasdaqItch> {\npublic:\n    std::size_t decode(std::span<const std::byte> packet) { return packet.size(); }\n};\n\nclass CmeMdp3 : public FeedParser<CmeMdp3> {\npublic:\n    std::size_t decode(std::span<const std::byte> packet) { return packet.size() / 2; }\n};",
       "options": [
-        "CRTP lets you store unrelated derived types inside a single std::vector<Base>",
-        "Calls resolve statically via static_cast with no vptr memory overhead, no vtable lookup, and full inlining",
-        "CRTP moves object construction onto the stack automatically",
-        "CRTP allows overriding private virtual functions without virtual destructors"
+        "Both parsers can still be kept in one container of base-class pointers and picked at run time, exactly as before",
+        "Each `decode` call still goes through a vtable, but the compiler is now allowed to devirtualize it",
+        "`parse` resolves `decode` at compile time for each feed: the parsers carry no vptr, there is no indirect call, and `decode` can be inlined",
+        "The `static_cast` is checked at run time, so instantiating `FeedParser` with the wrong feed type throws `std::bad_cast`"
       ],
-      "answer": 1,
-      "explanation": "Because Base<Derived> knows the concrete Derived type at compile time, static_cast<Derived&>(*this) resolves calls statically, eliminating the hidden vptr per object and enabling inline optimization.",
-      "refs": ["[class.derived]", "[temp.inst]"]
+      "answer": 2,
+      "explanation": "Inside `FeedParser<NasdaqItch>` the type `Feed` is known, so `static_cast<Feed&>(*this).decode(packet)` is an ordinary direct call that the optimizer can inline, and no class here has a virtual function, so no object carries a vptr. The price is the first option: `FeedParser<NasdaqItch>` and `FeedParser<CmeMdp3>` are unrelated types, so there is no common base to put in one container. `static_cast` performs no run-time check at all, which is why a wrong template argument is undefined behavior rather than an exception.",
+      "refs": [
+        "[class.derived]",
+        "[expr.static.cast]"
+      ]
     },
     {
       "id": "crtp-and-deducing-this-q2",
       "kind": "warmup",
-      "prompt": "What problem does C++23's explicit object parameter `(this auto&& self)` solve directly inside a lambda expression?",
-      "code": "auto fib = [](this auto&& self, int n) -> int {\n    return n <= 1 ? n : self(n - 1) + self(n - 2);\n};",
+      "prompt": "In review of a config-tree walker, a colleague writes: \"This lambda can't work: a lambda cannot name itself, so recursion needs `std::function` or passing the lambda to itself.\" What is the accurate reply for C++23?",
+      "code": "#include <vector>\n\nstruct Node {\n    int value;\n    std::vector<Node> children;\n};\n\nint sum_tree(const Node& root) {\n    auto visit = [](this const auto& self, const Node& n) -> int {\n        int total = n.value;\n        for (const Node& child : n.children)\n            total += self(child);\n        return total;\n    };\n    return visit(root);\n}",
       "options": [
-        "It makes the lambda capture local variables by move automatically",
-        "It turns the lambda into a virtual function callable through a base pointer",
-        "It evaluates every call to the lambda as consteval",
-        "It lets the lambda call itself recursively without std::function or passing itself as an extra argument"
+        "It compiles: `self` is an explicit object parameter bound to the closure object, so `self(child)` recurses directly, with no `std::function` and no extra argument",
+        "It is ill-formed: the closure type is incomplete inside its own body, so `self(child)` cannot be called",
+        "It compiles, but every recursive call copies the closure object into `self`",
+        "It compiles only if the lambda also captures itself with `[&visit]`"
+      ],
+      "answer": 0,
+      "explanation": "A lambda whose first parameter is declared with `this` makes its call operator an explicit object member function, and `self` binds to the closure object the call is made on, here as `const auto&`, so nothing is copied. Calling `self(child)` invokes the same operator template, so recursion needs no type erasure. Capturing `visit` inside its own initializer is not allowed anyway, which is why people reached for `std::function` before C++23. The explicit `-> int` matters: with a deduced return type, the recursive call would need to follow a return statement that fixes the type.",
+      "refs": [
+        "[expr.prim.lambda.closure]",
+        "[dcl.fct]"
+      ]
+    },
+    {
+      "id": "crtp-and-deducing-this-wrong-base",
+      "kind": "warmup",
+      "prompt": "A copy-paste slip in the metrics library makes `Histogram` inherit `CounterMixin<Gauge>`. The mixin uses the private-constructor guard. What happens when this is built?",
+      "code": "template <class Derived>\nclass CounterMixin {\n    friend Derived;\n    CounterMixin() = default;\npublic:\n    void bump() { static_cast<Derived&>(*this).on_bump(); }\n};\n\nstruct Gauge : CounterMixin<Gauge> {\n    int level = 0;\n    void on_bump() { ++level; }\n};\n\nstruct Histogram : CounterMixin<Gauge> {  // copy-paste slip: should be CounterMixin<Histogram>\n    int samples = 0;\n    void on_bump() { ++samples; }\n};\n\nint main() {\n    Gauge queue_depth;\n    queue_depth.bump();\n    Histogram latency;\n    latency.bump();\n}",
+      "options": [
+        "It compiles, and `latency.bump()` casts a Histogram to `Gauge&`, which is undefined behavior",
+        "It compiles and calls `Histogram::on_bump`, because lookup finds the most-derived `on_bump`",
+        "It compiles, and `latency.bump()` throws `std::bad_cast` because the object is not a Gauge",
+        "It is ill-formed at `Histogram latency;`: Histogram's default constructor is deleted, because `CounterMixin<Gauge>`'s constructor is private and only Gauge is its friend"
       ],
       "answer": 3,
-      "explanation": "Under [dcl.fct] and [expr.prim.lambda], naming an explicit object parameter `this auto&& self` binds `self` to the lambda's closure object, enabling direct, zero-overhead recursion.",
-      "refs": ["[dcl.fct]", "[expr.prim.lambda]"]
+      "explanation": "The implicit default constructor of Histogram must call `CounterMixin<Gauge>()`, which is private; `friend Derived;` grants access to Gauge only, so the constructor is defined as deleted and the declaration of `latency` is rejected. That is the point of the guard. Without it, the first option is what would happen: `static_cast<Gauge&>` on a CounterMixin subobject that is not part of a Gauge compiles silently and is undefined behavior; `static_cast` never checks or throws.",
+      "refs": [
+        "[class.default.ctor]",
+        "[class.access]"
+      ]
     },
     {
       "id": "crtp-and-deducing-this-q3",
       "kind": "tricky",
-      "prompt": "Why does the member function `Widget::read` below fail to compile in C++23?",
-      "code": "struct Widget {\n    int count = 5;\n    int read(this const Widget& self) {\n        return this->count;\n    }\n};",
+      "prompt": "While migrating `RateLimiter` to C++23, a developer changes only the signature of `remaining`, from `int remaining() const` to an explicit object parameter. The build now fails. Why?",
+      "code": "class RateLimiter {\npublic:\n    int remaining(this const RateLimiter& self) {  // was: int remaining() const\n        return capacity_ - used_;\n    }\nprivate:\n    int capacity_ = 100;\n    int used_ = 0;\n};",
       "options": [
-        "Inside an explicit object member function there is no implicit `this` pointer; it must write `self.count`",
-        "An explicit object parameter cannot be const-qualified as `const Widget&`",
-        "Explicit object member functions must be templates",
-        "Members cannot be accessed inside explicit object functions unless declared mutable"
+        "An explicit object parameter cannot be `const RateLimiter&`; the `const` has to stay after the parameter list",
+        "The body has no implicit `this`, so the bare names `capacity_` and `used_` no longer mean `this->capacity_`; they must be written `self.capacity_` and `self.used_`",
+        "Explicit object member functions must be templates, as in `this auto&& self`",
+        "`capacity_` and `used_` are private, and private members cannot be reached through `self`, which is an ordinary parameter"
       ],
-      "answer": 0,
-      "explanation": "Under [expr.prim.this] and [class.mfct], `this` is not in scope as an expression inside an explicit object member function body. All member access must go explicitly through the named parameter `self` (`self.count`).",
-      "refs": ["[expr.prim.this]", "[class.mfct]"]
+      "answer": 1,
+      "explanation": "An unqualified name of a non-static member is rewritten to `(*this).m` only inside an implicit object member function; an explicit object member function has no `this`, so GCC and Clang both reject the bare names. The const-ness moves onto the parameter type, so `this const RateLimiter& self` is exactly how to spell the old `const`, and a non-template explicit object parameter is fine. Access control is unaffected: the body is still a member of RateLimiter, so `self.capacity_` is accessible.",
+      "refs": [
+        "[expr.prim.id]",
+        "[expr.prim.this]",
+        "[class.mfct.non.static]"
+      ]
     },
     {
       "id": "crtp-and-deducing-this-q4",
       "kind": "tricky",
-      "prompt": "What is the exact type of `fn` when taking the address of explicit object member function `Counter::bump`?",
-      "code": "struct Counter {\n    int value = 0;\n    void bump(this Counter& self) { ++self.value; }\n};\nauto fn = &Counter::bump;",
+      "prompt": "A shutdown-hook registry stores `void (Metrics::*)()` and calls `(m.*h)()`. After `flush` was migrated to an explicit object parameter, the `push_back` stops compiling. What does `&Metrics::flush` produce now, and how should the hook be called?",
+      "code": "#include <vector>\n\nstruct Metrics {\n    int flushes = 0;\n    void flush(this Metrics& self) { ++self.flushes; }  // was: void flush() { ++flushes; }\n};\n\nvoid run_shutdown_hooks(Metrics& m) {\n    std::vector<void (Metrics::*)()> hooks;\n    hooks.push_back(&Metrics::flush);  // error after the migration\n    for (auto h : hooks) (m.*h)();\n}",
       "options": [
-        "void (Counter::*)()",
-        "void (Counter::*)(Counter&)",
-        "void (*)(Counter&)",
-        "Ill-formed: you cannot take the address of an explicit object member function"
+        "`void (Metrics::*)(Metrics&)`, a pointer to member taking the object twice, called as `(m.*h)(m)`",
+        "`void (Metrics::*)()` as before; the error comes from the vector, not from the pointer",
+        "`void (*)(Metrics&)`, an ordinary function pointer, called as `h(m)`",
+        "Nothing: taking the address of an explicit object member function is ill-formed"
       ],
       "answer": 2,
-      "explanation": "Under [dcl.fct] and [expr.unary.op], an explicit object member function behaves like a non-member function for pointer formation: `&Counter::bump` yields a plain function pointer `void (*)(Counter&)`, not a pointer-to-member-function.",
-      "refs": ["[dcl.fct]", "[expr.unary.op]"]
+      "explanation": "For an explicit object member function, `&Metrics::flush` has type \"pointer to function\" with the object as its first parameter, not \"pointer to member function\". Store `void (*)(Metrics&)` and call `h(m)`; the compilers report exactly that mismatch in `push_back`. Forming the address is allowed, and there is no pointer-to-member form for such functions, so `.*` cannot be used with it.",
+      "refs": [
+        "[expr.unary.op]",
+        "[dcl.fct]"
+      ]
+    },
+    {
+      "id": "crtp-and-deducing-this-static-type",
+      "kind": "tricky",
+      "prompt": "A colleague replaced `virtual prefix()` with this deducing-this mixin, saying \"`self` is always the real object, so we get virtual dispatch for free.\" What does the program print?",
+      "code": "#include <iostream>\n#include <string>\n#include <string_view>\n\nstruct Logger {\n    std::string prefix() const { return \"[app]\"; }\n    void log(this const auto& self, std::string_view msg) {\n        std::cout << self.prefix() << ' ' << msg << '\\n';\n    }\n};\n\nstruct AuditLogger : Logger {\n    std::string prefix() const { return \"[audit]\"; }\n};\n\nvoid on_logout(const Logger& sink) { sink.log(\"logout\"); }\n\nint main() {\n    AuditLogger audit;\n    audit.log(\"login\");\n    on_logout(audit);\n}",
+      "options": [
+        "`[audit] login` then `[audit] logout`",
+        "`[audit] login` then `[app] logout`",
+        "`[app] login` then `[app] logout`",
+        "Nothing: it is ill-formed, because `prefix` is ambiguous between Logger and AuditLogger"
+      ],
+      "answer": 1,
+      "explanation": "`Self` is deduced from the static type of the object expression at the call site. `audit.log(...)` deduces `AuditLogger`, so `self.prefix()` finds `AuditLogger::prefix`; inside `on_logout` the expression `sink` has static type `const Logger`, so `Self` is `Logger` and `Logger::prefix` runs. Deducing `this` is compile-time polymorphism, just like CRTP, so it does not replace virtual dispatch through a base reference. There is no ambiguity: the derived `prefix` hides the base one.",
+      "refs": [
+        "[temp.deduct.call]",
+        "[over.match.funcs]"
+      ]
     },
     {
       "id": "crtp-and-deducing-this-q5",
       "kind": "standardese",
-      "prompt": "Which declaration of an explicit object member function is legal in C++23?",
+      "prompt": "A branch migrating `Renderer::draw` to C++23 explicit object parameters tried four declarations. Which one is well-formed?",
+      "code": "struct Renderer {\n    // (a) virtual void draw(this Renderer& self);\n    // (b) void draw(this Renderer& self) const;\n    // (c) static void draw(this Renderer& self);\n    // (d) void draw(this const Renderer& self) noexcept;\n};",
       "options": [
-        "virtual void draw(this Shape& self);",
-        "void draw(this const Shape& self) noexcept;",
-        "void draw(this Shape& self) const;",
-        "static void draw(this Shape& self);"
+        "(a) `virtual void draw(this Renderer& self);`",
+        "(b) `void draw(this Renderer& self) const;`",
+        "(c) `static void draw(this Renderer& self);`",
+        "(d) `void draw(this const Renderer& self) noexcept;`"
       ],
-      "answer": 1,
-      "explanation": "Under [dcl.fct], a function declaration with an explicit object parameter cannot be `virtual`, `static`, cv-qualified (`const`/`volatile`), or ref-qualified (`&`/`&&`)—those properties belong on the explicit object parameter itself. Exception specifications like `noexcept` remain valid.",
-      "refs": ["[dcl.fct]", "[class.mfct]"]
+      "answer": 3,
+      "explanation": "[dcl.fct] allows an explicit object parameter only in a member function that is not static and not virtual, and such a function may not carry cv-qualifiers or a ref-qualifier: those properties are spelled on the parameter's type instead, as `const Renderer&` does in (d). A `noexcept` specification is unrelated and stays allowed. GCC and Clang reject (a), (b) and (c) with exactly these reasons.",
+      "refs": [
+        "[dcl.fct]",
+        "[class.mfct]"
+      ]
     },
     {
       "id": "crtp-and-deducing-this-q6",
       "kind": "standardese",
-      "prompt": "In `Box` below, why does `std::move(b).bad()` yield `std::string&` instead of `std::string&&`, whereas `std::move(b).good()` yields `std::string&&`?",
-      "code": "struct Box {\n    std::string& item;\n    template <class Self>\n    decltype(auto) bad(this Self&& self) {\n        return std::forward<Self>(self).item;\n    }\n    template <class Self>\n    decltype(auto) good(this Self&& self) {\n        return std::forward_like<Self>(self.item);\n    }\n};",
+      "prompt": "Bug report from the HTTP server: `std::string payload = std::move(req).take_body_bad();` copies the request body instead of moving it, while `take_body()` moves it. What explains the difference?",
+      "code": "#include <string>\n#include <utility>\n\nstruct RequestView {\n    std::string& body;  // refers to a buffer owned by the connection\n\n    template <class Self>\n    decltype(auto) take_body_bad(this Self&& self) {\n        return std::forward<Self>(self).body;\n    }\n\n    template <class Self>\n    decltype(auto) take_body(this Self&& self) {\n        return std::forward_like<Self>(self.body);\n    }\n};",
       "options": [
-        "std::forward<Self>(self) ignores template deduction when Self is an explicit object parameter",
-        "Member access on a template always decays rvalues to lvalues",
-        "std::forward_like forces a copy of item onto the stack",
-        "Under [expr.ref], accessing a reference member `E1.m` where `m` is `T&` produces an lvalue even when `E1` is an rvalue, whereas `std::forward_like<Self>` applies Self's value category onto `item`"
+        "`body` is a reference member, so `E.body` is an lvalue even when `E` is an rvalue; `std::forward_like<Self>` applies Self's rvalue-ness to `body` and yields `std::string&&`",
+        "`std::forward<Self>` does not work with explicit object parameters, because `Self&&` there is not a forwarding reference",
+        "`decltype(auto)` strips the rvalue reference from `take_body_bad`; `take_body` moves only because `forward_like` returns a prvalue copy",
+        "Both copy: a string reached through a reference member can never be moved from"
       ],
-      "answer": 3,
-      "explanation": "By [expr.ref], member access on an rvalue yields an xvalue only for non-reference, non-static data members; when the member itself is an lvalue reference (`std::string&`), `E1.item` stays an lvalue. `std::forward_like<Self>(self.item)` transfers `Self`'s constness and value category onto `item` ([forward]).",
-      "refs": ["[expr.ref]", "[forward]"]
+      "answer": 0,
+      "explanation": "By [expr.ref], `E1.E2` is an xvalue for an rvalue `E1` only when `E2` is a non-reference data member; a reference member always gives an lvalue, so `take_body_bad` returns `std::string&` and the caller copies. `Self&&` is a forwarding reference (`Self` deduces `RequestView` for `std::move(req)`), so `std::forward<Self>(self)` really is an xvalue; the reference member is what loses it. `std::forward_like<Self>(self.body)` casts `body` to match Self's const-ness and value category, giving `std::string&&`.",
+      "refs": [
+        "[expr.ref]",
+        "[forward]"
+      ]
     }
   ]
 }

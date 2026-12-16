@@ -35,6 +35,8 @@ That is the entire mechanism. Everything clever built on it, from `enable_if` to
 
 > **Mental model.** SFINAE looks only at the declaration the compiler is substituting into, never at what substitution sets in motion. A failure written directly in the signature removes the candidate. A failure that happens inside some other template the signature had to instantiate, or inside a function body, stops compilation.
 
+::quiz sfinae-no-survivor
+
 ## The immediate context: signature, not body
 
 The standard calls the region where failures are soft the immediate context of the function type, its template parameter types and its `explicit` specifier. It does not define the term precisely, but its examples and the long-standing compiler consensus agree on the boundary. Forming the type `typename T::value_type` is in the immediate context. Instantiating a class template so that you can look inside it is a side effect, and an error inside that class's definition is not.
@@ -52,6 +54,8 @@ long h(...) { return 1; }
 // h('c');  // hard error: the static_assert fires while instantiating
 //          // Checked<char>; the h(...) fallback is never reached
 ```
+
+::quiz sfinae-static-assert-in-instantiation
 
 Function bodies are never part of the immediate context. That includes bodies the compiler has to instantiate just to learn a deduced return type. If a signature asks for the type of a call to a function declared with `auto`, the callee's body is instantiated, and an error there is final.
 
@@ -113,7 +117,11 @@ void g(T) { std::puts("floating"); }   // OK: the parameter's type differs
 
 In the non-type form, the condition is part of the template parameter's type, and two template parameter lists are equivalent only if their parameters have equivalent types. The two `g` templates are therefore distinct, and each one removes itself when its condition fails.
 
+::quiz sfinae-default-arg-redeclaration
+
 > **Pitfall.** `enable_if` only works on a condition that depends on a template parameter of the function template being substituted. A member function of a class template that uses the class's `T` in `enable_if_t<std::is_integral_v<T>, int>` is not being deduced at all: instantiating the class with `double` produces an invalid declaration, which is a hard error. Give the member its own defaulted parameter, `template <class U = T, ...>`, so there is something to substitute.
+
+::quiz sfinae-class-param-member
 
 ## Expression SFINAE with `decltype`
 
@@ -162,6 +170,8 @@ static_assert(has_size<Open>::value);
 The primary template supplies `void` as the default second argument. When the expression is valid, the specialization's argument is also `void`, it matches, and it is more specialized. When the expression is invalid, only the primary is left.
 
 The Library Fundamentals TS v2 generalized this as the detection idiom: `std::experimental::is_detected<Op, Args...>` takes an alias template `Op` describing the expression, plus `detected_t` and `detected_or` to fetch the resulting type with a fallback. It never made it into the standard library, because concepts arrived and do the job natively.
+
+::quiz sfinae-private-member-detection
 
 ## Hard errors and soft failures
 

@@ -3,92 +3,145 @@
     {
       "id": "copy-elision-q1",
       "kind": "warmup",
-      "prompt": "Why does returning `NonMovable{42}` from `NonMovable make()` compile in C++17+ even though both its copy and move constructors are `= delete`?",
-      "code": "struct NonMovable {\n    NonMovable(int);\n    NonMovable(const NonMovable&) = delete;\n    NonMovable(NonMovable&&) = delete;\n};\nNonMovable make() { return NonMovable{42}; }",
+      "prompt": "A pull request adds `SpinGuard(SpinGuard&&) = default;` with the commit message \"needed so `make_guard` can return by value\". The project builds as C++17. What should the reviewer say?",
+      "code": "#include <atomic>\n\nclass SpinLock {\npublic:\n    void lock() { while (flag_.test_and_set(std::memory_order_acquire)) {} }\n    void unlock() { flag_.clear(std::memory_order_release); }\nprivate:\n    std::atomic_flag flag_;\n};\n\nclass SpinGuard {\npublic:\n    explicit SpinGuard(SpinLock& l) : lock_(l) { lock_.lock(); }\n    ~SpinGuard() { lock_.unlock(); }\n    SpinGuard(const SpinGuard&) = delete;\n    SpinGuard& operator=(const SpinGuard&) = delete;\n    // PR adds: SpinGuard(SpinGuard&&) = default;\nprivate:\n    SpinLock& lock_;\n};\n\nSpinGuard make_guard(SpinLock& l) { return SpinGuard{l}; }\n\nvoid drain_queue(SpinLock& l) {\n    SpinGuard g = make_guard(l);\n    // ... pop items while holding the lock ...\n}",
       "options": [
-        "Because C++17 ignores = delete inside return statements",
-        "Because NonMovable{42} is a prvalue that directly initializes the caller's target slot without materializing or moving a temporary",
-        "Because NRVO automatically synthesizes a private move constructor",
-        "Because return NonMovable{42} calls memcpy on the stack frame"
+        "Keep it: a return by value must have an accessible copy or move constructor even when the compiler elides the call",
+        "Keep it, but only for debug builds, where compilers do not elide",
+        "Drop it: the prvalue `SpinGuard{l}` initializes `g` directly, so no copy or move constructor is ever used",
+        "Drop it: NRVO applies to `return SpinGuard{l};`, so the move constructor is optimized away"
       ],
-      "answer": 1,
-      "explanation": "Since C++17 ([basic.lval], [dcl.init]), a prvalue is an unmaterialized initializer rather than a temporary object. Initializing a NonMovable destination from a NonMovable prvalue constructs directly in place with zero copy or move calls.",
-      "refs": ["[dcl.init]", "[basic.lval]"]
+      "answer": 2,
+      "explanation": "Since C++17 a prvalue is an initializer, not an object: `SpinGuard{l}` initializes the result object of `make_guard`, which is `g` itself, and no copy or move constructor is looked up. The first option is the C++14 rule, under which this code really was ill-formed. The defaulted move would also be harmful: it copies the reference, so a moved-from guard would still unlock in its destructor. NRVO is about named locals and is optional; it plays no part here.",
+      "refs": [
+        "[dcl.init]",
+        "[basic.lval]"
+      ]
     },
     {
       "id": "copy-elision-q2",
       "kind": "warmup",
-      "prompt": "What is the practical effect of writing `return std::move(s);` when `s` is a local `std::string` inside `std::string build()`?",
-      "code": "std::string build() {\n    std::string s = \"long heap string\";\n    return std::move(s);\n}",
+      "prompt": "GCC and Clang flag the return in this log reader with `-Wpessimizing-move`. The author says the `std::move` is there \"so the vector is never copied\". What does deleting it change?",
+      "code": "#include <fstream>\n#include <string>\n#include <utility>\n#include <vector>\n\nstd::vector<std::string> read_log_lines(const std::string& path) {\n    std::vector<std::string> lines;\n    std::ifstream in(path);\n    for (std::string line; std::getline(in, line);)\n        lines.push_back(line);\n    return std::move(lines);  // -Wpessimizing-move\n}",
       "options": [
-        "It triggers guaranteed copy elision by converting s into a prvalue",
-        "It speeds up the function because plain return s would copy s",
-        "It prevents NRVO and forces a move construction instead of zero-cost in-place construction",
-        "It causes undefined behavior because s is destroyed before the move finishes"
+        "It makes NRVO possible; where the compiler does not apply it, `lines` is still moved, not copied",
+        "It turns the move into a copy of every string, so the author should keep the `std::move`",
+        "It guarantees, under C++17 mandatory elision, that the vector is built directly in the caller",
+        "Nothing; the warning is purely stylistic and both forms compile to the same code"
       ],
-      "answer": 2,
-      "explanation": "NRVO applies only when the return operand is the plain name of a local automatic variable. std::move(s) turns it into a function call xvalue, disabling NRVO and forcing a move constructor (-Wpessimizing-move).",
-      "refs": ["[class.copy.elision]"]
+      "answer": 0,
+      "explanation": "NRVO is permitted only when the return operand is the plain name of a local, so `std::move(lines)` rules it out and forces a move construction. Plain `return lines;` lets the compiler elide, and if it does not, the returned local is treated as an rvalue (implicit move), so it is never copied. It is not a guarantee: NRVO stays optional, and only prvalue returns get mandatory elision.",
+      "refs": [
+        "[class.copy.elision]"
+      ]
+    },
+    {
+      "id": "copy-elision-chained-factory",
+      "kind": "warmup",
+      "prompt": "A new hire expects this config loader not to build, because `Config` holds a `std::mutex` and the value passes through two factory functions. In C++17 or later, what happens at `Config cfg = load_config(\"server.toml\");`?",
+      "code": "#include <map>\n#include <mutex>\n#include <string>\n#include <utility>\n\nclass Config {\npublic:\n    explicit Config(std::map<std::string, std::string> kv) : values_(std::move(kv)) {}\nprivate:\n    std::map<std::string, std::string> values_;\n    std::mutex mtx_;  // Config is neither copyable nor movable\n};\n\nstd::string read_file(const std::string& path);\nstd::map<std::string, std::string> parse_pairs(const std::string& text);\n\nConfig parse_config(const std::string& text) { return Config{parse_pairs(text)}; }\nConfig load_config(const std::string& path) { return parse_config(read_file(path)); }\n\nvoid start_server() {\n    Config cfg = load_config(\"server.toml\");\n}",
+      "options": [
+        "Ill-formed: `return parse_config(...)` in `load_config` needs Config's move constructor",
+        "It compiles; exactly one Config is ever created, and it is constructed directly in `cfg`",
+        "It compiles only with optimization enabled, because the compiler must elide both returns",
+        "It compiles, but a temporary Config is materialized inside `load_config` and destroyed at the end of its return statement"
+      ],
+      "answer": 1,
+      "explanation": "Each return operand is a prvalue of type Config, and initializing an object from a prvalue of the same type initializes it directly. The chain hands `cfg` down as the result object: `Config{...}` in `parse_config` constructs straight into it. No temporary exists, so no move constructor is needed and optimization level is irrelevant. Before C++17 the same code was ill-formed for exactly the reason the new hire gave.",
+      "refs": [
+        "[dcl.init]",
+        "[stmt.return]"
+      ]
     },
     {
       "id": "copy-elision-q3",
       "kind": "tricky",
-      "prompt": "In C++23, which snippet fails to compile when `Token` has deleted copy and move constructors?",
-      "code": "struct Token {\n    explicit Token(int);\n    Token(const Token&) = delete;\n    Token(Token&&) = delete;\n};",
+      "prompt": "Bug report: adding a timeout to `open_connection` broke the build (C++23). The earlier version, shown in the comment, compiled. Which diagnosis and fix is right?",
+      "code": "#include <mutex>\n#include <string>\n#include <utility>\n\nclass Connection {\npublic:\n    Connection(std::string host, int port) : host_(std::move(host)), port_(port) {}\n    void set_timeout_ms(int ms) { timeout_ms_ = ms; }\n    int port() const { return port_; }\nprivate:\n    std::string host_;\n    int port_;\n    int timeout_ms_ = 5000;\n    std::mutex write_mtx_;  // Connection is neither copyable nor movable\n};\n\n// Before the refactor, this compiled:\n// Connection open_connection(std::string host, int port) {\n//     return Connection{std::move(host), port};\n// }\n\nConnection open_connection(std::string host, int port, int timeout_ms) {\n    Connection conn{std::move(host), port};\n    conn.set_timeout_ms(timeout_ms);\n    return conn;  // error: Connection cannot be moved or copied\n}",
       "options": [
-        "Token a = Token{1};",
-        "Token make() { return Token{2}; } Token b = make();",
-        "Token bad() { Token t{3}; return t; }",
-        "void f(Token); f(Token{4});"
+        "Modifying `conn` before the return disables NRVO; without the `set_timeout_ms` call it would compile",
+        "Write `return std::move(conn);` so the return operand is an rvalue",
+        "It compiles in release builds; the error appears only because the debug build does not apply NRVO",
+        "Returning a named local needs a usable copy or move constructor even when NRVO would apply; pass the timeout to a constructor and `return Connection{...};`"
       ],
-      "answer": 2,
-      "explanation": "Returning a named local variable t relies on optional NRVO, not guaranteed prvalue elision. Because NRVO is optional under [class.copy.elision], the language still requires an accessible copy or move constructor for t.",
-      "refs": ["[class.copy.elision]", "[dcl.init]"]
+      "answer": 3,
+      "explanation": "The old version returned a prvalue, which needs no constructor. `return conn;` names a local, and NRVO is only permitted, so the program must be valid without it: the copy/move initialization of the result must find a usable constructor, and the `std::mutex` member deletes both. That check does not depend on optimization or on what else the function does with `conn`, and `std::move(conn)` fails the same way. Returning a prvalue again, with the timeout passed to a constructor, restores the guarantee.",
+      "refs": [
+        "[class.copy.elision]",
+        "[dcl.init]"
+      ]
     },
     {
       "id": "copy-elision-q4",
       "kind": "tricky",
-      "prompt": "Given `std::string passthrough(std::string param) { return param; }`, what happens in the `return param;` statement?",
-      "code": "std::string passthrough(std::string param) {\n    return param;\n}",
+      "prompt": "During a latency review, `Order` is instrumented to log its copy and move constructors. A colleague expects `main` to print only the price, saying \"the parameter gets NRVO\". What does the standard guarantee is printed before `1000`?",
+      "code": "#include <cstdio>\n#include <utility>\n#include <vector>\n\nstruct Order {\n    long price_ticks;\n    std::vector<long> fill_ids;\n    explicit Order(long p) : price_ticks(p) {}\n    Order(const Order& o) : price_ticks(o.price_ticks), fill_ids(o.fill_ids) { std::puts(\"copy\"); }\n    Order(Order&& o) noexcept : price_ticks(o.price_ticks), fill_ids(std::move(o.fill_ids)) { std::puts(\"move\"); }\n};\n\nOrder make_order(long p) { return Order{p}; }\n\nOrder normalize(Order order) {\n    order.price_ticks -= order.price_ticks % 5;  // snap to the tick grid\n    return order;\n}\n\nint main() {\n    Order o = normalize(make_order(1003));\n    std::printf(\"%ld\\n\", o.price_ticks);\n}",
       "options": [
-        "Mandatory prvalue elision constructs param directly in the caller's return slot",
-        "NRVO applies because param is a named variable inside passthrough",
-        "Copy constructor runs because param is an lvalue",
-        "NRVO is forbidden on function parameters, so implicit move invokes std::string(std::string&&)"
+        "Nothing: the parameter is initialized from a prvalue and NRVO places it in the result",
+        "`move` exactly once",
+        "`copy` once, because `order` is an lvalue in the return statement",
+        "Either nothing or `move`, depending on whether the compiler applies NRVO"
       ],
-      "answer": 3,
-      "explanation": "Under [class.copy.elision], NRVO excludes function parameters because parameter storage lives in the caller/ABI frame. However, param is move-eligible, so implicit move constructs the return object using std::string's move constructor.",
-      "refs": ["[class.copy.elision]"]
+      "answer": 1,
+      "explanation": "`make_order(1003)` is a prvalue, so it initializes the parameter `order` directly, and `normalize(...)` is a prvalue that initializes `o` directly: neither step constructs anything extra. `return order;` is the one real construction, and [class.copy.elision] excludes function parameters from elision, so it cannot be skipped. Because a returned parameter is move-eligible, the move constructor is chosen, not the copy constructor.",
+      "refs": [
+        "[class.copy.elision]",
+        "[expr.call]"
+      ]
+    },
+    {
+      "id": "copy-elision-branch-locals",
+      "kind": "tricky",
+      "prompt": "A reviewer comments on this packet builder: \"NRVO can't put both `raw` and `zipped` in the return slot, so one branch deep-copies the payload. Add `std::move` to both returns.\" What is the accurate reply?",
+      "code": "#include <cstddef>\n#include <utility>\n#include <vector>\n\nstruct Packet {\n    std::vector<std::byte> payload;\n};\n\nPacket compress(const Packet& p);\n\nPacket build_packet(std::vector<std::byte> data, bool want_compressed) {\n    Packet raw{std::move(data)};\n    if (!want_compressed)\n        return raw;\n    Packet zipped = compress(raw);\n    return zipped;\n}",
+      "options": [
+        "On a branch the compiler does not elide, the return still moves the Packet; adding `std::move` would only rule out NRVO where it was possible",
+        "The reviewer is right: the branch that misses NRVO copy-constructs the Packet, because the returned name is an lvalue",
+        "The reviewer is wrong because C++17 guarantees elision for every `return name;` of the function's return type",
+        "The function is ill-formed: returning two different named locals requires `std::move` on at least one of them"
+      ],
+      "answer": 0,
+      "explanation": "When a return operand names a local automatic variable, overload resolution treats it as an rvalue (implicit move; in C++23 it is simply an xvalue), so a non-elided `return raw;` uses Packet's move constructor and steals the vector's buffer. Compilers can often still apply NRVO to one of the two locals, and `std::move` would forbid that. Elision of named locals is never guaranteed, which rules out the third option.",
+      "refs": [
+        "[class.copy.elision]",
+        "[stmt.return]"
+      ]
     },
     {
       "id": "copy-elision-q5",
       "kind": "standardese",
-      "prompt": "Suppose `Derived` publicly inherits from `Base` and `Derived make_derived();` returns a prvalue. Does `Base b = make_derived();` bypass `Base`'s move constructor via mandatory copy elision?",
-      "code": "struct Base { Base(const Base&) = delete; Base(Base&&) = delete; };\nstruct Derived : Base {};\nDerived make_derived();",
+      "prompt": "In a review, a colleague argues: \"Since C++17, `T x = f();` never needs a copy or move constructor, so `Instrument inst = make_future(\"ESZ6\");` is fine even though Instrument is non-movable.\" What does the standard say about that line?",
+      "code": "#include <string>\n#include <utility>\n\nstruct Instrument {\n    explicit Instrument(std::string sym) : symbol(std::move(sym)) {}\n    Instrument(const Instrument&) = delete;\n    Instrument(Instrument&&) = delete;\n    std::string symbol;\n};\n\nstruct Future : Instrument {\n    using Instrument::Instrument;\n    int expiry_yyyymm = 0;\n};\n\nFuture make_future(std::string sym) { return Future{std::move(sym)}; }\n\nvoid load_book() {\n    Instrument inst = make_future(\"ESZ6\");\n}",
       "options": [
-        "No; mandatory prvalue elision requires the prvalue's cv-unqualified type to match Base, so make_derived() materializes and fails because Base(Base&&) is deleted",
-        "Yes; mandatory elision constructs only the Base subobject directly in b",
-        "Yes, provided Derived adds no data members",
-        "No; it invokes reinterpret_cast<Base&&>(make_derived())"
+        "Well-formed: guaranteed elision constructs the Instrument base subobject of the Future directly in `inst`",
+        "Well-formed, because Future adds only a trivially copyable `int` member",
+        "Well-formed, but it slices: `expiry_yyyymm` is silently dropped",
+        "Ill-formed: the prvalue's type is Future, not Instrument, so a Future temporary is materialized and the deleted `Instrument(Instrument&&)` is selected"
       ],
-      "answer": 0,
-      "explanation": "[dcl.init] grants direct initialization without temporary materialization only when the prvalue has the same cv-unqualified class type as the destination object. When constructing Base from a Derived prvalue, Derived materializes via [conv.rval] and Base's deleted move constructor makes the initialization ill-formed.",
-      "refs": ["[dcl.init]", "[conv.rval]"]
+      "answer": 3,
+      "explanation": "[dcl.init] initializes the target directly from the prvalue only when the prvalue's cv-unqualified type is the target's class. Here it is Future, so constructors of Instrument are considered; binding the Future prvalue to `Instrument&&` materializes a temporary ([conv.rval]) and the deleted move constructor is selected. Slicing is what would happen if Instrument were movable, which is why the third option tempts.",
+      "refs": [
+        "[dcl.init]",
+        "[conv.rval]"
+      ]
     },
     {
       "id": "copy-elision-q6",
       "kind": "standardese",
-      "prompt": "Which statement about `x = make_widget();` (copy assignment to an already-constructed `Widget x`) is accurate under C++23?",
-      "code": "struct Widget {};\nWidget make_widget();\nvoid assign() {\n    Widget x;\n    x = make_widget();\n}",
+      "prompt": "A profiling note on this game loop says: \"C++17 guaranteed elision builds each frame directly in `current`, so nothing but Frame's construction runs per tick.\" What actually happens at `current = render_frame(t);`?",
+      "code": "#include <vector>\n\nstruct Frame {\n    std::vector<unsigned> pixels;\n    int index = 0;\n};\n\nFrame render_frame(int index) {\n    return Frame{std::vector<unsigned>(1920 * 1080), index};\n}\n\nvoid game_loop(int ticks) {\n    Frame current;\n    for (int t = 0; t < ticks; ++t) {\n        current = render_frame(t);\n        // present(current);\n    }\n}",
       "options": [
-        "Mandatory copy elision constructs the return value of make_widget() directly on top of x without calling operator=",
-        "make_widget() undergoes temporary materialization conversion ([conv.rval]) to an xvalue, and Widget::operator=(Widget&&) (or const Widget&) is called",
-        "x is automatically destroyed and placement-newed via NRVO",
-        "Assignment to an existing object is ill-formed if make_widget() returns a prvalue"
+        "As the note says: the prvalue initializes `current` in place, with no assignment operator call",
+        "`current` is destroyed and re-created in place each tick through NRVO",
+        "The prvalue is materialized as a temporary Frame, Frame's move assignment operator runs, then the temporary is destroyed",
+        "A temporary Frame is created and then copy-assigned, because `current` is an lvalue"
       ],
-      "answer": 1,
-      "explanation": "Mandatory prvalue elision applies only to initialization of a new object, never assignment to an existing object. Because operator= takes a reference parameter, temporary materialization ([conv.rval]) creates a temporary xvalue bound to operator='s parameter.",
-      "refs": ["[conv.rval]", "[dcl.init]"]
+      "answer": 2,
+      "explanation": "Guaranteed elision applies to initializing a new object, never to assigning to one that already exists. The assignment operator takes a reference, so binding the prvalue to it materializes a temporary ([conv.rval]) that lives until the end of the full-expression. The temporary is an xvalue, so overload resolution picks the move assignment operator; whether `current` is an lvalue does not matter, the right operand decides.",
+      "refs": [
+        "[conv.rval]",
+        "[class.temporary]"
+      ]
     }
   ]
 }

@@ -3,35 +3,35 @@
     {
       "id": "enumerations-and-unions-scoped-conversion",
       "kind": "warmup",
-      "prompt": "Which line is ill-formed?",
-      "code": "enum Fruit { apple, pear };\nenum class Color { red, green };\n\nint a = pear;                          // line A\nint b = Color::green;                  // line B\nint c = static_cast<int>(Color::red);  // line C\nColor d = Color::red;                  // line D",
+      "prompt": "A logger's severity type is migrated from `enum Level { debug, info, warn };` to the scoped `enum class Level` below, and nothing else is touched. Which line in `write_log` stops compiling?",
+      "code": "#include <cstdio>\n#include <utility>\n\nenum class Level { debug, info, warn };\n\nconst char* level_names[] = {\"debug\", \"info\", \"warn\"};\n\nvoid write_log(Level lvl, const char* msg) {\n  if (lvl < Level::info) return;                                      // line A\n  std::printf(\"[%s] %s\\n\", level_names[std::to_underlying(lvl)], msg); // line B\n  int severity = lvl;                                                  // line C\n  std::printf(\"severity %d\\n\", severity);\n}",
       "options": [
-        "Line A",
-        "Line B",
-        "Line C",
-        "Line D",
-        "None of them"
+        "Line A: scoped enumerations cannot be compared with `<`",
+        "Line B: `std::to_underlying` only accepts unscoped enumerations",
+        "Line C: a scoped enumeration never converts implicitly to `int`",
+        "None: all three lines still compile"
       ],
-      "answer": 1,
-      "explanation": "A scoped enumeration has no implicit conversion to an integer, so initializing an `int` from `Color::green` is ill-formed. The explicit `static_cast` on line C is the intended way, along with `std::to_underlying` in C++23. Line A is fine because unscoped enumerations promote implicitly, and the enumerator `pear` is visible without qualification.",
+      "answer": 2,
+      "explanation": "A scoped enumeration has no implicit conversion to an integer, so `int severity = lvl;` is ill-formed and needs `std::to_underlying(lvl)` or a `static_cast`. Line A is the tempting wrong pick, but the built-in relational operators work on two operands of the same enumeration type, scoped or not; only mixing with integers breaks. `std::to_underlying` (C++23) accepts any enumeration type.",
       "refs": [
         "[dcl.enum]",
-        "[conv.prom]"
+        "[conv.prom]",
+        "[expr.rel]"
       ]
     },
     {
       "id": "enumerations-and-unions-inactive-read",
       "kind": "warmup",
-      "prompt": "What does the C++ standard say about this program?",
-      "code": "union U { int i; float f; };\n\nint main() {\n  U u;\n  u.f = 1.0f;\n  return u.i;\n}",
+      "prompt": "A market-data encoder needs the raw bits of a price to fold into a checksum. A colleague wrote this helper and says it is fine because it passes the tests under GCC. What does the C++ standard say about `checksum_word`?",
+      "code": "#include <cstdint>\n\nunion FloatBits {\n  float value;\n  std::uint32_t bits;\n};\n\nstd::uint32_t checksum_word(float price) {\n  FloatBits fb;\n  fb.value = price;\n  return fb.bits;\n}",
       "options": [
-        "It returns the bit pattern of `1.0f` reinterpreted as an `int`",
-        "The value returned is implementation-defined",
-        "It is ill-formed",
-        "The behavior is undefined"
+        "The behavior is undefined: `bits` is not the active member",
+        "It returns the IEEE-754 bit pattern of `price`, which the standard guarantees for unions",
+        "The returned value is implementation-defined",
+        "It is ill-formed: a union cannot mix floating-point and integer members"
       ],
-      "answer": 3,
-      "explanation": "Assigning to `u.f` makes `f` the active member, so no `int` object is alive in the union. Reading `u.i` accesses an object outside its lifetime, which is undefined behavior. The first option describes what C guarantees and what GCC documents as an extension, but standard C++ makes no such promise; use `std::bit_cast<int>(1.0f)` instead.",
+      "answer": 0,
+      "explanation": "Assigning `fb.value` makes `value` the active member, so no `std::uint32_t` object is alive in the union, and reading `fb.bits` accesses an object outside its lifetime: undefined behavior. The second option is what C guarantees and what GCC documents as an extension, which is why the tests pass, but standard C++ makes no such promise. The portable fix is `std::bit_cast<std::uint32_t>(price)` (C++20) or `std::memcpy`.",
       "refs": [
         "[class.union.general]",
         "[basic.life]"
@@ -40,16 +40,16 @@
     {
       "id": "enumerations-and-unions-using-enum",
       "kind": "warmup",
-      "prompt": "In C++20, is this function well-formed?",
-      "code": "enum class Color { red, green };\n\nint code(Color c) {\n  switch (c) {\n    using enum Color;\n    case red:   return 1;\n    case green: return 2;\n  }\n  return 0;\n}",
+      "prompt": "In a C++20 game loop, a reviewer suggests putting `using enum GameState;` inside the `switch` to drop the `GameState::` prefixes. The author objects that it will not compile. Who is right?",
+      "code": "enum class GameState { menu, playing, paused };\n\nint frame_budget_ms(GameState s) {\n  switch (s) {\n    using enum GameState;\n    case menu:    return 33;\n    case playing: return 16;\n    case paused:  return 100;\n  }\n  return 16;\n}",
       "options": [
-        "Yes: `using enum Color;` makes `red` and `green` visible in the switch body",
-        "No: `using enum` may only appear at namespace scope",
-        "No: case labels of a scoped enumeration must always be qualified",
-        "No: a declaration cannot appear before the first case label"
+        "The author: `using enum` may only appear at namespace scope",
+        "The reviewer: `using enum GameState;` makes the enumerators visible in the switch body",
+        "The author: case labels for a scoped enumeration must always be qualified",
+        "The author: no declaration may appear before the first case label"
       ],
-      "answer": 0,
-      "explanation": "`using enum` (P1099, C++20) is a declaration that may appear at namespace, class or block scope, and the switch body is a block. It introduces the enumerators of `Color` as if by a using-declaration for each, so the unqualified case labels find them. A declaration with no initialization before the first label is fine, since no jump bypasses an initialization.",
+      "answer": 1,
+      "explanation": "`using enum` (P1099, C++20) is a declaration allowed at namespace, class and block scope, and the switch body is a block. It introduces each enumerator of `GameState` as if by a using-declaration, so the unqualified labels find them. A declaration before the first label is only a problem when a jump would bypass an initialization, and this one initializes nothing.",
       "refs": [
         "[enum.udecl]",
         "[stmt.switch]"
@@ -58,15 +58,16 @@
     {
       "id": "enumerations-and-unions-list-init-from-int",
       "kind": "tricky",
-      "prompt": "Given `enum class Id : unsigned {};`, which declaration is well-formed in C++17 and later?",
+      "prompt": "A config parser reads entity ids as `std::uint32_t raw` and wants an `EntityId` without writing a `static_cast`. Which line compiles in C++17 and later?",
+      "code": "#include <cstdint>\n\nenum class EntityId : std::uint32_t {};\n\nvoid load_entity(std::uint32_t raw);  // body tries one of the four lines",
       "options": [
-        "`Id a = 7;`",
-        "`Id b(7);`",
-        "`Id c{7};`",
-        "`Id d = {7};`"
+        "`EntityId id = raw;`",
+        "`EntityId id(raw);`",
+        "`EntityId id = {raw};`",
+        "`EntityId id{raw};`"
       ],
-      "answer": 2,
-      "explanation": "P0138 (C++17) lets an enumeration with a fixed underlying type be initialized from an integer, but only by direct-list-initialization with a single, non-narrowing element. `Id d = {7};` is copy-list-initialization and is excluded on purpose, which makes it the most tempting wrong answer. Parentheses and `=` still need a `static_cast`.",
+      "answer": 3,
+      "explanation": "P0138 (C++17) lets an enumeration with a fixed underlying type be initialized from an integer, but only by direct-list-initialization with a single, non-narrowing element, so `EntityId id{raw};` works. `EntityId id = {raw};` is copy-list-initialization and is excluded on purpose, which makes it the most tempting wrong answer; `return {raw};` from a function returning `EntityId` fails for the same reason. Parentheses and plain `=` still need a cast.",
       "refs": [
         "[dcl.init.list]",
         "[dcl.enum]"
@@ -75,16 +76,16 @@
     {
       "id": "enumerations-and-unions-out-of-range",
       "kind": "tricky",
-      "prompt": "In C++17 and later, what does the standard say about `x` and `y`?",
-      "code": "enum Small { a = 1, b = 4 };\n\nSmall x = static_cast<Small>(7);\nSmall y = static_cast<Small>(8);",
+      "prompt": "In a file-permissions module (C++17 or later), a colleague claims that `rx` is undefined behavior because 5 is not an enumerator, while a corrupted byte of 8 \"just wraps\". What does the standard actually say?",
+      "code": "enum Perm { perm_read = 1, perm_write = 2, perm_exec = 4 };\n\nPerm from_byte(unsigned char stored) { return static_cast<Perm>(stored); }\n\nPerm rx  = static_cast<Perm>(perm_read | perm_exec);  // 5\nPerm bad = from_byte(8);                              // byte from a corrupted file",
       "options": [
-        "Both are well-defined; the values wrap into the underlying type",
-        "`x` is well-defined; initializing `y` has undefined behavior",
-        "Both have undefined behavior, because neither value is an enumerator",
-        "`x` is well-defined; `y` has an unspecified value"
+        "Both are well-defined; out-of-range values wrap into the underlying type",
+        "Both are undefined, because neither 5 nor 8 is an enumerator",
+        "`rx` is well-defined; the conversion of 8 has undefined behavior",
+        "`rx` is well-defined; `bad` holds an unspecified value"
       ],
-      "answer": 1,
-      "explanation": "`Small` has no fixed underlying type, so its values are those of the smallest bit-field holding 1 and 4: three unsigned bits, 0 to 7. Seven is in range even though no enumerator names it. Eight is out of range, and since C++17 (CWG 1766) the conversion is undefined behavior. The last option was the rule before C++17, when the result was merely unspecified.",
+      "answer": 2,
+      "explanation": "`Perm` has no fixed underlying type, so its values are those of the smallest bit-field holding 1, 2 and 4: three unsigned bits, 0 to 7. Five is in range even though no enumerator names it, so combined flags are fine. Eight is out of range, and since C++17 (CWG 1766) that conversion is undefined behavior; an unspecified value was the rule before C++17. Declaring `enum Perm : unsigned char` would make every byte a valid value.",
       "refs": [
         "[expr.static.cast]",
         "[dcl.enum]"
@@ -93,16 +94,16 @@
     {
       "id": "enumerations-and-unions-nontrivial-member",
       "kind": "tricky",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <string>\n\nunion S {\n  int i;\n  std::string s;\n};\n\nint main() {\n  S v;\n  v.i = 1;\n}",
+      "prompt": "In a lexer, a developer changes a token's text member from `char text[32];` to `std::string text;` and the build breaks at `TokenValue v;`. Why?",
+      "code": "#include <string>\n\nunion TokenValue {\n  long number;\n  std::string text;   // was: char text[32];\n};\n\nint main() {\n  TokenValue v;\n  v.number = 42;\n}",
       "options": [
-        "Yes: `i` is the active member, so `s` is never touched",
-        "No: the union's default constructor and destructor are deleted",
-        "Yes, but the behavior is undefined because `s` is never constructed",
-        "No: a union may not have a member of class type"
+        "The union's default constructor and destructor are now deleted, because `std::string` has non-trivial ones",
+        "A union may not have a member of class type",
+        "It compiles; the error must come from elsewhere, since `number` is the active member and `text` is never touched",
+        "It compiles, but the behavior is undefined because `text` is never constructed"
       ],
-      "answer": 1,
-      "explanation": "Since C++11 a union may have members with non-trivial special member functions, but the union's corresponding special members become deleted. `std::string` has a non-trivial default constructor and destructor, and no variant member has a default member initializer, so `S v;` uses a deleted constructor and the program is ill-formed. You must write `S() : i(0) {}` and `~S() {}` yourself and manage `s` by hand.",
+      "answer": 0,
+      "explanation": "Since C++11 a union may hold members with non-trivial special member functions, but its corresponding special members become deleted. `std::string` has a non-trivial default constructor and destructor, and no variant member has a default member initializer, so `TokenValue v;` uses a deleted default constructor (and a deleted destructor). The fix is to write `TokenValue() : number(0) {}` and `~TokenValue() {}` and to construct and destroy `text` by hand, or to use `std::variant`.",
       "refs": [
         "[class.union.general]",
         "[class.default.ctor]",
@@ -112,16 +113,16 @@
     {
       "id": "enumerations-and-unions-common-initial-sequence",
       "kind": "standardese",
-      "prompt": "What does `main` return?",
-      "code": "struct A { int tag; double d; };\nstruct B { int tag; long l; };\nunion AB { A a; B b; };\n\nint main() {\n  AB u{.a = {7, 2.0}};\n  return u.b.tag;\n}",
+      "prompt": "A protocol decoder reads the message type through whichever union member is handy. A reviewer flags `m.tr.type` as reading an inactive member. What does `main` return?",
+      "code": "struct Heartbeat { int type; long sent_at; };\nstruct Trade     { int type; double price; };\nunion Message    { Heartbeat hb; Trade tr; };\n\nint main() {\n  Message m{.hb = {7, 1700000000L}};\n  return m.tr.type;\n}",
       "options": [
-        "Nothing defined: `b` is not the active member, so the read is undefined",
-        "An implementation-defined value",
+        "Nothing defined: `tr` is not the active member, so the read is undefined",
         "7",
+        "An implementation-defined value",
         "An unspecified value"
       ],
-      "answer": 2,
-      "explanation": "`A` and `B` are standard-layout structs whose common initial sequence is the `int tag` member. In a standard-layout union whose active member is `a`, reading `b.tag` is permitted and behaves as if `a.tag` were read, so the result is 7. The general rule that reading an inactive member is undefined is what makes the first option tempting; reading `u.b.l` would indeed be undefined.",
+      "answer": 1,
+      "explanation": "`Heartbeat` and `Trade` are standard-layout structs whose common initial sequence is the leading `int type`. In a standard-layout union whose active member is `hb`, reading `tr.type` is permitted and behaves as if `hb.type` were read, so `main` returns 7. The reviewer's general rule is right elsewhere: `m.tr.price` is not in the common prefix, and reading it would be undefined.",
       "refs": [
         "[class.mem.general]",
         "[class.union.general]"
@@ -130,16 +131,16 @@
     {
       "id": "enumerations-and-unions-constexpr-inactive",
       "kind": "standardese",
-      "prompt": "Is the definition of `x` well-formed?",
-      "code": "union U { int i; float f; };\n\nconstexpr float g() {\n  U u{.i = 1};\n  return u.f;\n}\n\nconstexpr float x = g();",
+      "prompt": "To settle a review argument, a colleague adds this `static_assert` as \"proof\" that union type punning is well-defined. What happens when it is compiled as C++20?",
+      "code": "#include <cstdint>\n\nunion Pun {\n  std::uint32_t bits;\n  float value;\n};\n\nconstexpr float as_float(std::uint32_t b) {\n  Pun p{.bits = b};\n  return p.value;\n}\n\nstatic_assert(as_float(0x3f800000u) == 1.0f);",
       "options": [
-        "No: reading the inactive member is undefined, so `g()` is not a constant expression",
-        "Yes: `x` holds the float whose bit pattern is the integer 1",
-        "Yes: `x` is `1.0f`",
-        "Yes, but the value of `x` is unspecified"
+        "It compiles: the assertion holds, so punning is valid during constant evaluation",
+        "It compiles with GCC only, because GCC documents union punning as supported",
+        "It fails with \"static assertion failed\", because the value read is unspecified",
+        "It is ill-formed: reading the inactive `value` is undefined, so the call is not a constant expression"
       ],
-      "answer": 0,
-      "explanation": "[expr.const] excludes from constant expressions any operation with undefined behavior, and names an lvalue-to-rvalue conversion applied to an inactive union member explicitly. A `constexpr` variable must be initialized by a constant expression, so the definition is ill-formed and compilers must diagnose it. The second option is what type punning would produce at run time on many implementations, which is exactly the guess constant evaluation refuses to make.",
+      "answer": 3,
+      "explanation": "[expr.const] excludes from constant expressions any operation with undefined behavior and names an lvalue-to-rvalue conversion of an inactive union member explicitly. A `static_assert` condition must be a constant expression, so the program is ill-formed and both GCC and Clang diagnose it. GCC's run-time punning extension does not extend to constant evaluation, so the second option is wrong too; the proof shows the opposite of what was intended.",
       "refs": [
         "[expr.const]",
         "[class.union.general]"

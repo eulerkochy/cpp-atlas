@@ -3,91 +3,147 @@
     {
       "id": "raii-and-resource-management-q1",
       "kind": "warmup",
-      "prompt": "In what order are local variables and class data members destroyed when a scope exits?",
+      "prompt": "A trading process logs each component as it is torn down at shutdown. Someone needs `journal` to be the last thing closed and asks whether the current code already guarantees that. What does this program print?",
+      "code": "#include <cstdio>\n\nstruct Tracer {\n    const char* name;\n    explicit Tracer(const char* n) : name(n) {}\n    ~Tracer() { std::printf(\"~%s \", name); }\n};\n\nstruct OrderBook {\n    Tracer bids{\"bids\"};\n    Tracer asks{\"asks\"};\n};\n\nint main() {\n    Tracer journal{\"journal\"};\n    OrderBook book;\n    Tracer audit{\"audit\"};\n}",
       "options": [
-        "Alphabetical by identifier name for members, declaration order for locals",
-        "Reverse order of construction completion for locals, and reverse declaration order for class members",
-        "Forward declaration order so earlier handles close before later ones",
-        "Unspecified order unless wrapped inside std::tuple"
+        "`~journal ~bids ~asks ~audit `",
+        "`~audit ~bids ~asks ~journal `",
+        "`~audit ~asks ~bids ~journal `",
+        "`~journal ~asks ~bids ~audit `"
       ],
-      "answer": 1,
-      "explanation": "Under [basic.stc.auto] and [class.dtor], block-scope objects unwind in exact reverse order of construction completion, while class members are destroyed in reverse order of declaration inside the class definition.",
-      "refs": ["[basic.stc.auto]", "[class.dtor]"]
+      "answer": 2,
+      "explanation": "Locals are destroyed in reverse order of construction, so `audit` goes first, then `book`, then `journal` last. Destroying `book` destroys its members in reverse declaration order, so `asks` precedes `bids`. The tempting `~audit ~bids ~asks ~journal` gets the locals right but forgets that members also unwind in reverse.",
+      "refs": [
+        "[stmt.jump]",
+        "[class.dtor]"
+      ]
     },
     {
       "id": "raii-and-resource-management-q2",
       "kind": "warmup",
-      "prompt": "What is the hidden consequence of adding `~Packet() = default;` to a struct that holds a std::vector<std::byte>?",
-      "code": "struct Packet {\n    std::vector<std::byte> payload;\n    ~Packet() = default;\n};",
+      "prompt": "After someone added `~Packet() = default;` \"so there is a line to put a breakpoint on\", a profile of the network sender shows every `enqueue` now allocating and copying the payload. What did that one line change?",
+      "code": "#include <cstddef>\n#include <deque>\n#include <utility>\n#include <vector>\n\nstruct Packet {\n    std::vector<std::byte> payload;\n    ~Packet() = default;  // added \"so there is a line to put a breakpoint on\"\n};\n\nvoid enqueue(std::deque<Packet>& outbox, Packet pkt) {\n    outbox.push_back(std::move(pkt));\n}",
       "options": [
-        "Nothing changes; = default leaves all implicitly generated special members identical",
-        "The vector cannot be destroyed unless std::destroy_at is called manually",
-        "The struct becomes non-copyable until copy operations are also defaulted",
-        "Implicit move constructor and move assignment are suppressed, so moves silently fall back to copying payload"
+        "Nothing: `= default` keeps every special member exactly as before, so the regression is elsewhere",
+        "The move constructor is now deleted, so `push_back(std::move(pkt))` should fail to compile",
+        "A user-declared destructor stops the implicit move constructor and move assignment from being declared, so `std::move(pkt)` now selects the (deprecated) implicit copy constructor",
+        "Defaulted destructors are non-trivial, so `std::deque` must copy elements instead of relocating them"
       ],
-      "answer": 3,
-      "explanation": "Under [class.copy.ctor] and [class.copy.assign], any user-declared destructor—even `= default;`—prevents implicit declaration of the move constructor and move assignment operator, turning `std::move(pkt)` into a copy.",
-      "refs": ["[class.copy.ctor]", "[class.copy.assign]"]
+      "answer": 2,
+      "explanation": "Any user-declared destructor, defaulted or not, suppresses the implicit move constructor and move assignment. They are not declared at all (not deleted), so an rvalue `Packet` binds to the implicitly declared copy constructor, which deep-copies the vector. Delete the line, or follow the Rule of Five and default the moves as well; a deleted move would have made the code ill-formed instead, which is why the second option is wrong.",
+      "refs": [
+        "[class.copy.ctor]",
+        "[class.copy.assign]",
+        "[depr.impldec]"
+      ]
+    },
+    {
+      "id": "raii-and-resource-management-exit-path",
+      "kind": "warmup",
+      "prompt": "Bug report: after one malformed entry in the config, every later call to `load_setting` hangs forever. Which change fixes the hang on every exit path, including ones added later?",
+      "code": "#include <map>\n#include <mutex>\n#include <string>\n\nstd::mutex settings_mtx;\nstd::map<std::string, std::string> settings;\n\nint load_setting(const std::string& key) {\n    settings_mtx.lock();\n    int value = std::stoi(settings.at(key));  // can throw\n    settings_mtx.unlock();\n    return value;\n}",
+      "options": [
+        "Wrap the body in `try { ... } catch (const std::invalid_argument&) { settings_mtx.unlock(); throw; }`",
+        "Replace the manual calls with `std::lock_guard lock(settings_mtx);` at the top of the function",
+        "Mark `load_setting` as `noexcept` so the exception cannot skip the `unlock()`",
+        "Move `settings_mtx.unlock()` to just before the `std::stoi` call"
+      ],
+      "answer": 1,
+      "explanation": "The thrown exception leaves the function between `lock()` and `unlock()`, so the mutex stays locked. A `std::lock_guard` releases it in its destructor, which runs on normal return, early return and unwinding alike. The `catch` fix misses `std::out_of_range`, which both `at` and `std::stoi` can throw; `noexcept` turns the exception into `std::terminate`; and unlocking before `stoi` reads the map without the lock while other threads may write it.",
+      "refs": [
+        "[thread.lock.guard]",
+        "[except.ctor]"
+      ]
     },
     {
       "id": "raii-and-resource-management-q3",
       "kind": "tricky",
-      "prompt": "Assume Part(1) succeeds and Part(2) throws std::runtime_error during construction of Assembly. Which destructors run?",
-      "code": "struct Part {\n    explicit Part(int id);\n    ~Part();\n};\nstruct Assembly {\n    Part first;\n    Part second;\n    Assembly() : first(1), second(2) {}\n    ~Assembly();\n};",
+      "prompt": "In review, a colleague says `Bridge` leaks the receive channel when the transmit channel fails to open, \"because `~Bridge()` never runs\", and proposes a `try`/`catch` in the constructor to close `rx`. What does the program actually print?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct Channel {\n    const char* name;\n    Channel(const char* n, bool fail) : name(n) {\n        if (fail) throw std::runtime_error(\"open failed\");\n        std::printf(\"open %s\\n\", name);\n    }\n    ~Channel() { std::printf(\"close %s\\n\", name); }\n};\n\nstruct Bridge {\n    Channel rx;\n    Channel tx;\n    Bridge() : rx(\"rx\", false), tx(\"tx\", true) {}\n    ~Bridge() { std::puts(\"~Bridge\"); }\n};\n\nint main() {\n    try {\n        Bridge b;\n    } catch (const std::exception& e) {\n        std::printf(\"caught: %s\\n\", e.what());\n    }\n}",
       "options": [
-        "Only ~Part() for first runs; ~Part() for second and ~Assembly() do NOT run",
-        "~Part() for both first and second run, followed by ~Assembly()",
-        "Only ~Assembly() runs to clean up both members",
-        "No destructors run because the expression failed before Assembly existed"
+        "`open rx`, then `close rx`, then `caught: open failed`",
+        "`open rx`, then `caught: open failed`, with `rx` never closed",
+        "`open rx`, then `close rx`, then `~Bridge`, then `caught: open failed`",
+        "`open rx`, then `close tx`, then `close rx`, then `caught: open failed`"
       ],
       "answer": 0,
-      "explanation": "Under [except.ctor], because Assembly's constructor exited via an exception, Assembly's lifetime never began and ~Assembly() never runs. Every already-completed subobject (here only first) is destroyed immediately.",
-      "refs": ["[except.ctor]"]
+      "explanation": "When a constructor exits by an exception, every fully constructed subobject is destroyed, so `rx` is closed during unwinding, before the handler runs. `~Bridge()` does not run because the `Bridge` never finished constructing, and `tx` is not destroyed because its own constructor did not complete. The colleague is right that `~Bridge()` is skipped but wrong that this leaks: members that are RAII types clean themselves up, so the extra `try`/`catch` is unnecessary, and closing `rx` by hand there would close it twice.",
+      "refs": [
+        "[except.ctor]",
+        "[class.dtor]"
+      ]
     },
     {
       "id": "raii-and-resource-management-q4",
       "kind": "tricky",
-      "prompt": "Why does `std::unique_ptr<std::FILE, FileCloser>` (with stateless functor `FileCloser`) typically match `sizeof(std::FILE*)`, whereas `std::unique_ptr<std::FILE, int(*)(std::FILE*)>` is larger?",
-      "code": "struct FileCloser {\n    void operator()(std::FILE* f) const noexcept { if (f) std::fclose(f); }\n};\nusing P1 = std::unique_ptr<std::FILE, FileCloser>;\nusing P2 = std::unique_ptr<std::FILE, int(*)(std::FILE*)>;",
+      "prompt": "A log-segment manager switched its handle type from `SegmentFileOld` to `SegmentFileNew` to avoid writing a functor. On x86-64 Linux with GCC or Clang, a memory review finds each handle grew from 8 to 16 bytes. What explains it?",
+      "code": "#include <cstdio>\n#include <memory>\n#include <vector>\n\nvoid close_file(std::FILE* f) { if (f) std::fclose(f); }\n\nstruct FileCloser {\n    void operator()(std::FILE* f) const noexcept { if (f) std::fclose(f); }\n};\n\nusing SegmentFileOld = std::unique_ptr<std::FILE, FileCloser>;\nusing SegmentFileNew = std::unique_ptr<std::FILE, void (*)(std::FILE*)>;\n\nstd::vector<SegmentFileNew> open_segments;  // one entry per open log segment",
       "options": [
-        "std::unique_ptr uses std::shared_ptr's control block whenever a function pointer is passed",
-        "Function pointers disable move semantics, forcing std::unique_ptr to allocate a flag",
-        "P2 must store the runtime function pointer address inside the smart pointer, while stateless FileCloser takes zero bytes via empty-base / [[no_unique_address]] optimization",
-        "FileCloser deletes the pointer at compile time during constexpr evaluation"
+        "Function-pointer deleters force `std::unique_ptr` to allocate a control block like `std::shared_ptr`",
+        "Every `unique_ptr` with a function-pointer deleter must also store a \"moved-from\" flag, which pads it to 16 bytes",
+        "The difference is a debug-build artifact; with optimization both aliases are 8 bytes",
+        "Many functions share the type `void (*)(std::FILE*)`, so each handle must store which one to call; the empty `FileCloser` type carries no state, and the library lays it out to occupy no space"
       ],
-      "answer": 2,
-      "explanation": "A function pointer type `int(*)(std::FILE*)` is stateful runtime data (different pointers share the same type), so unique_ptr must store it. A stateless functor encodes the deleter in the type itself and occupies zero extra bytes.",
-      "refs": ["[unique.ptr.single]"]
+      "answer": 3,
+      "explanation": "`unique_ptr` stores its deleter object. A function pointer is runtime data, so every handle carries an extra pointer next to the `FILE*`. An empty class like `FileCloser` names the cleanup in its type, and libstdc++ and libc++ store it with empty-base or `[[no_unique_address]]` layout so it adds nothing; the standard does not mandate that, which is why the question pins the platform. Class layout does not depend on optimization level.",
+      "refs": [
+        "[unique.ptr.single]"
+      ]
+    },
+    {
+      "id": "raii-and-resource-management-vector-noexcept",
+      "kind": "tricky",
+      "prompt": "A profiler shows `Track` copy constructors running while a playlist grows, even though every `Track` is pushed as an rvalue and has a move constructor. Running this trimmed version prints `copy` once. What is the right fix?",
+      "code": "#include <cstdio>\n#include <string>\n#include <utility>\n#include <vector>\n\nstruct Track {\n    std::string title;\n    std::vector<float> samples;\n    explicit Track(std::string t) : title(std::move(t)) {}\n    Track(const Track& o) : title(o.title), samples(o.samples) { std::puts(\"copy\"); }\n    Track(Track&& o) : title(std::move(o.title)), samples(std::move(o.samples)) {}\n};\n\nint main() {\n    std::vector<Track> playlist;\n    playlist.push_back(Track{\"intro\"});\n    playlist.push_back(Track{\"verse\"});  // reallocates: what happens to \"intro\"?\n}",
+      "options": [
+        "Mark the move constructor `noexcept`, so reallocation moves existing elements instead of copying them",
+        "Use `emplace_back` instead of `push_back`, which never copies",
+        "Nothing: `std::vector` always copies on reallocation to keep the strong exception guarantee",
+        "Delete the copy constructor; the vector will then use the move constructor and still keep the strong guarantee"
+      ],
+      "answer": 0,
+      "explanation": "On reallocation `std::vector` relocates old elements with `std::move_if_noexcept`: it moves only if the move constructor is `noexcept` or there is no copy constructor, so a throwing move cannot leave the vector half-moved. `Track`'s move is not `noexcept`, so `intro` is copied; marking it `noexcept` (or defaulting it, since the members' moves are noexcept) fixes it. Deleting the copy constructor would make the vector use the possibly-throwing move, but then the strong guarantee is lost, not kept; `emplace_back` does not change how existing elements are relocated.",
+      "refs": [
+        "[vector.modifiers]",
+        "[forward]"
+      ]
     },
     {
       "id": "raii-and-resource-management-q5",
       "kind": "standardese",
-      "prompt": "What happens in C++23 if a user-declared destructor `~Guard() { cleanup(); }` (with no exception specification) throws an exception at runtime during normal scope exit?",
-      "code": "struct Guard {\n    ~Guard() { throw std::runtime_error(\"boom\"); }\n};",
+      "prompt": "A `TransactionGuard` throws from its destructor when a transfer is not committed, and the caller wraps the call in `try`/`catch` to log the rollback. No other exception is in flight. Under C++23, what happens when `transfer_funds` returns?",
+      "code": "#include <cstdio>\n#include <stdexcept>\n\nstruct TransactionGuard {\n    bool committed = false;\n    void commit() { committed = true; }\n    ~TransactionGuard() {\n        if (!committed) throw std::runtime_error(\"transaction rolled back\");\n    }\n};\n\nvoid transfer_funds() {\n    TransactionGuard tx;\n    // ... validation fails, function returns without commit() ...\n}\n\nint main() {\n    try {\n        transfer_funds();\n    } catch (const std::exception& e) {\n        std::printf(\"logged: %s\\n\", e.what());\n    }\n}",
       "options": [
-        "The exception propagates normally to the caller's catch block because noexcept was not written",
-        "std::terminate() is called because user-declared destructors are implicitly noexcept(true)",
-        "The compiler rejects ~Guard() at compile time whenever throw appears inside a destructor",
-        "Only throws during stack unwinding terminate; normal scope-exit throws propagate"
+        "The handler in `main` runs and prints `logged: transaction rolled back`, since no stack unwinding is in progress",
+        "`std::terminate` is called: the destructor has no exception specification, so it is implicitly `noexcept`, and an exception leaving it terminates the program",
+        "The program is ill-formed because a destructor contains a `throw` expression",
+        "It is undefined behavior, so the handler may or may not run"
       ],
       "answer": 1,
-      "explanation": "Since C++11 ([class.dtor] / [except.spec]), a destructor with no explicit exception specification inherits the exception specification of an implicitly declared destructor—which is `noexcept(true)` unless a base or member destructor can throw. Exiting it via exception calls std::terminate().",
-      "refs": ["[class.dtor]", "[except.spec]"]
+      "explanation": "A destructor without an explicit exception specification gets the one the implicit destructor would have, which is `noexcept(true)` unless a base or member destructor can throw. An exception leaving a `noexcept` function calls `std::terminate`, during normal scope exit as much as during unwinding. The first option describes the rule for a destructor declared `noexcept(false)`; GCC even warns that the `throw` will always call terminate, but the code is well-formed.",
+      "refs": [
+        "[class.dtor]",
+        "[except.spec]",
+        "[except.terminate]"
+      ]
     },
     {
       "id": "raii-and-resource-management-q6",
       "kind": "standardese",
-      "prompt": "Suppose `Wrapper` declares a custom destructor `~Wrapper() { ... }` and omits copy/move declarations. Why does copying `Wrapper` still compile today despite violating the Rule of Five?",
-      "code": "struct Wrapper {\n    int fd = -1;\n    ~Wrapper() { /* ... */ }\n};",
+      "prompt": "Clang with `-Wdeprecated` warns at `archive(current)` that the implicit copy constructor of `FdHolder` is deprecated. A colleague replies \"it compiles, so copying is fine.\" What does the standard say this call does?",
+      "code": "#include <unistd.h>\n\nstruct FdHolder {\n    int fd = -1;\n    explicit FdHolder(int f) : fd(f) {}\n    ~FdHolder() { if (fd >= 0) ::close(fd); }\n};\n\nvoid archive(FdHolder log);\n\nvoid rotate_logs(int fd) {\n    FdHolder current{fd};\n    archive(current);  // warning: implicitly-declared copy constructor is deprecated\n}",
       "options": [
-        "Implicit copy operations are forbidden; copying Wrapper only works via memcpy",
-        "Move operations are still generated instead of copy operations",
-        "User-declared destructors only suppress special members if virtual",
-        "Implicit generation of copy constructor and copy assignment is deprecated when a user-declared destructor exists, though still permitted for backward compatibility"
+        "It is ill-formed since C++20: a user-provided destructor deletes the implicit copy constructor",
+        "It uses an implicit move constructor, because `current` is not used again after the call",
+        "Implicit copy operations are only generated when the destructor is `virtual`, so the call does not compile",
+        "The implicit copy constructor is still declared and defined, only deprecated, so it copies `fd` and both objects later close the same descriptor"
       ],
       "answer": 3,
-      "explanation": "Under [depr.impldec] and [class.copy.ctor], declaring a destructor suppresses implicit move operations outright, whereas implicit copy constructor and copy assignment generation remain allowed—but explicitly deprecated.",
-      "refs": ["[depr.impldec]", "[class.copy.ctor]"]
+      "explanation": "A user-declared destructor suppresses only the implicit move operations; the copy constructor and copy assignment are still implicitly defined, and [depr.impldec] merely deprecates relying on them. The member-wise copy duplicates the raw `fd`, so the parameter and `current` both call `close` on it. No implicit move exists to choose, and a named lvalue would not be moved anyway; the fix is the Rule of Five, deleting the copies as `UniqueFd` does.",
+      "refs": [
+        "[class.copy.ctor]",
+        "[depr.impldec]"
+      ]
     }
   ]
 }

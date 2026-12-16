@@ -50,6 +50,8 @@ Storage duration governs only the raw memory. Under `[basic.life]`, an object's 
 
 > **Standardese.** Per `[basic.life]/1`, for any class type with a non-trivial destructor, object lifetime ends the instant execution enters its destructor—before the destructor body even runs its first statement.
 
+::quiz object-lifetime-and-storage-thread-scratch
+
 ## Outside lifetime: what you can and cannot touch
 
 Suppose you allocate raw aligned storage on the stack (`alignas(T) std::byte buf[sizeof(T)]`) or obtain memory from `operator new`. Before an object's lifetime begins—or after its destructor runs while the storage still remains allocated—a pointer `T*` pointing to that address has severe restrictions (`[basic.life]/6–7`):
@@ -59,11 +61,13 @@ Suppose you allocate raw aligned storage on the stack (`alignas(T) std::byte buf
 
 C++20 added `std::construct_at(ptr, args...)` and `std::destroy_at(ptr)` in `<memory>` so custom containers and pools can start and end lifetimes cleanly—even inside `constexpr` evaluation, where raw placement `new` was historically disallowed until C++26.
 
+::quiz object-lifetime-and-storage-q1
+
 ## Implicit-lifetime types and start_lifetime_as
 
 Before C++20, calling `std::malloc(sizeof(Packet))` and casting the returned `void*` to `Packet*` technically created undefined behavior because `malloc` allocates bytes without running constructors. Real C and systems code relied on it anyway.
 
-C++20 solved this cleanly in `[intro.object]` by defining **implicit-lifetime types**: scalar types, aggregate classes with no user-provided constructors and trivial destructors (or eligible implicit-lifetime class types without user-provided destructors), and arrays of those types. Certain operations—`std::malloc`, `std::calloc`, `std::realloc`, `std::memcpy`, `std::memmove`, `operator new`, and creating a `std::byte` or `unsigned char` array—**implicitly create objects** of suitable implicit-lifetime types inside the region so the program's subsequent access has defined behavior.
+C++20 solved this cleanly in `[intro.object]` by defining **implicit-lifetime types**: scalar types, implicit-lifetime class types (aggregates whose destructor is not user-provided, and classes with at least one trivial eligible constructor and a trivial, non-deleted destructor), arrays of any type, and cv-qualified versions of these. Certain operations—`std::malloc`, `std::calloc`, `std::realloc`, `std::memcpy`, `std::memmove`, `operator new`, and creating a `std::byte` or `unsigned char` array—**implicitly create objects** of suitable implicit-lifetime types inside the region so the program's subsequent access has defined behavior.
 
 C++23 went one step further with `std::start_lifetime_as<T>(ptr)` (and `std::start_lifetime_as_array<T>(ptr, n)`) for situations where raw bytes already hold a valid representation—such as memory-mapped files or socket buffers—and you want to read them in-place without copying:
 
@@ -87,17 +91,19 @@ unsigned int inspect_wire(const std::byte* aligned_bytes) {
 
 Ensure `aligned_bytes` already satisfies `alignof(PacketHeader)` and covers `sizeof(PacketHeader)` valid bytes; `std::start_lifetime_as` performs zero runtime instructions and zero-copy type blessing for the abstract machine.
 
+::quiz object-lifetime-and-storage-q2
+
 ## Reusing storage and why std::launder exists
 
 When you destroy an object in place and placement-new a brand-new object into the **exact same address**, can older pointers `p` to the original object keep working?
 
-Under `[basic.life]/8`, an existing pointer or reference is **transparently replaceable** only if every one of these holds:
+Under `[basic.life]/8`, the old object is **transparently replaceable** by the new one, so existing pointers and references automatically refer to the new object, only if every one of these holds:
 
-1. The new object occupies the exact same storage location and has the **exact same type** (ignoring top-level cv-qualifiers).
-2. The old object was a complete object (not a base-class subobject) or an array element whose replacement is also an array element.
-3. The type contains **no `const` non-static data members** and **no reference non-static data members**.
+1. The new object occupies exactly the same storage and has the **same type** (ignoring top-level cv-qualifiers).
+2. The old object was not a **`const` complete object**.
+3. Neither object is a **potentially-overlapping subobject** (a base class subobject or a `[[no_unique_address]]` member), and either both are complete objects or both are direct subobjects of objects that are themselves transparently replaceable.
 
-If your struct contains a `const` field or reference member, an optimizer seeing `p->id` earlier may legally cache that constant forever—even across a placement `new (p)` call! You must either use the pointer returned by placement `new` directly or pass the stale pointer through `std::launder(p)` (`[ptr.launder]`):
+C++17 had a further condition: the type could have **no `const` and no reference non-static data members**. C++20 removed it, so replacing a struct with a `const` field is now transparent. When the conditions do fail, for example when you replace a base class subobject or reach a new object through a pointer to the raw buffer it was built in, you must either use the pointer returned by placement `new` or pass the old pointer through `std::launder(p)` (`[ptr.launder]`):
 
 ```cpp
 #include <memory>
@@ -113,7 +119,8 @@ int reuse_const_member() {
     p->~Node();
 
     Node* q = ::new (p) Node{2, 20};
-    // p->id would be UB here because Node has a const member!
+    // C++20: p->id is also fine (transparent replacement); in C++17 it was UB
+    // because Node has a const member.
     int from_new = q->id;               // Well-defined: 2
     int from_launder = std::launder(p)->id; // Well-defined: 2
 
@@ -123,9 +130,11 @@ int reuse_const_member() {
 }
 ```
 
-> **Pitfall.** Placement-new reusing storage that holds a `const` or reference non-static member does **not** update pre-existing pointers to that address; dereferencing the old pointer without `std::launder` lets the compiler reuse stale cached values under `[basic.life]/8`.
+> **Pitfall.** A pointer to the raw storage is not a pointer to the object built in it. After `::new (buf) T{...}` on an `alignas(T) std::byte buf[sizeof(T)]`, `reinterpret_cast<T*>(buf)` still points to the byte array, so access needs `std::launder(reinterpret_cast<T*>(buf))` or, better, the pointer placement `new` returned. In C++17 the same applied to any old pointer when `T` had a `const` or reference member.
 
 Notice what `std::launder` does **not** do: it never creates an object or bypasses strict aliasing. It purely serves as an optimization barrier declaring that an already-live object of type `T` now resides at that address.
+
+::quiz object-lifetime-and-storage-q5
 
 ## Temporary materialization and the range-for fix
 
@@ -133,13 +142,14 @@ Temporaries materialized from prvalues normally survive only until the end of th
 
 That rule has a notorious boundary: **lifetime extension never propagates through function calls or chained member accesses** (except direct subobject selection on the temporary itself, like `const int& m = make_pair().first;`). Calling `const char* s = make_name().c_str();` or capturing a `std::string_view` over a temporary `std::string` creates an instant dangling pointer at the semicolon.
 
-For twelve years, range-based `for` loops suffered from the exact same cliff because their desugaring bound `auto&& __range = range_expr;`. Writing `for (int v : make_holder().items)` extended only `.items` while destroying the outer `Holder` temporary before iteration began! C++23 paper P2718R0 finally fixed `[stmt.ranged]`:
+For twelve years, range-based `for` loops suffered from the exact same cliff because their desugaring bound `auto&& __range = range_expr;`. Writing `for (int v : make_holder().get_items())`, where `get_items()` returns a reference to a member, bound `__range` to that returned reference, so nothing extended the `Holder` temporary and it was destroyed before iteration began! (Naming the member directly, as in `make_holder().items`, was always safe, because binding to a subobject of a temporary extends the whole temporary.) C++23 paper P2718R0 finally fixed `[stmt.ranged]`:
 
 ```cpp
 #include <vector>
 
 struct Holder {
     std::vector<int> items{1, 2, 3};
+    const std::vector<int>& get_items() const { return items; }
 };
 Holder make_holder() { return {}; }
 
@@ -147,7 +157,7 @@ int sum_items() {
     int total = 0;
     // Pre-C++23: UB (Holder temporary died before loop body).
     // C++23 (P2718R0): Well-defined; all temporaries in initializer extend across loop.
-    for (int v : make_holder().items) {
+    for (int v : make_holder().get_items()) {
         total += v;
     }
     return total;
@@ -155,6 +165,8 @@ int sum_items() {
 ```
 
 > **Pitfall.** Even in C++23, temporary lifetime extension protects only direct reference binding and range-for initializers—returning a view (`std::string_view`, `std::span`) or calling `.c_str()` on a temporary still dangles the moment the full-expression ends.
+
+::quiz object-lifetime-and-storage-q4
 
 ## What to remember
 

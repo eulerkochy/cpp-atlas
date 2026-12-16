@@ -3,16 +3,16 @@
     {
       "id": "casts-remove-const-which-cast",
       "kind": "warmup",
-      "prompt": "Given `const int* cp`, which of these named casts to `int*` is well-formed?",
-      "code": "int x = 0;\nconst int* cp = &x;\n// int* p = ???_cast<int*>(cp);",
+      "prompt": "A logger wraps an old C API whose `emit_line` takes `char*` but never writes through it. A clang-tidy check rejects C-style casts, so the call needs a named cast. Which one compiles?",
+      "code": "#include <string>\n\nextern \"C\" void emit_line(char* text) { (void)text; }  // legacy: reads only\n\nvoid log_message([[maybe_unused]] const std::string& line) {\n  // emit_line(???_cast<char*>(line.c_str()));\n}",
       "options": [
-        "`static_cast<int*>(cp)`",
-        "`reinterpret_cast<int*>(cp)`",
-        "`const_cast<int*>(cp)`",
-        "`dynamic_cast<int*>(cp)`"
+        "`static_cast<char*>(line.c_str())`",
+        "`const_cast<char*>(line.c_str())`",
+        "`reinterpret_cast<char*>(line.c_str())`",
+        "None: only a C-style cast can drop `const` from a pointer"
       ],
-      "answer": 2,
-      "explanation": "Only `const_cast` may remove cv-qualification. `static_cast` and `reinterpret_cast` are both forbidden from casting away constness, so both are ill-formed here even though `reinterpret_cast` is often assumed to allow anything. `dynamic_cast` requires a pointer or reference to a class type.",
+      "answer": 1,
+      "explanation": "Only `const_cast` may remove cv-qualification, and since `emit_line` never writes, the call is safe. `reinterpret_cast` is often assumed to allow anything, but it is explicitly forbidden from casting away constness, and `static_cast` is too. A C-style cast works only because it falls back to a `const_cast` step, so a named cast is always available.",
       "refs": [
         "[expr.const.cast]",
         "[expr.static.cast]",
@@ -22,16 +22,16 @@
     {
       "id": "casts-write-const-object",
       "kind": "warmup",
-      "prompt": "What does the standard say about this program?",
-      "code": "#include <cstdio>\n\nint main() {\n  const int x = 1;\n  int* p = const_cast<int*>(&x);\n  *p = 2;\n  std::printf(\"%d\\n\", x);\n}",
+      "prompt": "A test helper patches a retry limit so a flaky-network test runs faster, and the test binary crashes on the write in one build and prints `3` in another. A colleague says the `const_cast` must be wrong. Which claim is right?",
+      "code": "#include <cstdio>\n\nconst int kMaxRetries = 3;\n\nvoid speed_up_for_tests() {\n  *const_cast<int*>(&kMaxRetries) = 1;\n}\n\nint main() {\n  speed_up_for_tests();\n  std::printf(\"%d\\n\", kMaxRetries);\n}",
       "options": [
-        "Undefined behavior",
-        "It prints `2`",
-        "It prints `1`, because the compiler folds `x`",
-        "Ill-formed: `const_cast` cannot be applied to the address of a const object"
+        "The `const_cast` is ill-formed on the address of a const object; the compiler should have rejected it",
+        "The program is well-defined and should print `1`; the crash is a toolchain bug",
+        "The cast is valid, but writing to `kMaxRetries` is undefined because it is a const object; the crash is one possible outcome",
+        "Implementation-defined: writes through `const_cast` are allowed unless the variable is `constexpr`"
       ],
-      "answer": 0,
-      "explanation": "The `const_cast` itself is valid, but `x` is a const object, and modifying a const object during its lifetime is undefined behavior. Printing `1` is a common outcome because compilers fold reads of `x` to its initializer, but it is just one possible result of undefined behavior. Had `x` been declared without `const` and reached through a `const int*`, the write would be fine.",
+      "answer": 2,
+      "explanation": "Removing `const` with `const_cast` is always allowed; [dcl.type.cv] makes the later write undefined because `kMaxRetries` was created const. Placing such objects in read-only memory, or folding reads to `3`, are both outcomes of that undefined behavior. The cast is not the bug: the same write would be fine if the variable were declared `int` and only reached through a `const int*`.",
       "refs": [
         "[dcl.type.cv]",
         "[expr.const.cast]"
@@ -40,16 +40,16 @@
     {
       "id": "casts-dynamic-cast-reference-failure",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <typeinfo>\n\nstruct A { virtual ~A() = default; };\nstruct C : A {};\n\nint main() {\n  A a;\n  try {\n    C& c = dynamic_cast<C&>(a);\n    (void)c;\n    std::puts(\"ok\");\n  } catch (const std::bad_cast&) {\n    std::puts(\"bad_cast\");\n  }\n}",
+      "prompt": "A UI event dispatcher assumes every event routed to `on_click` is a `ClickEvent`. A routing bug sends it a `KeyEvent`. What does this program print?",
+      "code": "#include <cstdio>\n#include <typeinfo>\n\nstruct Event { virtual ~Event() = default; };\nstruct ClickEvent : Event { int x = 0, y = 0; };\nstruct KeyEvent : Event { int key = 0; };\n\nvoid on_click(Event& e) {\n  ClickEvent& click = dynamic_cast<ClickEvent&>(e);\n  std::printf(\"click at %d,%d\\n\", click.x, click.y);\n}\n\nint main() {\n  KeyEvent key;\n  try {\n    on_click(key);\n  } catch (const std::bad_cast&) {\n    std::puts(\"bad_cast\");\n  }\n}",
       "options": [
-        "`ok`",
-        "Nothing: it is ill-formed to `dynamic_cast` to a reference",
-        "Undefined behavior: a reference cannot be null",
+        "`click at 0,0`, because the cast falls back to the `Event` subobject",
+        "Nothing defined: `click` is a null reference and reading it is undefined",
+        "Nothing: `dynamic_cast` to a reference type is ill-formed",
         "`bad_cast`"
       ],
       "answer": 3,
-      "explanation": "`a` is a complete `A` object, not part of a `C`, so the run-time check fails. There is no null reference to return, so the reference form of `dynamic_cast` throws `std::bad_cast` instead, and the handler prints `bad_cast`. The pointer form would have returned a null pointer.",
+      "explanation": "`key` is a `KeyEvent` with no `ClickEvent` inside it, so the run-time check fails. There is no null reference to return, so the reference form of `dynamic_cast` throws `std::bad_cast` and the handler prints `bad_cast`. The pointer form, `dynamic_cast<ClickEvent*>(&e)`, would have returned a null pointer instead.",
       "refs": [
         "[expr.dynamic.cast]",
         "[bad.cast]"
@@ -58,33 +58,34 @@
     {
       "id": "casts-static-downcast-wrong-object",
       "kind": "tricky",
-      "prompt": "What does the standard say about this program?",
-      "code": "struct Base { virtual ~Base() = default; };\nstruct Derived : Base { int extra = 0; };\n\nint main() {\n  Base b;\n  Derived* d = static_cast<Derived*>(&b);\n  (void)d;  // d is never dereferenced\n}",
+      "prompt": "In a market-data feed handler, `is_ack` is meant to tell order acknowledgements apart from other messages. A bug report says it returns `true` for heartbeats. What does the standard say about `is_ack(&hb)`?",
+      "code": "struct Message { virtual ~Message() = default; };\nstruct Heartbeat : Message {};\nstruct OrderAck : Message { long order_id = 0; };\n\nbool is_ack(Message* m) {\n  return static_cast<OrderAck*>(m) != nullptr;  // \"null for other types\"\n}\n\nint main() {\n  Heartbeat hb;\n  return is_ack(&hb) ? 1 : 0;\n}",
       "options": [
-        "Well-defined, as long as `d` is never dereferenced",
-        "Undefined behavior at the cast itself",
-        "`d` is a null pointer, because the cast fails",
-        "Ill-formed: `Base` is polymorphic, so `dynamic_cast` is required"
+        "Undefined behavior at the cast itself, because `m` does not point into an `OrderAck`; `dynamic_cast` is the checked version",
+        "The cast yields a null pointer, so `is_ack` returns `false` and the bug is elsewhere",
+        "Well-defined: `static_cast` never checks, so `is_ack` is guaranteed to return `true` for any non-null `m`",
+        "Ill-formed: `Message` is polymorphic, so a downcast requires `dynamic_cast`"
       ],
-      "answer": 1,
-      "explanation": "[expr.static.cast] allows a base-to-derived pointer cast only when the pointer really points to a base subobject of a `Derived`; otherwise the behavior is undefined, and that applies to the cast, not just to a later access. Only `dynamic_cast` checks and returns null. Being polymorphic does not forbid `static_cast`; it merely makes the checked alternative available.",
+      "answer": 0,
+      "explanation": "[expr.static.cast] allows a base-to-derived pointer cast only when the operand really points to a base subobject of the target class; otherwise the behavior is undefined, at the cast and not only on a later access. Getting `true` is what typically happens, but it is not a guarantee to rely on. Only `dynamic_cast` performs the run-time check and returns null for a `Heartbeat`; a polymorphic base does not forbid `static_cast`, it just makes the checked cast available.",
       "refs": [
-        "[expr.static.cast]"
+        "[expr.static.cast]",
+        "[expr.dynamic.cast]"
       ]
     },
     {
       "id": "casts-c-style-private-base",
       "kind": "tricky",
-      "prompt": "What does the standard say about this program?",
-      "code": "struct Base { int x = 1; };\nstruct Other { int y = 2; };\nstruct Derived : Other, private Base {};\n\nint main() {\n  Derived d;\n  Base* b = (Base*)&d;\n  return b->x;\n}",
+      "prompt": "While removing C-style casts from a widget library, a reviewer replaces `(RefCount*)w` with `static_cast<RefCount*>(w)` and the build fails. Another reviewer suggests `reinterpret_cast` \"to keep the old behaviour\". What did the original cast do?",
+      "code": "struct Observable { int listeners = 0; };\nstruct RefCount { int count = 1; };\nstruct Widget : Observable, private RefCount {};\n\nint use_count(Widget* w) {\n  RefCount* rc = (RefCount*)w;\n  return rc->count;\n}\n\nint main() {\n  Widget w;\n  return use_count(&w);\n}",
       "options": [
-        "Ill-formed: `Base` is an inaccessible base of `Derived`",
-        "The cast is a `reinterpret_cast`, so `b` points at the `Other` subobject and reading `b->x` is undefined",
-        "Well-formed: it is a derived-to-base conversion that ignores access, and `main` returns 1",
-        "Implementation-defined"
+        "Nothing well-formed: the C-style cast is ill-formed too, it just was never instantiated",
+        "A `reinterpret_cast`, so `rc` points at the `Observable` subobject and reading `rc->count` is undefined",
+        "A derived-to-base conversion that ignores access, adjusting the address to the `RefCount` subobject; `main` returns 1",
+        "A `reinterpret_cast`, which happens to work because the address is the same on common ABIs"
       ],
       "answer": 2,
-      "explanation": "A C-style cast tries `static_cast` before `reinterpret_cast`, and in doing so it is allowed to convert to a base class even when that base is inaccessible. So `(Base*)&d` adjusts the address to the real `Base` subobject, and `b->x` reads 1. A named `static_cast<Base*>(&d)` would be ill-formed; the C-style cast is the only way to bypass the access check, which is a reason to avoid it.",
+      "explanation": "A C-style cast tries `static_cast` before `reinterpret_cast`, and [expr.cast] lets those static steps convert to a base class even when it is inaccessible. So `(RefCount*)w` adjusts the address to the real `RefCount` subobject and returns 1. No named cast can do this: `static_cast` checks access, and a `reinterpret_cast` would keep the `Widget` address, which is the `Observable` subobject, so the suggested replacement would introduce a bug.",
       "refs": [
         "[expr.cast]",
         "[expr.static.cast]"
@@ -93,16 +94,16 @@
     {
       "id": "casts-const-prvalue-type",
       "kind": "tricky",
-      "prompt": "What type does `T` name?",
-      "code": "int i = 0;\nusing T = decltype(static_cast<const int>(i));",
+      "prompt": "GCC warns `type qualifiers ignored on cast result type` on this line in a connection-pool header. Which `static_assert` passes?",
+      "code": "#include <type_traits>\n\nstruct PoolConfig { int max_connections = 16; };\nPoolConfig cfg;\n\nusing Limit = decltype(static_cast<const int>(cfg.max_connections));",
       "options": [
-        "`int`",
-        "`const int`",
-        "`const int&`",
-        "`int&&`"
+        "`static_assert(std::is_same_v<Limit, const int>);`",
+        "`static_assert(std::is_same_v<Limit, int>);`",
+        "`static_assert(std::is_same_v<Limit, const int&>);`",
+        "`static_assert(std::is_same_v<Limit, int&&>);`"
       ],
-      "answer": 0,
-      "explanation": "Casting to a non-reference type produces a prvalue, and `decltype` of a prvalue is the plain type. [expr.type] says a prvalue of non-class type is never cv-qualified, so the `const` is dropped and `T` is `int`; GCC even warns that the qualifier is ignored. For a class type, `static_cast<const S>(s)` would keep the `const`.",
+      "answer": 1,
+      "explanation": "Casting to a non-reference type yields a prvalue, and `decltype` of a prvalue is its plain type. [expr.type] says a prvalue of non-class type is never cv-qualified, so the `const` is dropped and `Limit` is `int`, which is exactly what the warning is telling you. For a class type, `static_cast<const S>(s)` would keep the `const`.",
       "refs": [
         "[expr.static.cast]",
         "[expr.type]",
@@ -112,16 +113,16 @@
     {
       "id": "casts-dynamic-cast-void-pointer",
       "kind": "standardese",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct A { virtual ~A() = default; int a = 0; };\nstruct B { virtual ~B() = default; int b = 0; };\nstruct C : A, B {};\n\nint main() {\n  C c;\n  B* pb = &c;\n  std::printf(\"%d\\n\", dynamic_cast<void*>(pb) == static_cast<void*>(&c));\n}",
+      "prompt": "A leak tracker keys its registry by `dynamic_cast<void*>(p)` so that one object registered through different base pointers is counted once. A colleague proposes `static_cast<void*>` \"since it is faster\". What does this program print?",
+      "code": "#include <cstdio>\n\nstruct Drawable { virtual ~Drawable() = default; int z = 0; };\nstruct Clickable { virtual ~Clickable() = default; int hits = 0; };\nstruct Button : Drawable, Clickable {};\n\nint main() {\n  Button b;\n  Drawable* d = &b;\n  Clickable* c = &b;\n  std::printf(\"%d\\n\", dynamic_cast<void*>(d) == dynamic_cast<void*>(c));\n}",
       "options": [
-        "`0`, because `pb` points at the `B` subobject",
+        "`0`, because `c` points at the `Clickable` subobject",
         "Implementation-defined: it depends on the class layout",
         "Nothing: `dynamic_cast` to `void*` is ill-formed",
         "`1`"
       ],
       "answer": 3,
-      "explanation": "[expr.dynamic.cast] says that when the target is a pointer to `void`, the result is a pointer to the most derived object pointed to by the operand. The most derived object is `c`, so the comparison is guaranteed true whatever the layout. The tempting `0` is what `static_cast<void*>(pb)` would give on common ABIs, where the `B` subobject sits after the `A` subobject.",
+      "explanation": "[expr.dynamic.cast] says that when the target is a pointer to `void`, the result points to the most derived object, which is `b` for both operands, so the comparison is guaranteed true whatever the layout. The tempting `0` is what the colleague's `static_cast<void*>` would give on common ABIs, where the `Clickable` subobject sits after the `Drawable` one, so the proposed change would count the button twice.",
       "refs": [
         "[expr.dynamic.cast]"
       ]
@@ -129,16 +130,16 @@
     {
       "id": "casts-c-style-order",
       "kind": "standardese",
-      "prompt": "Given `const char* s`, which interpretation does [expr.cast] select for `(int*)s`?",
-      "code": "const char* s = \"hi\";\nint* p = (int*)s;",
+      "prompt": "A reviewer of a packet parser asks what `(std::uint32_t*)payload` really means, given that `payload` is `const char*`. Which named casts does [expr.cast] say it performs?",
+      "code": "#include <cstdint>\n\nstd::uint32_t* header_words(const char* payload) {\n  return (std::uint32_t*)payload;\n}",
       "options": [
-        "`static_cast<int*>(s)`",
-        "`reinterpret_cast<const int*>(s)` followed by `const_cast<int*>`",
-        "`static_cast` followed by `const_cast`",
+        "`reinterpret_cast<const std::uint32_t*>` followed by `const_cast<std::uint32_t*>`",
+        "`static_cast<std::uint32_t*>(payload)`",
+        "`static_cast<const std::uint32_t*>` followed by `const_cast<std::uint32_t*>`",
         "None: the cast is ill-formed because no single named cast can do it"
       ],
-      "answer": 1,
-      "explanation": "A C-style cast takes the first well-formed interpretation from: `const_cast`, `static_cast`, `static_cast` then `const_cast`, `reinterpret_cast`, and `reinterpret_cast` then `const_cast`. There is no static conversion between `char` and `int` pointers, so the static steps fail, and `reinterpret_cast` alone cannot drop `const`. The last step succeeds, so the cast silently both reinterprets and removes `const`, which is exactly the combination a named cast would make you spell out.",
+      "answer": 0,
+      "explanation": "A C-style cast takes the first well-formed interpretation from: `const_cast`, `static_cast`, `static_cast` then `const_cast`, `reinterpret_cast`, and `reinterpret_cast` then `const_cast`. There is no static conversion between `char` and `std::uint32_t` pointers, so the static steps fail, and `reinterpret_cast` alone cannot drop `const`. The last step succeeds, so the cast silently both reinterprets and removes `const`, two decisions a named cast would make the author spell out.",
       "refs": [
         "[expr.cast]"
       ]

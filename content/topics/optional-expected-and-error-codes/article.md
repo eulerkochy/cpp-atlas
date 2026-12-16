@@ -74,6 +74,8 @@ int resolve_port(std::optional<std::string_view> raw) {
 
 Notice also that in C++23 `std::optional<T&>` is ill-formed; nullable non-owning references are expressed with raw pointers `T*` or `std::optional<std::reference_wrapper<T>>`.
 
+::quiz optional-expected-and-error-codes-q3
+
 ## C++23 std::expected and std::unexpected
 
 `std::expected<T, E>` models a discriminated union holding either an expected value `T` or an unexpected error `E`, stored inline without dynamic allocation. Unlike `std::optional`, it even supports `T = void` (`std::expected<void, E>`) for side-effectful functions whose only success payload is "no error occurred".
@@ -100,7 +102,11 @@ std::expected<int, int> disambiguate(bool fail) {
 
 `std::expected` mirrors the C++23 monadic API of `std::optional`, adding `.transform_error(fn)` so you can adapt a low-level error `E1` into a higher-level domain error `E2` mid-pipeline while preserving any `T` value untouched. Calling `.value()` on an unexpected state throws `std::bad_expected_access<E>`, whereas `.error()` on a value-holding expected is undefined behavior—always check `has_value()` or `if (res)` first.
 
-> **Standardese.** Per `[expected.object.general]`, `std::expected<T, E>` guarantees that `T` and `E` occupy overlapping inline storage with no valueless-by-exception state whenever constructing the replacement alternative cannot throw or a nothrow-movable backup protects the switch.
+> **Standardese.** Per `[expected.object.general]`, a `std::expected<T, E>` always holds either a `T` or an `E` nested within the object itself, so there is no heap allocation and no valueless state. The standard keeps that promise by constraining assignment (`[expected.object.assign]`): copy and move assignment are unavailable unless at least one of `T` and `E` is nothrow move constructible, which lets the switch between alternatives back up the old one first.
+
+::quiz optional-expected-and-error-codes-q1
+
+::quiz optional-expected-and-error-codes-void-success
 
 ## std::error_code vs std::error_condition
 
@@ -112,6 +118,8 @@ The `<system_error>` header contains two deceptively similar types whose distinc
 > **Mental model.** Think of `std::error_code` as the raw sensor reading reported by a specific subsystem, and `std::error_condition` as the portable diagnosis your error-handling `if` statement checks against.
 
 When you write `ec == std::errc::no_such_file_or_directory`, `<system_error>` invokes `ec.category().equivalent(...)` (calling `default_error_condition(ec.value())`) to translate a platform `error_code` into a portable `error_condition` without discarding the original OS code stored inside `ec`. Throwing `std::system_error(ec)` bridges the gap whenever a lower layer uses `error_code` and an upper layer expects exceptions.
+
+::quiz optional-expected-and-error-codes-q2
 
 ## Custom error categories and zero-allocation design
 
@@ -165,9 +173,11 @@ std::expected<int, std::error_code> load_timeout(bool present) {
 }
 ```
 
-Because `ConfigErr` opts into `std::is_error_code_enum`, callers can check `!res && res.error() == std::errc::no_such_file_or_directory` across any platform while keeping `res.error().message()` domain-specific and `sizeof(std::error_code)` fixed at two pointers.
+Because `ConfigErr` opts into `std::is_error_code_enum`, callers can check `!res && res.error() == std::errc::no_such_file_or_directory` across any platform while keeping `res.error().message()` domain-specific and `std::error_code` small: in practice an `int` plus a category pointer (16 bytes on 64-bit libstdc++ and libc++).
 
 > **Pitfall.** Unchecked dereferencing (`*opt`, `*res`) on an empty `std::optional` or error-holding `std::expected`—and calling `res.error()` on a value-holding `std::expected`—invokes undefined behavior rather than throwing. Guard access with `has_value()` or stick to `.value()`, `.value_or()`, and monadic combinators.
+
+::quiz optional-expected-and-error-codes-q5
 
 ## What to remember
 

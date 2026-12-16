@@ -39,7 +39,7 @@ interface SessionCheck {
   correct: boolean;
 }
 
-function QuizCodeBox({
+export function QuizCodeBox({
   code,
   compact = false,
 }: {

@@ -66,7 +66,7 @@ struct Derived : Left, Right {
     int first = (std::cout << "first ", 10);
     int second;
 
-    // Even if written in reverse order, VBase -> Left -> Right -> first -> second -> body:
+    // Whatever order the list is written in: VBase -> Left -> Right -> first -> second -> body
     Derived() : VBase(99), Left(), Right(), second(first + 1) {
         std::cout << "Derived\n";
     }
@@ -81,6 +81,10 @@ Because member order always obeys declaration order inside the class body, reord
 
 Always initialize members in the mem-initializer list rather than assigning inside `{ ... }`. A member constructed in `{ name_ = std::move(s); }` is **default-constructed first** during Phase 3 and then **move-assigned** during Phase 4—wasting work and failing to compile altogether for `const` members, reference members (`T&`), and types without default constructors.
 
+::quiz constructors-and-initialization-order-q1
+
+::quiz constructors-and-initialization-order-q2
+
 ## Delegating constructors and inherited constructors
 
 C++11 added **delegating constructors** so one constructor can forward to another (`Widget() : Widget(0) { ... }`). A delegating constructor cannot mention any base or member in its initializer list—the target constructor owns all of Phases 1 through 3.
@@ -91,6 +95,8 @@ Delegating introduces an important exception-handling rule (`[except.ctor]/3`):
 - In a **delegating** constructor, the object's lifetime is considered to have **begun as soon as the target constructor returns**. If the delegating constructor's own body throws afterward, `~Widget()` *does* execute during stack unwinding.
 
 You can also pull base-class constructors into a derived class with `using Base::Base;` (`[namespace.udecl]`), which generates matching forwarding constructors in `Derived` while still initializing `Derived`'s own data members via their default member initializers.
+
+::quiz constructors-and-initialization-order-q5
 
 ## Virtual dispatch during construction and destruction
 
@@ -113,6 +119,8 @@ struct Derived : Base {
     const char* kind() const override { return "Derived"; }
 };
 ```
+
+::quiz constructors-and-initialization-order-q3
 
 ## Special rules: explicit, defaulted, and aggregate traps
 
@@ -142,6 +150,8 @@ static_assert(!std::is_aggregate_v<NonAggregatePoint>);
 AggregatePoint p1{1, 2}; // Valid aggregate initialization
 // NonAggregatePoint p2{1, 2}; // Error in C++20+: no matching constructor
 ```
+
+::quiz constructors-and-initialization-order-explicit
 
 ## What to remember
 

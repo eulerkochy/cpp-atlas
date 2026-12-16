@@ -3,16 +3,16 @@
     {
       "id": "smart-pointers-and-allocators-q1",
       "kind": "warmup",
-      "prompt": "On a 64-bit platform (8-byte pointers), what are the sizes of p1 (empty functor deleter) and p2 (function pointer deleter)?",
-      "code": "struct EmptyDeleter { void operator()(int* p) const noexcept { delete p; } };\nvoid fn_deleter(int* p) noexcept { delete p; }\n\nstd::unique_ptr<int, EmptyDeleter> p1;\nstd::unique_ptr<int, void(*)(int*)> p2(nullptr, fn_deleter);",
+      "prompt": "A log-rotation service keeps one `unique_ptr` per open log file. In review, a colleague suggests switching from `FilePtrA` to `FilePtrB` \"to halve the vector's memory\". On x86-64 with libstdc++ or libc++, what are `sizeof(FilePtrA)` and `sizeof(FilePtrB)`?",
+      "code": "#include <cstdio>\n#include <memory>\n#include <vector>\n\nstruct FileCloser {\n    void operator()(std::FILE* f) const noexcept { std::fclose(f); }\n};\nvoid close_file(std::FILE* f) noexcept { std::fclose(f); }\n\nusing FilePtrA = std::unique_ptr<std::FILE, void (*)(std::FILE*)>;  // today\nusing FilePtrB = std::unique_ptr<std::FILE, FileCloser>;            // suggested\n\nstd::vector<FilePtrA> open_logs;  // one entry per rotated log file",
       "options": [
-        "Both p1 and p2 are 8 bytes",
-        "p1 is 8 bytes and p2 is 16 bytes",
-        "p1 is 16 bytes and p2 is 8 bytes",
-        "Both p1 and p2 are 16 bytes"
+        "8 and 8: the deleter is a template argument, so neither handle stores it",
+        "16 and 16: every deleter member takes at least one byte, padded to pointer alignment",
+        "16 and 8: each `FilePtrA` stores the function pointer, while the empty `FileCloser` takes no space",
+        "8 and 16: a class-type deleter is stored, a function pointer is folded into the call"
       ],
-      "answer": 1,
-      "explanation": "std::unique_ptr compresses an empty stateless functor deleter (like EmptyDeleter or std::default_delete) to zero extra bytes via empty-base optimization or [[no_unique_address]], so p1 stays 8 bytes. A function pointer void(*)(int*) carries runtime address state stored inside p2, doubling its size to 16 bytes.",
+      "answer": 2,
+      "explanation": "The deleter is part of the `unique_ptr` object. A function pointer is runtime state, so every `FilePtrA` carries the `FILE*` plus the `close_file` address: 16 bytes. `FileCloser` is an empty class, and both libraries store it with the empty-base optimization (or `[[no_unique_address]]`), so `FilePtrB` is just the `FILE*`. The type of the deleter, not its identity, is all the template knows, which is why the function pointer cannot be folded away.",
       "refs": [
         "[unique.ptr.single.general]"
       ]
@@ -20,87 +20,127 @@
     {
       "id": "smart-pointers-and-allocators-q2",
       "kind": "warmup",
-      "prompt": "Two threads share access to an object observed through std::weak_ptr<Session> wp. What is the correct way to safely use the Session if it is still alive?",
+      "prompt": "Bug report: the heartbeat timer occasionally crashes with a null dereference in `tick()`. Sessions are closed, dropping their last `shared_ptr`, on network threads. Which change fixes it?",
+      "code": "#include <memory>\n#include <mutex>\n#include <vector>\n\nstruct Session { void ping(); };\n\nclass Heartbeat {\npublic:\n    void watch(const std::shared_ptr<Session>& s) {\n        std::lock_guard lk(mtx_);\n        watched_.push_back(s);\n    }\n    void tick() {  // runs on the timer thread\n        std::lock_guard lk(mtx_);\n        for (auto& wp : watched_)\n            if (!wp.expired())\n                wp.lock()->ping();  // crash reported here\n    }\nprivate:\n    std::mutex mtx_;\n    std::vector<std::weak_ptr<Session>> watched_;\n};",
       "options": [
-        "Call if (auto sp = wp.lock()) { sp->ping(); }",
-        "Call if (!wp.expired()) { wp.lock()->ping(); }",
-        "Cast wp with std::static_pointer_cast<Session>",
-        "Read wp.use_count() > 0 before calling wp.lock()"
+        "Check `wp.use_count() > 0` instead of `expired()`, since it reads the strong count directly",
+        "Replace the two lines with `if (auto s = wp.lock()) s->ping();`",
+        "Write `if (Session* s = wp.lock().get()) s->ping();` so the null check and the call use the same pointer",
+        "Nothing in `tick()`: `expired()` and `lock()` are each atomic, so the crash must be elsewhere"
       ],
-      "answer": 0,
-      "explanation": "Checking expired() or use_count() before locking creates a time-of-check-to-time-of-use race: another thread can destroy the final shared_ptr in between, causing wp.lock() to return null. Calling wp.lock() directly atomically checks and increments the strong reference count.",
+      "answer": 1,
+      "explanation": "Between `expired()` returning false and the following `lock()`, a network thread can drop the last owner, so `lock()` returns an empty `shared_ptr`; `use_count()` has the same check-then-act gap. `lock()` checks and increments the strong count as one atomic step, and keeping its result in `s` keeps the session alive for the call. The `.get()` version takes the raw pointer from a temporary `shared_ptr` that is destroyed at the end of the declaration, so the session can die before `ping()` runs.",
       "refs": [
         "[util.smartptr.weak.obs]"
       ]
     },
     {
+      "id": "smart-pointers-and-allocators-double-control-block",
+      "kind": "warmup",
+      "prompt": "A game crashes on level unload inside `~Texture` after this texture cache was added. What is wrong with `load`?",
+      "code": "#include <memory>\n#include <string>\n#include <unordered_map>\n\nstruct Texture { std::string path; /* GPU handle, mip levels ... */ };\n\nclass TextureCache {\npublic:\n    std::shared_ptr<Texture> load(const std::string& path) {\n        Texture* tex = new Texture{path};\n        std::shared_ptr<Texture> owner(tex);\n        cache_[path] = owner;\n        return std::shared_ptr<Texture>(tex);  // hand a handle to the caller\n    }\nprivate:\n    std::unordered_map<std::string, std::shared_ptr<Texture>> cache_;\n};",
+      "options": [
+        "Nothing: both `shared_ptr`s point to `tex`, so they share one use count of 2",
+        "It leaks: the returned handle bumps the count, so it never reaches zero",
+        "It does not compile: a `shared_ptr` cannot be built from a raw pointer that another `shared_ptr` already owns",
+        "Each `shared_ptr(tex)` creates its own control block, so `tex` is deleted twice; return `owner` instead"
+      ],
+      "answer": 3,
+      "explanation": "Constructing a `shared_ptr` from a raw pointer always creates a new control block; it has no way to find an existing one. `owner` and the returned handle each count to 1 independently, and whichever count reaches zero second deletes an already-deleted `Texture`, which is undefined behavior. Copying `owner` (or using `make_shared` once) shares the single control block.",
+      "refs": [
+        "[util.smartptr.shared.const]"
+      ]
+    },
+    {
       "id": "smart-pointers-and-allocators-q3",
       "kind": "tricky",
-      "prompt": "A BigBuffer object is created via std::make_shared<BigBuffer>(), a std::weak_ptr<BigBuffer> observer is saved, and all std::shared_ptr handles are then destroyed while observer stays alive. What happens to BigBuffer's destructor and its heap memory?",
-      "code": "auto sp = std::make_shared<BigBuffer>();\nstd::weak_ptr<BigBuffer> observer = sp;\nsp.reset();\n// observer is still alive here",
+      "prompt": "A heap profiler shows a 64 MiB block still allocated after `load_and_drop` returns, and the developer says the debug overlay's `weak_ptr` \"keeps the mesh alive\". With libstdc++ or libc++, what is actually going on?",
+      "code": "#include <array>\n#include <cstdio>\n#include <memory>\n\nstruct MeshData {\n    std::array<char, 64 * 1024 * 1024> vertices;\n    ~MeshData() { std::puts(\"~MeshData\"); }\n};\n\nstd::weak_ptr<MeshData> g_last_loaded;  // debug overlay shows \"last mesh\"\n\nvoid load_and_drop() {\n    auto mesh = std::make_shared<MeshData>();\n    g_last_loaded = mesh;\n    mesh.reset();\n    // heap profiler: the 64 MiB block is still allocated here\n}",
       "options": [
-        "Neither ~BigBuffer() runs nor is any memory freed until observer is destroyed",
-        "Both ~BigBuffer() runs and the entire heap allocation is freed immediately on sp.reset()",
-        "~BigBuffer() runs immediately on sp.reset(), but the underlying memory block stays allocated until observer expires",
-        "observer.lock() reconstructs BigBuffer on demand from the control block"
+        "`~MeshData` already ran at `reset()`; the block is the single `make_shared` allocation holding object and control block, freed only when the last `weak_ptr` goes away",
+        "`~MeshData` has not run yet: a `weak_ptr` keeps the object alive until it expires",
+        "Both the destructor and the deallocation happened at `reset()`; the profiler is reporting stale data",
+        "The runtime keeps the object so that `g_last_loaded.lock()` can still revive it"
       ],
-      "answer": 2,
-      "explanation": "std::make_shared allocates the control block and BigBuffer in a single contiguous heap allocation. When the strong count hits zero, ~BigBuffer() is invoked immediately, yet the combined memory chunk cannot be passed to deallocate until weak_count also reaches zero.",
+      "answer": 0,
+      "explanation": "The object is destroyed when the strong count reaches zero, regardless of weak observers, so `~MeshData` prints at `reset()` and `lock()` returns null afterwards. Both libraries follow the standard's recommendation that `make_shared` perform one allocation, so the control block, which `g_last_loaded` still needs for its weak count, shares a block with the 64 MiB of object storage. Building with `shared_ptr<MeshData>(new MeshData)` gives two allocations, and the big one is freed at `reset()`.",
       "refs": [
-        "[util.smartptr.shared.create]"
+        "[util.smartptr.shared.create]",
+        "[util.smartptr.weak]"
       ]
     },
     {
       "id": "smart-pointers-and-allocators-q4",
       "kind": "tricky",
-      "prompt": "In the snippet below, src allocates from a stack monotonic_buffer_resource, whereas dst uses std::pmr::get_default_resource(). What happens during dst = std::move(src);?",
-      "code": "std::array<std::byte, 512> buf{};\nstd::pmr::monotonic_buffer_resource arena{buf.data(), buf.size()};\nstd::pmr::vector<int> src(&arena);\nsrc.assign({1, 2, 3, 4});\n\nstd::pmr::vector<int> dst; // default memory resource\ndst = std::move(src);",
+      "prompt": "A colleague reviewing this particle system says: \"`g_survivors` now dangles: the move assignment steals the buffer from `frame_arena`, which lives on the stack.\" What does the move assignment actually do?",
+      "code": "#include <array>\n#include <cstddef>\n#include <memory_resource>\n#include <utility>\n#include <vector>\n\nstruct Particle { float x, y, vx, vy; };\n\nstd::pmr::vector<Particle> g_survivors;  // default resource, lives across frames\n\nvoid end_of_frame() {\n    std::array<std::byte, 4096> scratch;\n    std::pmr::monotonic_buffer_resource frame_arena{scratch.data(), scratch.size()};\n    std::pmr::vector<Particle> alive(&frame_arena);\n    alive.push_back({0, 0, 1, 1});\n    alive.push_back({5, 5, -1, 0});\n\n    g_survivors = std::move(alive);\n}  // frame_arena and scratch are destroyed here",
       "options": [
-        "dst steals src's buffer pointer in O(1) time and adopts arena as its allocator",
-        "Compilation fails because pmr::vector objects with different resources have incompatible types",
-        "Undefined behavior because arena and the default resource compare unequal",
-        "dst retains the default memory resource and moves/copies the elements into newly allocated storage because polymorphic_allocator's POCMA is false_type"
+        "As the colleague says: the buffer pointer is stolen, so `g_survivors` points into dead stack memory after the function returns",
+        "It is undefined behavior: move-assigning between containers whose allocators compare unequal is not allowed when POCMA is false",
+        "`g_survivors` keeps the default resource and move-constructs the two particles into storage it allocates there; nothing dangles",
+        "It does not compile: vectors bound to different memory resources are different types"
       ],
-      "answer": 3,
-      "explanation": "std::pmr::polymorphic_allocator defines propagate_on_container_move_assignment as std::false_type. Because dst.get_allocator() != src.get_allocator(), move assignment cannot transfer ownership of src's arena buffer and instead moves elements individually into memory allocated by dst's resource.",
+      "answer": 2,
+      "explanation": "`polymorphic_allocator` sets `propagate_on_container_move_assignment` to false, so `g_survivors` keeps its own allocator, and since that compares unequal to the arena allocator it cannot adopt memory it could not free. The container falls back to moving elements one by one into storage from the default resource. Unequal allocators make `swap` undefined when POCS is false, not move assignment, and both vectors have the same type, `std::pmr::vector<Particle>`.",
       "refs": [
-        "[mem.poly.allocator.class]",
-        "[container.alloc.reqmts]"
+        "[container.alloc.reqmts]",
+        "[mem.poly.allocator.class]"
+      ]
+    },
+    {
+      "id": "smart-pointers-and-allocators-config-reload-race",
+      "kind": "tricky",
+      "prompt": "A hot-reload feature swaps the global config while request threads read it. The author says it is safe \"because `shared_ptr` reference counts are atomic\". What is the right review comment?",
+      "code": "#include <memory>\n#include <string>\n#include <thread>\n\nstruct Config { std::string endpoint; int timeout_ms; };\n\nstd::shared_ptr<const Config> g_config =\n    std::make_shared<const Config>(Config{\"db-a:5432\", 100});\n\nvoid reload() {  // admin thread\n    g_config = std::make_shared<const Config>(Config{\"db-b:5432\", 250});\n}\n\nint request_timeout() {  // worker threads\n    std::shared_ptr<const Config> cfg = g_config;\n    return cfg->timeout_ms;\n}\n\nint main() {\n    std::thread admin(reload);\n    std::thread worker([] { (void)request_timeout(); });\n    admin.join();\n    worker.join();\n}",
+      "options": [
+        "It is safe: reading and replacing `g_config` only touch the atomic counts",
+        "It is a data race: both threads access the same `shared_ptr` object and one writes it; make `g_config` a `std::atomic<std::shared_ptr<const Config>>` (C++20)",
+        "It is safe because the pointee is `const Config`; only writes to the `Config` would race",
+        "The race is on the `Config` object; making `timeout_ms` a `std::atomic<int>` fixes it"
+      ],
+      "answer": 1,
+      "explanation": "The atomic counts make it safe to copy and destroy distinct `shared_ptr` objects that share a control block. Here both threads touch the one object `g_config` (two pointers, updated non-atomically), and one of them assigns to it, which is a data race and undefined behavior. `std::atomic<std::shared_ptr<T>>` makes the load and the store atomic; the `const` on `Config` protects only the pointee, which nobody writes.",
+      "refs": [
+        "[util.smartptr.shared]",
+        "[util.smartptr.atomic.shared]",
+        "[intro.races]"
       ]
     },
     {
       "id": "smart-pointers-and-allocators-q5",
       "kind": "standardese",
-      "prompt": "Base has a non-virtual destructor and Derived publicly inherits from Base. Compare destroying sp (std::shared_ptr<Base>) vs destroying up (std::unique_ptr<Base>) when both were initialized from new Derived.",
-      "code": "struct Base { int a = 1; }; // non-virtual ~Base()\nstruct Derived : Base { std::string s = \"data\"; };\n\nstd::shared_ptr<Base> sp(new Derived);\nstd::unique_ptr<Base> up(new Derived);",
+      "prompt": "To avoid reference counting, a refactor changes the plugin loader from `load_plugin_v1` to `load_plugin_v2`. `Plugin` has no virtual destructor. What does the standard say about destroying the pointer each one returns?",
+      "code": "#include <memory>\n#include <string>\n\nstruct Plugin { int api_version = 3; };  // no virtual destructor\nstruct AudioPlugin : Plugin { std::string device = \"default\"; };\n\n// before\nstd::shared_ptr<Plugin> load_plugin_v1() { return std::shared_ptr<Plugin>(new AudioPlugin); }\n// after the refactor\nstd::unique_ptr<Plugin> load_plugin_v2() { return std::unique_ptr<Plugin>(new AudioPlugin); }",
       "options": [
-        "Both invoke undefined behavior when destroyed because Base lacks a virtual destructor",
-        "sp cleanly invokes ~Derived() via its control block's type-erased deleter, whereas up invokes undefined behavior (delete on Base* with non-virtual destructor)",
-        "up cleanly invokes ~Derived() via default_delete, whereas sp leaks s",
-        "Both safely invoke ~Derived() in C++20 and later"
+        "Both are undefined behavior, because `Plugin`'s destructor is not virtual",
+        "Both are well-defined: each smart pointer records `AudioPlugin` when constructed from `new AudioPlugin`",
+        "`unique_ptr` is well-defined through `default_delete`, but the `shared_ptr` leaks `device`",
+        "The `shared_ptr` deletes the `AudioPlugin*` it was given and is fine; the `unique_ptr` deletes through `Plugin*`, which is undefined behavior"
       ],
-      "answer": 1,
-      "explanation": "std::shared_ptr<Base>(new Derived) captures the static type Derived* inside its control block's type-erased deleter at construction time, so teardown deletes the complete Derived object safely. By contrast, std::unique_ptr<Base> stores only std::default_delete<Base>, calling delete static_cast<Base*>(p), which is undefined behavior under [expr.delete] when ~Base() is non-virtual.",
+      "answer": 3,
+      "explanation": "`shared_ptr<Plugin>(new AudioPlugin)` uses the constructor template `shared_ptr(Y* p)` with `Y = AudioPlugin`, and its control block deletes that `AudioPlugin*`, so the full object is destroyed. `unique_ptr<Plugin>` converts the pointer to `Plugin*` at once and `default_delete<Plugin>` calls `delete` on it; deleting an object through a base class pointer whose destructor is not virtual is undefined behavior under [expr.delete]. The refactor is safe only if `Plugin` gets a virtual destructor.",
       "refs": [
         "[util.smartptr.shared.const]",
+        "[unique.ptr.dltr.dflt]",
         "[expr.delete]"
       ]
     },
     {
       "id": "smart-pointers-and-allocators-q6",
       "kind": "standardese",
-      "prompt": "A class Node publicly inherits from std::enable_shared_from_this<Node>. In C++17 and later, what happens if Node::Node() calls shared_from_this() inside its constructor body?",
-      "code": "struct Node : std::enable_shared_from_this<Node> {\n    Node() { auto self = shared_from_this(); }\n};\nauto p = std::make_shared<Node>();",
+      "prompt": "In C++17 or later, a network server registers each session with the dispatcher from inside its constructor. What happens when `accept_connection` runs?",
+      "code": "#include <memory>\n#include <vector>\n\nstruct Session;\n\nstruct Dispatcher {\n    std::vector<std::shared_ptr<Session>> sessions;\n    void add(std::shared_ptr<Session> s) { sessions.push_back(std::move(s)); }\n};\nDispatcher g_dispatcher;\n\nstruct Session : std::enable_shared_from_this<Session> {\n    Session() { g_dispatcher.add(shared_from_this()); }  // register on creation\n};\n\nvoid accept_connection() {\n    auto s = std::make_shared<Session>();\n}",
       "options": [
-        "Returns a valid std::shared_ptr<Node> sharing the incoming make_shared control block",
-        "Silent undefined behavior with a null control block",
-        "Throws std::bad_weak_ptr because weak_this is not initialized until after Node construction finishes",
-        "Fails to compile unless Node is created via std::shared_ptr<Node>(new Node)"
+        "`shared_from_this()` throws `std::bad_weak_ptr`, because `make_shared` assigns the hidden weak pointer only after the constructor finishes; the exception leaves `make_shared` and the session is never registered",
+        "It works: `make_shared` creates the control block before constructing `Session`, so `shared_from_this()` returns a handle sharing it",
+        "Undefined behavior: calling `shared_from_this()` on an object no `shared_ptr` owns yet is a precondition violation",
+        "It does not compile: `shared_from_this()` cannot be called in a constructor"
       ],
-      "answer": 2,
-      "explanation": "The std::shared_ptr constructor populates enable_shared_from_this's internal weak_this member only after the managed Node object has finished constructing. Under C++17+ [util.smartptr.enab], shared_from_this() is specified as return shared_ptr<T>(weak_this), which throws std::bad_weak_ptr when weak_this is empty.",
+      "answer": 0,
+      "explanation": "The `weak_this` member of `enable_shared_from_this` is set by the `shared_ptr` constructor that adopts the object, which can only happen after the object exists. Since C++17, `shared_from_this()` is specified as `shared_ptr<T>(weak_this)`, which throws `bad_weak_ptr` when `weak_this` is empty; before C++17 it had a precondition, which is why undefined behavior tempts. Register from a factory function after `make_shared` returns.",
       "refs": [
-        "[util.smartptr.enab]"
+        "[util.smartptr.enab]",
+        "[util.smartptr.weak.bad]"
       ]
     }
   ]

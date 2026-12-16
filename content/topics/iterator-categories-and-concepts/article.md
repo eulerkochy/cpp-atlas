@@ -85,6 +85,10 @@ Which tag does a concept consult? The standard defines an exposition-only alias,
 
 > **Standardese.** [iterator.concept.forward] lists the multi-pass guarantee as a semantic requirement of `std::forward_iterator`, and its only requirement on dereference is the `indirectly_readable` one inherited from input. The `T&` rule lives solely in [forward.iterators], the Cpp17ForwardIterator requirements.
 
+::quiz iterator-categories-and-concepts-deque-contiguous
+
+::quiz iterator-categories-and-concepts-pointer-concept
+
 ## Why proxy iterators are two categories at once
 
 `std::vector<bool>::iterator` dereferences to a proxy object, not a `bool&`. Under the C++98 rules it therefore fails the forward requirements and is, strictly, only an input iterator. Implementations nevertheless tag it `random_access_iterator_tag`, a long-standing white lie that legacy algorithms happen to tolerate. Under C++20 rules there is no lie: the iterator genuinely models `std::random_access_iterator`.
@@ -109,6 +113,8 @@ static_assert(std::is_same_v<std::iterator_traits<TI>::iterator_category,
 If the function returns a reference instead, the category is copied from the underlying iterator, except that contiguous is downgraded to random access. The same logic explains why `std::ranges::iota_view` iterators report an input category: `*it` returns an integer by value.
 
 > **Pitfall.** Pass a transform iterator to a pre-ranges algorithm and the algorithm may treat it as single-pass. In C++20 it does not even meet the forward requirements that `std::max_element` or `std::search` state. C++23 adopted P2408, which lets algorithms that do not write through an iterator accept one that models the C++20 concept, but an implementation that dispatches on `iterator_category` may still choose the slow, step-by-step path.
+
+::quiz iterator-categories-and-concepts-vector-bool
 
 ## Associated types and `iterator_traits`
 
@@ -137,6 +143,8 @@ static_assert(std::is_same_v<std::iter_rvalue_reference_t<int*>, int&&>);
 
 These aliases read `std::indirectly_readable_traits` and `std::incrementable_traits` unless you have specialized `iterator_traits`, in which case your specialization wins.
 
+::quiz iterator-categories-and-concepts-iter-value-const
+
 ## `advance`, `distance`, `next` and their costs
 
 The generic iterator operations hide the category but not its cost. [iterator.operations] specifies `std::advance(it, n)` and `std::distance(first, last)` as constant time for random-access iterators and linear otherwise. `std::next` and `std::prev` are built on `advance`. Several preconditions are easy to forget:
@@ -148,6 +156,8 @@ The generic iterator operations hide the category but not its cost. [iterator.op
 The `std::ranges` versions are concept-driven and know about sentinels. `std::ranges::distance(it, s)` is constant time whenever `s` models `std::sized_sentinel_for` its iterator, and `std::ranges::advance(it, n, bound)` stops at a bound instead of running off the end.
 
 The legacy versions are where the two taxonomies collide in practice. With a C++20 iterator that reports a random-access concept but an input category, libc++ 21's `std::distance` increments one step at a time, while libstdc++ in GCC 16 recognises the concept and subtracts. Both are conforming. Calling `std::ranges::distance` makes the constant-time result portable.
+
+::quiz iterator-categories-and-concepts-list-distance
 
 ## Output iterators
 

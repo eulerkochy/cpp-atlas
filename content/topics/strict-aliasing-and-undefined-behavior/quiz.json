@@ -3,16 +3,16 @@
     {
       "id": "ub-union-punning",
       "kind": "warmup",
-      "prompt": "Ignoring compiler extensions, what does standard C++23 say about `bits(1.0f)`?",
-      "code": "#include <cstdint>\nunion U { float f; std::uint32_t u; };\n\nstd::uint32_t bits(float v) {\n  U x;\n  x.f = v;\n  return x.u;\n}",
+      "prompt": "A telemetry encoder packs floats onto the wire through a union. In review, the author defends it: \"this is the classic C idiom, and our tests pass\". Ignoring compiler extensions, what does standard C++23 say about `wire_bits(1.0f)`?",
+      "code": "#include <cstdint>\n\nunion WireWord {\n  float value;\n  std::uint32_t bits;\n};\n\nstd::uint32_t wire_bits(float v) {\n  WireWord w;\n  w.value = v;\n  return w.bits;\n}",
       "options": [
-        "Well-defined: it returns the IEEE-754 bit pattern, as it does in C",
-        "Implementation-defined: the result depends on the floating-point format",
-        "Undefined behavior: `u` is not the active member, so it is read outside its lifetime",
-        "Unspecified: it returns some valid `uint32_t` value"
+        "Well-defined: it returns the IEEE-754 bit pattern, exactly as it does in C",
+        "Implementation-defined: the result depends on the platform's floating-point format",
+        "Undefined behavior: `bits` is not the active member, so it is read outside its lifetime",
+        "Unspecified: it returns some valid `uint32_t`, but not necessarily the float's bits"
       ],
       "answer": 2,
-      "explanation": "In C++ a union has at most one active member. After `x.f = v`, only `f` is within its lifetime, and reading `x.u` is undefined. In a constant expression GCC and Clang both reject it as reading an inactive member. C does define this reinterpretation, and GCC documents it as a run-time extension in C++, which is why the first option is tempting, but neither makes it standard C++. Use `std::bit_cast<std::uint32_t>(v)` instead.",
+      "explanation": "In C++ a union has at most one active member. After `w.value = v`, only `value` is within its lifetime, and reading `w.bits` reads an object outside its lifetime, which is undefined; in a constant expression GCC and Clang both reject it. C does define this reinterpretation, and GCC documents it as a run-time extension in C++, which is why the passing tests and the first option are tempting, but neither makes it standard C++. Replace it with `std::bit_cast<std::uint32_t>(v)`.",
       "refs": [
         "[class.union]",
         "[basic.life]",
@@ -22,32 +22,34 @@
     {
       "id": "ub-bit-cast-requirements",
       "kind": "warmup",
-      "prompt": "Which set of requirements does `std::bit_cast<To>(from)` (C++20) impose on `To` and `From`?",
+      "prompt": "A sensor decoder used to `memcpy` a raw register word into a `Celsius`, but `Celsius` lost its default constructor, so `Celsius out;` no longer compiles. A colleague proposes the `std::bit_cast` below. On x86-64, where `float` and `std::uint32_t` are both 4 bytes, what happens?",
+      "code": "#include <bit>\n#include <cstdint>\n\nstruct Celsius {\n  float value;\n  explicit constexpr Celsius(float v) : value(v) {}\n};\n\nCelsius decode(std::uint32_t raw) {\n  return std::bit_cast<Celsius>(raw);\n}",
       "options": [
-        "Same size, and both trivially copyable",
-        "Same size and same alignment",
-        "Same size, both trivially copyable, and `To` default-constructible",
-        "Both standard-layout"
+        "It compiles and is well-defined: both types are trivially copyable and the same size, and `bit_cast` does not need a default constructor",
+        "It is ill-formed: like the `memcpy` idiom, `bit_cast` needs `To` to be default-constructible",
+        "It is ill-formed: the user-provided constructor makes `Celsius` not trivially copyable",
+        "It compiles, but is undefined behavior unless `alignof(Celsius) == alignof(std::uint32_t)`"
       ],
       "answer": 0,
-      "explanation": "`std::bit_cast` participates in overload resolution only when `sizeof(To) == sizeof(From)` and both types are trivially copyable. It creates its result object directly, so, unlike the `memcpy` idiom, which needs a destination object to copy into, it does not require `To` to be default-constructible. Alignment is irrelevant because the result is a fresh value, and standard-layout is not required.",
+      "explanation": "`std::bit_cast` (C++20) requires only that `sizeof(To) == sizeof(From)` and that both types are trivially copyable. It creates its result object directly from the bits, so unlike `memcpy` it needs no destination object and no default constructor. A user-provided constructor does not affect trivial copyability, which depends only on the copy/move operations and destructor. Alignment is irrelevant because the result is a fresh value, not a reinterpreted address.",
       "refs": [
-        "[bit.cast]"
+        "[bit.cast]",
+        "[class.prop]"
       ]
     },
     {
       "id": "ub-signed-overflow-fold",
       "kind": "warmup",
-      "prompt": "What may a conforming optimizing compiler emit for `f`?",
-      "code": "bool f(int x) {\n  return x + 1 > x;\n}",
+      "prompt": "Bug report: a message-sequence guard never fires. In release builds (GCC `-O2`), `seq_can_advance(INT_MAX)` returns `true` and the counter goes negative. What is the correct diagnosis?",
+      "code": "#include <climits>\n\n// Returns false when advancing the sequence number would overflow.\nbool seq_can_advance(int seq) {\n  return seq + 1 > seq;\n}",
       "options": [
-        "It must emit a comparison, because `x == INT_MAX` has to return `false`",
-        "It may emit `return true;`",
-        "It must wrap around like unsigned arithmetic, because the representation is two's complement since C++20",
-        "It must trap when `x == INT_MAX`"
+        "A GCC bug: for `seq == INT_MAX` the comparison must evaluate to `false`",
+        "Signed overflow is undefined, so the compiler may assume `seq + 1` never overflows and compile the function to `return true;`",
+        "A GCC bug: since C++20 integers are two's complement, so `INT_MAX + 1` must wrap to `INT_MIN` and the comparison must be `false`",
+        "Conforming, but only because GCC is required to trap on overflow and the trap was disabled by `-O2`"
       ],
       "answer": 1,
-      "explanation": "Signed integer overflow is undefined, so the compiler may assume `x + 1` never overflows, and then `x + 1 > x` is always true. GCC at `-O2` emits exactly `return true`. C++20 did mandate two's-complement representation, but it left overflow in arithmetic undefined, which is why the third option is wrong. Only the `unsigned` version is required to handle wraparound.",
+      "explanation": "Signed integer overflow is undefined, so a correct program never computes `INT_MAX + 1`, and under that assumption `seq + 1 > seq` is always true; GCC at `-O2` emits exactly `return true`. C++20 mandated two's-complement representation but deliberately left overflow in arithmetic undefined, which is why the wraparound argument is wrong. A working guard compares before adding: `return seq < INT_MAX;`.",
       "refs": [
         "[expr.pre]",
         "[basic.fundamental]",
@@ -57,16 +59,16 @@
     {
       "id": "ub-char-buffer-as-int",
       "kind": "tricky",
-      "prompt": "Is this program well-defined?",
-      "code": "int main() {\n  alignas(int) char buf[sizeof(int)] = {};\n  int* p = reinterpret_cast<int*>(buf);\n  *p = 1;\n  return buf[0];\n}",
+      "prompt": "A message slot stores a small counter in a raw buffer to avoid a union. The author's comment says \"`char` may alias anything, and the buffer is aligned\". Is `set_count` well-defined?",
+      "code": "struct MessageSlot {\n  alignas(int) char storage[sizeof(int)] = {};\n\n  void set_count(int n) { *reinterpret_cast<int*>(storage) = n; }\n  int first_byte() const { return storage[0]; }\n};\n\nint main() {\n  MessageSlot slot;\n  slot.set_count(1);\n  return slot.first_byte();\n}",
       "options": [
-        "Yes: `char` may alias anything, and the buffer is correctly aligned",
-        "Yes, but `buf[0]` is implementation-defined because of endianness",
-        "Ill-formed: `reinterpret_cast` from `char*` to `int*` is not allowed",
-        "No: it is undefined behavior, because no `int` object exists in `buf`, and the character-type exemption does not work in reverse"
+        "Yes: `char` may alias any type, and the alignment is correct",
+        "Yes, but `first_byte()` returns an implementation-defined value because of endianness",
+        "No, it is ill-formed: `reinterpret_cast` from `char*` to `int*` is not allowed",
+        "No, it is undefined behavior: no `int` object exists in `storage`, and the character-type exemption does not work in reverse"
       ],
       "answer": 3,
-      "explanation": "The aliasing rule lets you access an object of *any* type through a `char`, `unsigned char` or `std::byte` glvalue. It does not let you access a `char` array through an `int` glvalue. `buf` is an array of `char`, not `unsigned char` or `std::byte`, so it does not even provide storage for an `int`. The fix is to declare the buffer as `unsigned char` or `std::byte`, use `std::construct_at` or placement new, and access the `int` through the returned pointer, or simply to `memcpy` into an `int`.",
+      "explanation": "The aliasing rule lets you access an object of any type through a `char`, `unsigned char` or `std::byte` glvalue; it does not let you write an `int` into objects whose type is `char`. No `int` lives in `storage`: a plain `char` array does not even provide storage for other objects (only `unsigned char` and `std::byte` arrays do), so the `int` store is undefined. The cast itself compiles fine. The fix is an `alignas(int) std::byte` buffer with `std::construct_at` or placement new, using the pointer it returns, or simply `std::memcpy` into and out of an `int`.",
       "refs": [
         "[basic.lval]",
         "[intro.object]",
@@ -76,16 +78,16 @@
     {
       "id": "ub-pointer-before-begin",
       "kind": "tricky",
-      "prompt": "Which numbered line, if any, has undefined behavior? None of the pointers is ever dereferenced.",
-      "code": "void f() {\n  int a[4]{};\n  int* end = a + 4;    // (1)\n  bool b = end != a;   // (2)\n  int* q = a - 1;      // (3)\n  (void)b; (void)q;\n}",
+      "prompt": "An order-book dump prints price levels from best to worst. It is called as `print_levels(book.data(), book.size())` on a `std::array<int, 8>`. UBSan reports nothing and the output looks right. A reviewer still says the loop has undefined behavior. Which assessment is right?",
+      "code": "#include <cstddef>\n#include <cstdio>\n\nvoid print_levels(const int* levels, std::size_t n) {\n  for (const int* p = levels + n - 1; p >= levels; --p)\n    std::printf(\"%d\\n\", *p);\n}",
       "options": [
-        "None: pointer arithmetic is only undefined if you dereference the result",
-        "(1), because `a + 4` points outside the array",
-        "(3), because forming a pointer before the first element is undefined even without a dereference",
-        "(2) and (3)"
+        "No UB: the pointer below `levels` is never dereferenced, and only dereferencing an out-of-range pointer is undefined",
+        "No UB: comparing `p` with `levels` is merely unspecified once `p` leaves the array, and the loop happens to stop",
+        "UB on the final `--p`: forming a pointer before the first element is undefined even if it is never dereferenced",
+        "UB only when `n == 0`, because then the initializer points before the array"
       ],
       "answer": 2,
-      "explanation": "Pointer arithmetic is defined only for results from the first element up to one past the last. `a + 4` is the one-past-the-end pointer, which may be formed and compared but not dereferenced. `a - 1` falls outside that range, so computing it is already undefined. The 'only dereference is UB' intuition comes from flat-address-space hardware, but the abstract machine does not work that way. Clang rejects line (3) in a constant expression.",
+      "explanation": "Pointer arithmetic is defined only for results from the first element up to one past the last. The last iteration's `--p` computes `levels - 1`, which is undefined at the moment it is formed, whatever happens to it next; the comparison never gets a valid pointer to work with. The `n == 0` case is also UB, but it is not the only one, and the 'only dereferencing is UB' intuition comes from flat-address hardware, not the abstract machine. The idiomatic fix is `for (std::size_t i = n; i-- > 0;)` or reverse iterators.",
       "refs": [
         "[expr.add]",
         "[basic.compound]"
@@ -94,16 +96,16 @@
     {
       "id": "ub-constexpr-diagnoses-overflow",
       "kind": "tricky",
-      "prompt": "What does the standard say about declarations (1) and (2)?",
-      "code": "#include <climits>\nconstexpr int g(int i) { return i + 1; }\n\nconstexpr int a = g(INT_MAX);   // (1)\nint b = g(INT_MAX);             // (2)",
+      "prompt": "A teammate writes two globals in an order-id allocator to \"test what happens at the limit\". What does the standard say about declarations (1) and (2)?",
+      "code": "#include <climits>\n\nconstexpr int next_order_id(int last) { return last + 1; }\n\nconstexpr int kAfterMax = next_order_id(INT_MAX);  // (1)\nint g_after_max = next_order_id(INT_MAX);          // (2)",
       "options": [
-        "Both are ill-formed, because `g(INT_MAX)` is never a constant expression",
-        "(1) is ill-formed and must be diagnosed; (2) compiles and has undefined behavior when it runs",
-        "Both are undefined behavior, and the compiler is not required to diagnose either",
-        "Both are well-defined and wrap to `INT_MIN`"
+        "Both are ill-formed, because `next_order_id(INT_MAX)` can never be a constant expression",
+        "(1) is ill-formed and must be diagnosed; (2) compiles, and its initialization has undefined behavior at run time",
+        "Both have undefined behavior, and the compiler is not required to diagnose either",
+        "Both are well-defined and yield `INT_MIN`, because C++20 made integers two's complement"
       ],
       "answer": 1,
-      "explanation": "An expression that would perform core-language undefined behavior is not a core constant expression, so the `constexpr` variable in (1) has an invalid initializer and must be diagnosed. For (2), the implementation tries constant initialization, fails, and falls back to dynamic initialization at program start, and that dynamic initialization overflows, which is undefined at run time. Being `constexpr` does not make a function constant-only, which is why 'both ill-formed' is wrong.",
+      "explanation": "An expression that would perform core-language undefined behavior is not a core constant expression, so the `constexpr` variable in (1) has an invalid initializer and the compiler must diagnose it. For (2), constant initialization is attempted, fails, and the variable is dynamically initialized at program start instead, where the overflow is ordinary run-time UB. A `constexpr` function is not constant-only, which is why 'both ill-formed' is wrong.",
       "refs": [
         "[expr.const]",
         "[basic.start.static]",
@@ -113,33 +115,34 @@
     {
       "id": "ub-signed-char-not-exempt",
       "kind": "standardese",
-      "prompt": "An object has dynamic type `int`. Accessing its stored value through a glvalue of which type is undefined behavior under C++23 [basic.lval]?",
+      "prompt": "A portability shim probes endianness as below. A reviewer says that under C++23 the read is undefined behavior, and that it would be fine with `const unsigned char*`. Who is right?",
+      "code": "bool is_little_endian() {\n  int one = 1;\n  return *reinterpret_cast<const signed char*>(&one) == 1;\n}",
       "options": [
-        "`unsigned int`",
-        "`const volatile int`",
-        "`char`",
-        "`signed char`"
+        "The author: like C, C++ lets every character type alias any object",
+        "The author: the result depends on byte order, so it is implementation-defined, not undefined",
+        "The author: `signed char` is the signed type corresponding to `char`, so it is covered by the `char` exemption",
+        "The reviewer: [basic.lval] allows only types similar to `int`, its signed or unsigned counterpart, and `char`, `unsigned char` or `std::byte`"
       ],
       "answer": 3,
-      "explanation": "The permitted types are those similar to the dynamic type, the signed or unsigned type corresponding to the dynamic type, and `char`, `unsigned char` or `std::byte`. `unsigned int` is the corresponding unsigned type, `const volatile int` is similar to `int`, and `char` is explicitly listed. `signed char` is not on the list, so reading an `int` through it is undefined. C's rule covers all character types, which is why this one surprises people.",
+      "explanation": "[basic.lval] lists the glvalue types through which an object may be accessed: types similar to its dynamic type, the corresponding signed or unsigned type (here `unsigned int`), and `char`, `unsigned char` or `std::byte`. `signed char` is not on the list, so this read is undefined, while the same read through `unsigned char` or `char` is allowed. C's rule covers all character types, which is why the first option is tempting. Since C++20, `std::endian::native` answers this question without any cast.",
       "refs": [
         "[basic.lval]",
-        "[conv.qual]"
+        "[bit.endian]"
       ]
     },
     {
       "id": "ub-sequenced-assignment",
       "kind": "standardese",
-      "prompt": "Under C++17 and later, what is the value of `i` after the assignment?",
-      "code": "int i = 1;\ni = i++ + 2;",
+      "prompt": "A reconnect helper contains the line marked below. Built with `-std=c++23 -Wall`, GCC warns \"operation on 'backoff' may be undefined\". Under C++17 and later, what does the program print?",
+      "code": "#include <cstdio>\n\nint main() {\n  int backoff = 1;\n  backoff = backoff++ + 2;   // GCC: -Wsequence-point\n  std::printf(\"%d\\n\", backoff);\n}",
       "options": [
         "3",
-        "Undefined behavior: `i` is modified twice without sequencing",
+        "Undefined behavior: `backoff` is modified twice without sequencing",
         "Unspecified: either 3 or 4",
         "4"
       ],
       "answer": 0,
-      "explanation": "Since C++17 (P0145), the right operand of an assignment is sequenced before the left operand, and the assignment itself takes effect after both. So `i++` yields 1 and its increment completes, then `1 + 2` is assigned and `i` becomes 3. Before C++17, the two modifications were unsequenced and this was undefined, which is the folklore answer. GCC 16 still emits a `-Wsequence-point` warning here even in C++23 mode, but the program prints 3.",
+      "explanation": "Since C++17 (P0145) the right operand of an assignment is sequenced before the left, and the assignment's side effect comes after both. So `backoff++` yields 1 and its increment completes first, then `1 + 2` is stored, giving 3. Before C++17 the two modifications were unsequenced and this was undefined, which is the folklore answer GCC's `-Wsequence-point` still reflects. The code is well-defined but unreadable; write `backoff += 2;` if 3 is what you mean.",
       "refs": [
         "[expr.ass]",
         "[intro.execution]"

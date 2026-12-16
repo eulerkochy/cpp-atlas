@@ -51,6 +51,8 @@ Inside `relay`, `param` has a name and an addressable stack location, so the exp
 
 > **Pitfall.** Inside a function body, a parameter declared as `Widget&& param` has type "rvalue reference to `Widget`", yet the expression `param` itself is an lvalue because it has a name and an address.
 
+::quiz value-categories-q1
+
 ## The two orthogonal axes: glvalue and rvalue
 
 C++17 organizes value categories around two orthogonal questions:
@@ -89,6 +91,8 @@ A prvalue becomes an actual object in storage—turning into an **xvalue**—onl
 
 If none of those triggers occur—such as `Widget w = make_widget();`—no temporary object is ever created; the prvalue initializes `w` directly in place.
 
+::quiz value-categories-q6
+
 ## Tricky expression taxonomy in the wild
 
 Several everyday C++ expressions defy naive intuition until checked against `[basic.lval]`:
@@ -99,6 +103,10 @@ Several everyday C++ expressions defy naive intuition until checked against `[ba
 - **Conditional operator (`cond ? a : b`)**: Yields an lvalue only when both `a` and `b` are lvalues of matching or reference-compatible types; otherwise it yields a prvalue (or xvalue when both match as xvalues).
 
 > **Standardese.** Under `[lex.string]`, a string literal is an lvalue of array type `const char[N]` with static storage duration, whereas numeric, character, and pointer literals are prvalues.
+
+::quiz value-categories-q3
+
+::quiz value-categories-q2
 
 ## Probing value categories with decltype
 
@@ -133,6 +141,8 @@ void verify_categories(int i) {
     static_assert(std::is_same_v<decltype((make_alias().ref)), int&>);   // lvalue
 }
 ```
+
+::quiz value-categories-q4
 
 ## What to remember
 

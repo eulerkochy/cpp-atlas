@@ -1,92 +1,147 @@
 {
   "questions": [
     {
+      "id": "vocabulary-types-and-format-optional-deref",
+      "kind": "warmup",
+      "prompt": "Bug report: the service crashes at random on startup when `server.toml` has no `timeout_ms` key, and only in release builds. In review, someone suggests replacing `*` with `.value()`. Which statement about the two forms is right?",
+      "code": "#include <optional>\n#include <string>\n#include <map>\n\nstruct ConfigFile {\n    std::map<std::string, int> ints;\n    std::optional<int> get_int(const std::string& key) const {\n        auto it = ints.find(key);\n        if (it == ints.end()) return std::nullopt;\n        return it->second;\n    }\n};\n\nint startup_timeout_ms(const ConfigFile& cfg) {\n    return *cfg.get_int(\"timeout_ms\");  // reported crash site\n}",
+      "options": [
+        "Both are checked: `*` on an empty optional also throws `std::bad_optional_access`, just with a less helpful message",
+        "Both are unchecked; `.value()` only adds an `assert` that release builds compile out",
+        "`*` on an empty optional is undefined behavior; `.value()` throws `std::bad_optional_access`, so the failure becomes a catchable, reproducible error",
+        "`*` on an empty optional returns a value-initialized `int` (0), so the crash must come from elsewhere"
+      ],
+      "answer": 2,
+      "explanation": "`operator*` has the precondition that the optional holds a value, so dereferencing an empty one is undefined behavior; what you see (a garbage number, a crash, nothing) varies by build. `.value()` checks and throws `std::bad_optional_access`, which is what turns this into a deterministic error. Returning a zero is not something the standard promises; a sensible fix is often `.value_or(default)` with an explicit default.",
+      "refs": [
+        "[optional.observe]"
+      ]
+    },
+    {
       "id": "vocabulary-types-and-format-q1",
       "kind": "warmup",
-      "prompt": "Why does std::variant<NonDefault, int> fail to default-construct, and what standard helper fixes it?",
-      "code": "struct NonDefault { explicit NonDefault(int) {} };\nstd::variant<NonDefault, int> v;",
+      "prompt": "A market-data replayer stops compiling after `last_event` changes from `LimitOrder` to a `BookEvent` variant. GCC reports `use of deleted function 'Replayer::Replayer()'`. What is the cause, and the usual fix?",
+      "code": "#include <variant>\n\nstruct LimitOrder {\n    explicit LimitOrder(long px) : price_ticks(px) {}\n    long price_ticks;\n};\nstruct CancelOrder { long order_id = 0; };\n\nusing BookEvent = std::variant<LimitOrder, CancelOrder>;\n\nstruct Replayer {\n    BookEvent last_event;  // no initializer\n};\n\nReplayer replayer;  // error",
       "options": [
-        "std::variant default-constructs its first alternative (NonDefault); placing std::monostate first makes the variant default-constructible",
-        "std::variant requires every alternative to be default-constructible",
-        "std::variant always starts empty like std::optional",
-        "std::variant selects int automatically when the first alternative lacks a default constructor"
+        "A variant needs every alternative to be default-constructible; give `LimitOrder` a default constructor",
+        "A default-constructed variant value-initializes its first alternative, and `LimitOrder` has none; put `std::monostate` first (or reorder so `CancelOrder` comes first)",
+        "A default-constructed variant picks the first alternative that is default-constructible, so the error must come from `CancelOrder`",
+        "A variant starts empty like `std::optional`; the error is that `Replayer` has no user-declared constructor"
       ],
-      "answer": 0,
-      "explanation": "A default-constructed std::variant constructs its zero-indexed alternative. If the first type is not default-constructible, std::variant's default constructor is deleted; putting std::monostate as the first alternative provides a lightweight empty initial state.",
-      "refs": ["[variant.ctor]", "[variant.monostate]"]
+      "answer": 1,
+      "explanation": "`variant`'s default constructor value-initializes alternative 0 and is defined only when that type is default-constructible, so `Replayer`'s implicit default constructor is deleted. Only the first alternative matters: `CancelOrder` being default-constructible does not help, and the variant never scans for another. Putting `std::monostate` first gives the variant an explicit \"nothing yet\" state that also documents intent.",
+      "refs": [
+        "[variant.ctor]",
+        "[variant.monostate]"
+      ]
     },
     {
       "id": "vocabulary-types-and-format-q2",
       "kind": "warmup",
-      "prompt": "Why does storing a lambda that captures std::unique_ptr<int> fail with std::function<int()> but succeed with std::move_only_function<int()>?",
-      "code": "auto p = std::make_unique<int>(7);\nstd::move_only_function<int()> f = [p = std::move(p)] { return *p; };",
+      "prompt": "A job queue stores tasks as `std::function<void()>`. A new task that owns its upload buffer through `std::unique_ptr` will not compile at the `push_back`. Why?",
+      "code": "#include <functional>\n#include <memory>\n#include <utility>\n#include <vector>\n\nstruct UploadBuffer { char bytes[4096]; };\nvoid upload(const UploadBuffer&);\n\nstd::vector<std::function<void()>> job_queue;\n\nvoid schedule_upload() {\n    auto buf = std::make_unique<UploadBuffer>();\n    job_queue.push_back([b = std::move(buf)] { upload(*b); });  // error\n}",
       "options": [
-        "std::function cannot store lambdas with captures at all",
-        "std::function requires stored callables to be CopyConstructible, whereas std::move_only_function requires only MoveConstructible",
-        "std::move_only_function stores pointers without calling destructors",
-        "std::function only works with function pointers"
+        "Lambdas with init-captures cannot be converted to `std::function`",
+        "The lambda must be `mutable`, because `upload(*b)` reads through the captured pointer",
+        "`std::function` refuses callables larger than its small buffer, and the capture makes the lambda too big",
+        "`std::function` requires a copy-constructible target, and the lambda is move-only because it captures a `std::unique_ptr`; C++23 `std::move_only_function<void()>` accepts it"
       ],
-      "answer": 1,
-      "explanation": "std::function mandates CopyConstructible targets because std::function itself is copyable. C++23 std::move_only_function drops copyability, enabling move-only captures such as std::unique_ptr.",
-      "refs": ["[func.wrap.func.con]", "[func.wrap.move]"]
+      "answer": 3,
+      "explanation": "`std::function` is itself copyable, so its converting constructor requires the stored callable to be copy-constructible; a closure holding a `std::unique_ptr` has a deleted copy constructor. `std::move_only_function` drops copyability and only needs the target to be move-constructible. Size is never a reason for rejection, it only decides whether the callable is stored inline or on the heap.",
+      "refs": [
+        "[func.wrap.func.con]",
+        "[func.wrap.move.ctor]"
+      ]
     },
     {
       "id": "vocabulary-types-and-format-q3",
       "kind": "tricky",
-      "prompt": "What happens when calling f() through const std::function<int()>& vs const std::move_only_function<int()>& wrapping a mutable lambda?",
-      "code": "const std::function<int()> a = [n = 0]() mutable { return ++n; };\nconst std::move_only_function<int()> b = [n = 0]() mutable { return ++n; };",
+      "prompt": "A refactor changes `next_id_` from `std::function<int()>` to `std::move_only_function<int()>`, and `peek_label` stops compiling. The author proposes changing the signature to `int() const`. What is the right diagnosis?",
+      "code": "#include <functional>\n#include <string>\n\nclass RequestTagger {\npublic:\n    // was: std::function<int()> next_id_ = [n = 0]() mutable { return ++n; };\n    std::move_only_function<int()> next_id_ = [n = 0]() mutable { return ++n; };\n\n    std::string peek_label() const {\n        return \"req-\" + std::to_string(next_id_());  // error after the refactor\n    }\n};",
       "options": [
-        "Both fail to compile because calling a mutable lambda through const is ill-formed",
-        "Both compile and increment n on every call",
-        "a compiles and mutates n despite being const; b fails to compile because std::move_only_function<int()> does not declare a const operator()",
-        "b compiles while a throws std::bad_function_call"
+        "The new error is correct: `move_only_function<int()>` has only a non-const `operator()`, and the old code compiled only because `std::function::operator()` is `const` while still mutating the counter; `int() const` will not help, since a `mutable` lambda cannot bind to it",
+        "Changing the signature to `int() const` fixes it: the qualifier in the signature makes the wrapper's call operator const, and the lambda still increments `n`",
+        "`move_only_function` chooses a const or non-const call operator from the stored callable, so dropping `mutable` from the lambda fixes it",
+        "Both versions are ill-formed; GCC accepted the `std::function` member only as an extension"
       ],
-      "answer": 2,
-      "explanation": "std::function::operator() is always const-qualified regardless of the wrapped callable, silently allowing mutation through a const std::function. std::move_only_function honors qualifiers in its signature: const invocations require std::move_only_function<int() const>.",
-      "refs": ["[func.wrap.func.inv]", "[func.wrap.move.inv]"]
+      "answer": 0,
+      "explanation": "`std::function::operator()` is always `const`, so a const member function could silently advance a `mutable` lambda's state. `std::move_only_function` takes its call operator's qualifiers from the signature: `int()` gives a non-const `operator()`, which a `const` member cannot call. `int() const` requires the target to be invocable as a const lvalue, which a `mutable` lambda is not, so construction would fail instead; the honest fixes are making `peek_label` non-const or declaring the member `mutable`.",
+      "refs": [
+        "[func.wrap.move.class]",
+        "[func.wrap.func.inv]"
+      ]
     },
     {
       "id": "vocabulary-types-and-format-q4",
       "kind": "tricky",
-      "prompt": "Why does std::vformat(fmt, std::make_format_args(42)) fail to compile under C++20/23 after DR P2905R2?",
-      "code": "std::string fmt = \"{}\";\nauto s = std::vformat(fmt, std::make_format_args(42));",
+      "prompt": "A trade logger reads its line pattern from config, so it uses `std::vformat`. This line fails to compile on GCC 16 and on Clang 21 with libc++ (`-std=c++23`). Why?",
+      "code": "#include <format>\n#include <string>\n\nstd::string render_fill(const std::string& pattern, long qty, long price_ticks) {\n    return std::vformat(pattern, std::make_format_args(qty * price_ticks));\n}",
       "options": [
-        "std::vformat does not accept integers",
-        "std::format_args only accepts std::string arguments",
-        "std::make_format_args returns void",
-        "std::make_format_args takes Args&... (lvalue references) to prevent storing dangling pointers to temporaries inside format_args"
+        "`std::vformat` cannot take a pattern that is not a compile-time constant; use `std::format` instead",
+        "`long` has no `std::formatter` specialization; cast the product to `int`",
+        "`std::make_format_args` takes its arguments as non-const lvalue references (P2905R2, a defect report against C++20), so the prvalue `qty * price_ticks` cannot bind; store it in a named variable first",
+        "Only `std::format_args` built from `std::string` arguments can be passed to `std::vformat`"
       ],
-      "answer": 3,
-      "explanation": "Defect report P2905R2 changed std::make_format_args from forwarding references (Args&&...) to lvalue references (Args&...) so callers cannot accidentally bind temporaries like 42 or std::string{} whose lifetime ends before std::vformat runs.",
-      "refs": ["[format.arg.store]"]
+      "answer": 2,
+      "explanation": "The returned argument store holds references to the arguments, and a temporary bound to a forwarding reference would die at the end of the full-expression, leaving a dangling store whenever the result was kept in a variable. P2905R2 changed the parameter to `Args&...` to rule that out, so rvalues are rejected. Using `std::format` would be the wrong way round: its `consteval` `format_string` is exactly what rejects a runtime pattern.",
+      "refs": [
+        "[format.arg.store]",
+        "[format.functions]"
+      ]
+    },
+    {
+      "id": "vocabulary-types-and-format-visit-conversion",
+      "kind": "tricky",
+      "prompt": "The sensor team adds `double` to the `Reading` variant, expecting every `std::visit` site without a `double` arm to fail to compile so they can find them. What happens with this logger when run?",
+      "code": "#include <cstdio>\n#include <string>\n#include <variant>\n\ntemplate <class... Ts>\nstruct overloaded : Ts... {\n    using Ts::operator()...;\n};\n\n// Was std::variant<int, std::string>; double was just added.\nusing Reading = std::variant<int, std::string, double>;\n\nvoid log_reading(const Reading& r) {\n    std::visit(overloaded{\n        [](int counts) { std::printf(\"counts=%d\\n\", counts); },\n        [](const std::string& fault) { std::printf(\"fault=%s\\n\", fault.c_str()); },\n    }, r);\n}\n\nint main() {\n    log_reading(Reading{21.7});\n}",
+      "options": [
+        "It compiles and prints `counts=21`: the `int` arm accepts a `double` through an implicit conversion",
+        "It fails to compile: `std::visit` requires an arm whose parameter type exactly matches each alternative",
+        "It compiles, but `std::visit` throws `std::bad_variant_access` because no arm matches `double` exactly",
+        "It compiles and prints `fault=21.7`, because `const std::string&` is the only arm taking a reference"
+      ],
+      "answer": 0,
+      "explanation": "`std::visit` only requires that the visitor be callable with each alternative, using ordinary overload resolution. A `double` argument converts to `int` (a floating-integral conversion) and cannot reach `const std::string&`, so the `int` arm is chosen and the value is truncated. Exhaustiveness is a compile-time check of callability, not of exact types; to make new alternatives fail loudly, take parameters by a constrained template or add a `static_assert`-ing generic arm.",
+      "refs": [
+        "[variant.visit]",
+        "[over.best.ics]"
+      ]
     },
     {
       "id": "vocabulary-types-and-format-q5",
       "kind": "standardese",
-      "prompt": "Under what circumstance can std::variant::valueless_by_exception() become true?",
+      "prompt": "In review of a position-persistence module, a colleague says: \"`std::variant` always holds exactly one alternative, so the `valueless_by_exception()` check in `save_position` is dead code.\" What does the standard say?",
+      "code": "#include <stdexcept>\n#include <string>\n#include <utility>\n#include <variant>\n\nstruct Cash { long cents; };\nstruct Bond {\n    std::string isin;\n    explicit Bond(std::string id) : isin(std::move(id)) {\n        if (isin.size() != 12) throw std::invalid_argument(\"bad ISIN\");\n    }\n};\n\nusing Position = std::variant<Cash, Bond>;\n\nvoid rebook(Position& pos, std::string isin) {\n    pos.emplace<Bond>(std::move(isin));  // may throw\n}\n\nvoid save_position(const Position& pos) {\n    if (pos.valueless_by_exception()) return;  // \"dead code\"?\n    // ... serialize ...\n}",
       "options": [
-        "Whenever a variant holds std::monostate",
-        "When an exception is thrown during type-changing assignment or emplace() after the previous alternative was destroyed and before the new one finishes constructing",
-        "Whenever a variant is moved from",
-        "Whenever std::get<T> fails with std::bad_variant_access"
+        "The colleague is right: since C++20 `emplace` gives the strong exception guarantee, so the old `Cash` is kept",
+        "The colleague is right: the variant falls back to value-initializing its first alternative when construction throws",
+        "The check is needed only if `Position` lists `std::monostate`, which is the variant's empty state",
+        "The check is not dead: if `Bond`'s constructor throws inside `emplace`, the old alternative has already been destroyed and the variant may be left valueless"
       ],
-      "answer": 1,
-      "explanation": "According to [variant.status], a variant never becomes valueless during normal construction or moves; it becomes valueless_by_exception() only if an exception interrupts a type-changing assignment or emplace() between destroying the old value and constructing the replacement.",
-      "refs": ["[variant.status]", "[variant.assign]"]
+      "answer": 3,
+      "explanation": "`emplace` destroys the current alternative before constructing the new one, and [variant.mod] says that if that construction throws the variant might not hold a value, with `index()` returning `variant_npos`. The same applies to a converting or copy assignment that changes the alternative. `std::monostate` is an ordinary alternative, not the valueless state; an implementation may avoid valuelessness for some types, but code cannot rely on that.",
+      "refs": [
+        "[variant.mod]",
+        "[variant.status]"
+      ]
     },
     {
       "id": "vocabulary-types-and-format-q6",
       "kind": "standardese",
-      "prompt": "What distinguishes invoking an empty std::move_only_function from invoking an empty std::function?",
+      "prompt": "An event dispatcher's test `dispatch_unregistered_throws` expects `std::bad_function_call` when a handler slot is empty. After the slots migrate from `std::function<void(int)>` to `std::move_only_function<void(int)>`, what does the standard say about that test?",
+      "code": "#include <functional>\n#include <map>\n#include <string>\n\nstd::map<std::string, std::move_only_function<void(int)>> handlers;\n\nvoid dispatch(const std::string& event, int payload) {\n    handlers[event](payload);  // slot default-constructed if unregistered\n}",
       "options": [
-        "Calling an empty std::move_only_function is undefined behavior, whereas calling an empty std::function throws std::bad_function_call",
-        "Both throw std::bad_function_call",
-        "Calling an empty std::move_only_function returns a default-constructed R{}",
-        "std::move_only_function cannot be default-constructed or empty"
+        "It still passes: both wrappers throw `std::bad_function_call` when empty",
+        "Calling an empty `std::move_only_function` violates a precondition, so the behavior is undefined; the test is invalid and `dispatch` must check the slot (for example with `if (auto& h = handlers[event]; h)`) first",
+        "It fails cleanly: an empty `std::move_only_function` is a no-op for `void` signatures",
+        "It does not compile: `std::move_only_function` has no default constructor, so `handlers[event]` is ill-formed"
       ],
-      "answer": 0,
-      "explanation": "Under [func.wrap.move.inv], invoking an empty std::move_only_function has a precondition that *this is non-empty (undefined behavior if violated), avoiding the branch and exception path mandated by std::function in [func.wrap.func.inv].",
-      "refs": ["[func.wrap.move.inv]", "[func.wrap.func.inv]"]
+      "answer": 1,
+      "explanation": "`std::function` specifies that invoking an empty wrapper throws `std::bad_function_call`. `std::move_only_function::operator()` instead has the precondition that `*this` stores a callable, so the call is undefined behavior and the test can neither pass nor fail reliably. The wrapper is default-constructible (empty) and testable with `operator bool`, so the fix is an explicit check.",
+      "refs": [
+        "[func.wrap.move.inv]",
+        "[func.wrap.func.inv]"
+      ]
     }
   ]
 }

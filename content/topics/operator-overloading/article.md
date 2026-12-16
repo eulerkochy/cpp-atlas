@@ -59,6 +59,8 @@ Four operators must be member functions: assignment `=`, function call `()`, sub
 
 > **Standardese.** [over.oper] says an operator function shall be a member function or have at least one parameter of class or enumeration type, and that operator functions cannot have default arguments except where the specific subclause allows it. [over.call] and, since C++23, [over.sub] are the two subclauses that allow them.
 
+::quiz operator-overloading-must-be-member
+
 ## Member or non-member: the symmetry argument
 
 A member operator treats its left operand as the implicit object argument, and the implicit object argument never undergoes user-defined conversions. So a member `operator+` accepts conversions on the right but not on the left, and `2 + v` fails where `v + 2` works.
@@ -91,6 +93,8 @@ Money total(Money m) { return 5 + m; }   // OK: symmetric
 ```
 
 The rule of thumb: operators that modify their left operand (`+=`, `<<=`, `=`, prefix `++`) are members; symmetric binary operators (`+`, `==`, `<=>`) are hidden friends or non-members; stream insertion `operator<<` cannot be a member of your class because the left operand is the stream.
+
+::quiz operator-overloading-member-asymmetry
 
 ## Calls, subscripts and arrows
 
@@ -144,6 +148,8 @@ struct Counter {
 
 The conventional signatures follow the built-in operators: prefix returns an lvalue reference, postfix returns the old value by value. That copy is why prefix increment is the habit for iterators. Nothing in the language enforces these return types; they are convention.
 
+::quiz operator-overloading-postfix-dummy
+
 ## Operators that lose their built-in guarantees
 
 Built-in `&&` and `||` evaluate the left operand first and skip the right one when the result is already known. Built-in comma evaluates left, discards it, then evaluates right. An overloaded version is a function call, so both operands are always evaluated.
@@ -167,6 +173,8 @@ Unary `&` can also be overloaded, which is why generic code takes addresses with
 
 `operator new` and `operator delete` are overloadable too, but they are allocation functions, not operators applied to operands: a `new` expression calls them to obtain storage and then constructs the object itself. Their replacement and class-specific forms belong to dynamic-allocation-new-and-delete.
 
+::quiz operator-overloading-and-no-short-circuit
+
 ## User-defined literals
 
 A literal operator gives a suffix meaning: `operator""_km` lets you write `12.5_km`. Suffixes that do not begin with an underscore are reserved for the standard library, as in `"abc"s` and `10ms`. C++23 deprecated the old spelling with a space between the quotes and the suffix, `operator"" _km`; in that form the suffix is a separate identifier, so a suffix such as `_Km` collides with the reserved-identifier rules.
@@ -189,6 +197,8 @@ static_assert(1.5_km == 1500);    // uses the long double overload
 ```
 
 Literal operators are found by ordinary unqualified lookup, which is why the standard library puts its own in inline namespaces such as `std::literals::chrono_literals` that you bring in with a `using` directive.
+
+::quiz operator-overloading-udl-integer
 
 ## What to remember
 

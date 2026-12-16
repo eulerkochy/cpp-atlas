@@ -27,7 +27,7 @@
           },
           {
             "label": "Permitted Aliasing Categories",
-            "note": "Dynamic type, signedness variants, enclosing aggregates, bases, and byte types."
+            "note": "Dynamic (or similar) type, its signed or unsigned counterpart, and char, unsigned char, std::byte."
           },
           {
             "label": "Byte Types Without signed char",

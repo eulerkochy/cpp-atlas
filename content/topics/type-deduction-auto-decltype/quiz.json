@@ -3,90 +3,147 @@
     {
       "id": "type-deduction-auto-decltype-q1",
       "kind": "warmup",
-      "prompt": "Given `const int ci = 7; const int& r = ci; auto x = r;`, what is the deduced type of `x`?",
+      "prompt": "A profiling review of a game loop flags `auto cfg = engine.render_settings();` inside the per-frame function. The author replies that the getter returns `const RenderSettings&`, so `cfg` is a reference and nothing is copied. Who is right?",
+      "code": "#include <string>\n#include <vector>\n\nstruct RenderSettings {\n    int width = 1920;\n    int height = 1080;\n    std::vector<std::string> shader_paths;\n};\n\nclass Engine {\npublic:\n    const RenderSettings& render_settings() const { return settings_; }\nprivate:\n    RenderSettings settings_;\n};\n\nvoid draw_frame(const Engine& engine) {\n    auto cfg = engine.render_settings();\n    // ... read cfg.width and cfg.height ...\n    (void)cfg;\n}",
       "options": [
-        "const int&",
-        "const int",
-        "int",
-        "int&"
+        "The author: `auto` keeps the reference from the return type, so `cfg` is `const RenderSettings&`",
+        "Half each: `cfg` is `const RenderSettings`, but the copy is elided because the source is a reference",
+        "The reviewer: `cfg` is a plain `RenderSettings`, a full copy (vector included) every frame; `const auto& cfg` would bind instead",
+        "The author: C++17 guaranteed copy elision removes the copy whatever type `auto` deduces"
       ],
       "answer": 2,
-      "explanation": "By-value `auto` follows template parameter deduction (`template<class T> void f(T)`), which strips references first and then discards top-level cv-qualifiers. Therefore `x` is a plain mutable `int`.",
-      "refs": ["[dcl.type.auto.deduct]", "[temp.deduct.type]"]
+      "explanation": "By-value `auto` deduces like `template<class T> void f(T)`: the reference is stripped first, then the top-level `const`, so `cfg` is `RenderSettings` copy-initialized from an lvalue, which runs the copy constructor and copies the vector of strings. Guaranteed elision only applies to prvalue initializers, and `engine.render_settings()` is an lvalue. Writing `const auto& cfg` deduces `auto` as `RenderSettings` and binds a reference with no copy.",
+      "refs": [
+        "[dcl.type.auto.deduct]",
+        "[temp.deduct.call]"
+      ]
     },
     {
       "id": "type-deduction-auto-decltype-q2",
       "kind": "warmup",
-      "prompt": "What are the deduced types of `a` and `b` in C++17 and later?",
-      "code": "auto a{10};\nauto b = {10};",
+      "prompt": "A style guide says \"always use `=` with `auto`\", so a cleanup commit in a log shipper turns `auto max_batch{64};` into `auto max_batch = {64};`. The project builds as C++17. What happens?",
+      "code": "#include <cstddef>\n#include <initializer_list>\n\nvoid send_batch(std::size_t max_records);\n\nvoid flush_logs() {\n    auto max_batch = {64};   // was: auto max_batch{64};\n    send_batch(max_batch);\n}",
       "options": [
-        "Both `a` and `b` are `std::initializer_list<int>`.",
-        "`a` is `int`; `b` is `std::initializer_list<int>`.",
-        "Both `a` and `b` are `int`.",
-        "`a` is ill-formed; `b` is `int`."
+        "Nothing changes: both spellings deduce `int`",
+        "It stops compiling: `max_batch` is now `std::initializer_list<int>`, which does not convert to `std::size_t`",
+        "It stops compiling because `{64}` is a narrowing conversion from `int` to `std::size_t`",
+        "It compiles, and `max_batch` is deduced as `std::size_t` from the parameter of `send_batch`"
       ],
       "answer": 1,
-      "explanation": "Since C++17 (N3922), direct-list-initialization `auto a{10};` with a single element deduces `int`, whereas copy-list-initialization `auto b = {10};` continues to deduce `std::initializer_list<int>`.",
-      "refs": ["[dcl.type.auto.deduct]"]
+      "explanation": "This is the one place `auto` deduction differs from template deduction: copy-list-initialization `auto x = {64};` deduces `std::initializer_list<int>`. Since C++17, direct-list-initialization `auto x{64};` with one element deduces `int`, which is why the old line worked. `auto` never looks at later uses, and no narrowing check happens because no conversion to `std::size_t` is ever attempted; the call simply has no viable conversion.",
+      "refs": [
+        "[dcl.type.auto.deduct]"
+      ]
+    },
+    {
+      "id": "type-deduction-auto-decltype-unevaluated",
+      "kind": "warmup",
+      "prompt": "In review of a market-data logger, a colleague objects: \"`decltype(take_snapshot())` grabs a full order-book snapshot every time `log_depth` runs.\" What does this program actually do?",
+      "code": "#include <cstdio>\n#include <vector>\n\nstruct Level { double price; long qty; };\n\nstd::vector<Level> take_snapshot() {\n    std::puts(\"snapshot taken\");\n    return std::vector<Level>(1000);\n}\n\nvoid log_depth() {\n    using Snapshot = decltype(take_snapshot());\n    Snapshot buffer;\n    buffer.reserve(16);\n    std::printf(\"%zu\\n\", buffer.size());\n}\n\nint main() { log_depth(); }",
+      "options": [
+        "It calls `take_snapshot()` once per call of `log_depth`, keeps the type and discards the vector",
+        "It calls `take_snapshot()` once at compile time, because a `decltype` operand must be a constant expression",
+        "It is ill-formed: a `decltype` operand with side effects must be `constexpr`",
+        "`take_snapshot()` never runs: `Snapshot` is `std::vector<Level>`, and the program prints only `0`"
+      ],
+      "answer": 3,
+      "explanation": "The operand of `decltype` is an unevaluated operand: the compiler works out its type and value category, but no code for the call is generated. The call is a prvalue of type `std::vector<Level>`, so `Snapshot` is exactly that type and `buffer` starts empty. The same holds for `sizeof` and `noexcept`; nothing about the operand needs to be constexpr.",
+      "refs": [
+        "[dcl.type.decltype]",
+        "[expr.context]"
+      ]
     },
     {
       "id": "type-deduction-auto-decltype-q3",
       "kind": "tricky",
-      "prompt": "What happens when calling `auto& r = bad_return();` on this C++23 function?",
-      "code": "decltype(auto) bad_return() {\n    int local = 42;\n    return (local);\n}",
+      "prompt": "A refactor changed this price-cache lookup's return type from `auto` to `decltype(auto)` \"so callers get references when they can\". Now GCC warns `reference to local variable 'mid' returned`. What changed?",
+      "code": "#include <map>\n#include <string>\n\nclass PriceCache {\npublic:\n    decltype(auto) mid_price(const std::string& symbol) const {  // was: auto\n        double mid = (bids_.at(symbol) + asks_.at(symbol)) / 2.0;\n        return (mid);\n    }\nprivate:\n    std::map<std::string, double> bids_, asks_;\n};",
       "options": [
-        "It returns a dangling reference (`int&`) to destroyed stack variable `local`.",
-        "It returns `int` by value cleanly.",
-        "It triggers guaranteed copy elision into the caller's object.",
-        "It fails to compile because parentheses around a return operand are forbidden."
+        "The return type became `double&` because of the parentheses, so every caller reads a destroyed local; drop the parentheses or go back to `auto`",
+        "Nothing real: the return type is still `double`, and the warning is a false positive about the parentheses",
+        "The return type became `const double&` because the member function is `const`, and lifetime extension keeps `mid` alive for the caller",
+        "Nothing at run time: `mid` is constructed directly in the caller by guaranteed copy elision"
       ],
       "answer": 0,
-      "explanation": "With `decltype(auto)`, `return (local);` applies `decltype((local))`. Because `(local)` is a parenthesized lvalue expression rather than an unparenthesized id-expression, `decltype` yields `int&`, returning a dangling reference to `local`.",
-      "refs": ["[dcl.type.decltype]", "[dcl.type.auto.deduct]"]
+      "explanation": "`decltype(auto)` deduces the return type as `decltype(operand)`. `mid` alone is an unparenthesized id-expression and would give `double`, but `(mid)` is an ordinary lvalue expression, so `decltype((mid))` is `double&`. The function returns a reference to a local that dies at the closing brace, and any read through it is undefined behavior. Lifetime extension never applies to a reference returned from a function, and the `const` on the member function does not touch a local variable.",
+      "refs": [
+        "[dcl.type.decltype]",
+        "[dcl.type.auto.deduct]",
+        "[class.temporary]"
+      ]
     },
     {
       "id": "type-deduction-auto-decltype-q4",
       "kind": "tricky",
-      "prompt": "Given `std::vector v1{1, 2, 3};`, what are the types of `v2` and `v3` deduced by CTAD?",
-      "code": "std::vector v1{1, 2, 3};\nstd::vector v2{v1};\nstd::vector v3{v1, v1};",
+      "prompt": "A metrics pipeline wants a vector of batches seeded with the current batch, so the author writes `std::vector batches{current};`, and elsewhere `std::vector both{current, current};`. What does CTAD deduce?",
+      "code": "#include <vector>\n\nvoid archive(const std::vector<int>& current) {\n    std::vector batches{current};\n    std::vector both{current, current};\n    (void)batches;\n    (void)both;\n}",
       "options": [
-        "Both `v2` and `v3` are `std::vector<std::vector<int>>`.",
-        "`v2` is `std::vector<std::vector<int>>`; `v3` is ill-formed.",
-        "Both `v2` and `v3` are `std::vector<int>`.",
-        "`v2` is `std::vector<int>`; `v3` is `std::vector<std::vector<int>>`."
+        "Both are `std::vector<std::vector<int>>`, since braces always pick the `initializer_list` constructor",
+        "`batches` is `std::vector<std::vector<int>>`, and `both` is ill-formed",
+        "Both are `std::vector<int>`",
+        "`batches` is `std::vector<int>`, a copy of `current`; `both` is `std::vector<std::vector<int>>`"
       ],
       "answer": 3,
-      "explanation": "Under [over.match.class.deduct], single-element `std::vector v2{v1}` selects the synthesized copy-deduction candidate, producing `std::vector<int>` as a copy of `v1`. Passing two `v1` arguments in `v3{v1, v1}` cannot match the copy constructor and instead matches `initializer_list<std::vector<int>>`.",
-      "refs": ["[over.match.class.deduct]"]
+      "explanation": "When a braced list has a single element whose type is a specialization of the class template being deduced, CTAD skips the `initializer_list` phase, and the copy deduction candidate `vector(vector<T>) -> vector<T>` wins: `batches` is a plain copy, not a vector of batches. With two elements no copy-like candidate fits, so the `initializer_list<std::vector<int>>` guide is used. To get the nesting with one element, spell the type: `std::vector<std::vector<int>> batches{current};`.",
+      "refs": [
+        "[over.match.class.deduct]",
+        "[over.match.list]"
+      ]
+    },
+    {
+      "id": "type-deduction-auto-decltype-vector-bool-proxy",
+      "kind": "tricky",
+      "prompt": "A game loop clears its dirty flags with this loop. It compiled while `dirty` was `std::vector<char>`; after switching to `std::vector<bool>` to save memory, the build breaks. What is the cause, and what is the fix?",
+      "code": "#include <vector>\n\nvoid clear_dirty(std::vector<bool>& dirty) {\n    for (auto& flag : dirty)\n        flag = false;\n}",
+      "options": [
+        "`auto&` deduces `bool&`, which cannot refer to a single bit; spell `bool& flag` explicitly",
+        "Dereferencing the iterator returns a proxy object by value, and a non-const `auto&` cannot bind to that prvalue; write `auto&& flag`, and assigning through the proxy still sets the bit",
+        "`std::vector<bool>` is not a range, so range-`for` cannot iterate it; use an index loop",
+        "The loop is fine; the error is that `false` must be converted with `std::vector<bool>::reference(false)`"
+      ],
+      "answer": 1,
+      "explanation": "`std::vector<bool>` packs bits, so `*it` yields a `std::vector<bool>::reference` proxy by value, a prvalue. `auto& flag = *it` deduces `auto` as the proxy type and then tries to bind a non-const lvalue reference to an rvalue, which is ill-formed. `auto&&` deduces an rvalue reference that binds to the proxy, and the proxy's assignment operator writes the bit. `bool&` fails for the same binding reason, and there is no `bool` object to refer to anyway.",
+      "refs": [
+        "[dcl.type.auto.deduct]",
+        "[vector.bool]",
+        "[dcl.init.ref]"
+      ]
     },
     {
       "id": "type-deduction-auto-decltype-q5",
       "kind": "standardese",
-      "prompt": "Given `struct S { int x; double y; }; S s{1, 2.0}; auto& [a, b] = s;`, what are `decltype(a)` and `decltype((a))`?",
-      "code": "struct S { int x; double y; };\nS s{1, 2.0};\nauto& [a, b] = s;",
+      "prompt": "A serialization test adds `static_assert(std::is_same_v<decltype(id), int&>);` after `auto& [id, score] = entry;`, reasoning that `id` aliases `entry.id`. The assertion fails. What do `decltype(id)` and `decltype((id))` actually yield?",
+      "code": "#include <type_traits>\n\nstruct TradeEntry { int id; double score; };\n\nvoid renumber(TradeEntry& entry) {\n    auto& [id, score] = entry;\n    id += 1000;  // modifies entry.id\n    static_assert(std::is_same_v<decltype(id), int&>);  // fails\n}",
       "options": [
-        "`decltype(a)` is `int&`; `decltype((a))` is `int&`.",
-        "`decltype(a)` is `int`; `decltype((a))` is `int`.",
-        "`decltype(a)` is `int`; `decltype((a))` is `int&`.",
-        "`decltype(a)` is `int&&`; `decltype((a))` is `int&`."
+        "`int&` and `int&`; the assertion fails for another reason",
+        "`int` and `int`, because a binding is a copy of the member",
+        "`int` and `int&`",
+        "`int&&` and `int&`, because the hidden object is bound with `auto&&`"
       ],
       "answer": 2,
-      "explanation": "Under [dcl.type.decltype] and [dcl.struct.bind], `a` is a structured binding rather than a reference variable, so `decltype(a)` yields the referenced member's declared type (`int`). Parenthesizing `(a)` turns it into a general lvalue expression, so `decltype((a))` yields `int&`.",
-      "refs": ["[dcl.struct.bind]", "[dcl.type.decltype]"]
+      "explanation": "A structured binding is not a reference variable but a name for an lvalue that refers to the member of the hidden object; `[dcl.type.decltype]` gives `decltype(id)` the binding's referenced type, the member's declared type `int`. Writing `(id)` makes it an ordinary lvalue expression, so `decltype((id))` is `int&`. The binding is no copy: `id += 1000` changes `entry.id`, because the hidden object here is `TradeEntry& e = entry`.",
+      "refs": [
+        "[dcl.struct.bind]",
+        "[dcl.type.decltype]"
+      ]
     },
     {
       "id": "type-deduction-auto-decltype-q6",
       "kind": "standardese",
-      "prompt": "Given `int arr[4]{};`, why do `auto p = arr;` and `auto& r = arr;` deduce different types?",
+      "prompt": "A packet parser \"copies\" a fixed header with `auto hdr = frame;`, and then `std::size(hdr)` fails to compile; `auto& hdr_ref = frame;` works. Which rule explains the difference?",
+      "code": "#include <cstddef>\n#include <cstdint>\n#include <iterator>\n\nstd::size_t header_len(const std::uint8_t (&frame)[16]) {\n    auto hdr = frame;       // std::size(hdr) does not compile\n    auto& hdr_ref = frame;  // std::size(hdr_ref) is 16\n    (void)hdr;\n    return std::size(hdr_ref);\n}",
       "options": [
-        "Because `auto` without `&` performs array-to-pointer decay (`int*`), whereas `auto&` binds to the actual array type (`int(&)[4]`).",
-        "Because `auto&` converts `arr` to `std::span<int, 4>`.",
-        "Because `auto p = arr;` is ill-formed in C++20 unless `arr` is `std::array`.",
-        "Because `auto& r = arr;` decays `arr` into a reference to pointer `int*&`."
+        "`auto` deduces like a by-value parameter `f(T)`, where an array argument decays, so `hdr` is `const std::uint8_t*` and nothing is copied; `auto&` deduces like `f(T&)`, with no decay, giving `const std::uint8_t (&)[16]`",
+        "`auto hdr` copies the array into a `std::uint8_t[16]`, and `std::size` only accepts `std::array`",
+        "`auto` drops the `const` and gives `std::uint8_t*`, and `std::size` requires a const range",
+        "`auto&` deduces `const std::uint8_t*&`, and `std::size` has an overload for references to pointers"
       ],
       "answer": 0,
-      "explanation": "By-value template parameter deduction (`template<class T> void f(T)`) applies lvalue-to-rvalue and array-to-pointer decay before deducing `T`, so `auto p = arr;` deduces `int*`. Reference parameter deduction (`template<class T> void g(T&)`) suppresses array decay, so `auto& r = arr;` deduces `int(&)[4]`.",
-      "refs": ["[dcl.type.auto.deduct]", "[temp.deduct.call]"]
+      "explanation": "`[dcl.type.auto.deduct]` deduces `auto` by the rules for a call to an invented function template. For a non-reference parameter `[temp.deduct.call]` applies array-to-pointer conversion first, so `hdr` is a pointer and `std::size` has no overload for pointers. For a reference parameter no decay happens and `T` is deduced as the array type. The `const` is kept in both cases, because it qualifies the elements, not the variable.",
+      "refs": [
+        "[dcl.type.auto.deduct]",
+        "[temp.deduct.call]"
+      ]
     }
   ]
 }

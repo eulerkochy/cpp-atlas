@@ -3,35 +3,35 @@
     {
       "id": "type-traits-and-metaprogramming-const-ref",
       "kind": "warmup",
-      "prompt": "Which of these `static_assert`s fails?",
-      "code": "#include <type_traits>\n\nstatic_assert(std::is_const_v<const int>);                                   // #1\nstatic_assert(std::is_const_v<const int&>);                                  // #2\nstatic_assert(std::is_same_v<std::remove_cvref_t<const int&>, int>);         // #3\nstatic_assert(std::is_same_v<std::remove_reference_t<const int&>, const int>); // #4",
+      "prompt": "Bug report: `reset(policy)` fails to compile with \"assignment of read-only location\", although `reset_field` is supposed to skip const fields. Which change to the condition fixes it?",
+      "code": "#include <type_traits>\n\nstruct RetryPolicy {\n    const int max_attempts = 3;\n    int backoff_ms = 100;\n};\n\ntemplate<class Field>\nvoid reset_field(Field&& field) {\n    if constexpr (!std::is_const_v<Field>)\n        field = {};\n}\n\nvoid reset(RetryPolicy& policy) {\n    reset_field(policy.backoff_ms);\n    reset_field(policy.max_attempts);  // error: assignment of read-only location\n}",
       "options": [
-        "#1",
-        "#3",
-        "#2",
-        "#4",
-        "None of them"
+        "`!std::is_const_v<std::decay_t<Field>>`, so the trait sees the plain field type",
+        "`!std::is_const_v<std::remove_const_t<Field>>`",
+        "`!std::is_const_v<std::remove_reference_t<Field>>`",
+        "None: the trait is right, but `if constexpr` still compiles the assignment, so it needs a separate overload"
       ],
       "answer": 2,
-      "explanation": "A reference type is never cv-qualified: the `const` in `const int&` belongs to the referred-to type, so `is_const_v<const int&>` is false, so #2 fails and makes the program ill-formed. The same reasoning means `remove_const_t<const int&>` is unchanged. #3 and #4 hold because they remove the reference first, which is why `remove_cvref_t` exists.",
+      "explanation": "For the const lvalue `policy.max_attempts`, `Field` is deduced as `const int&`, and a reference type is never const: the `const` belongs to the referred-to `int`. So `is_const_v<const int&>` is false and the assignment is instantiated. Removing the reference first gives `const int`, which is const. `decay_t` also strips the cv-qualifiers, so with it the condition is always true and the error stays; the discarded branch of `if constexpr` in a template is not instantiated, so no overload is needed.",
       "refs": [
         "[meta.unary.prop]",
-        "[dcl.ref]"
+        "[dcl.ref]",
+        "[temp.deduct.call]"
       ]
     },
     {
       "id": "type-traits-and-metaprogramming-explicit-ctor",
       "kind": "warmup",
-      "prompt": "What are the values of `A` and `B`?",
-      "code": "#include <type_traits>\n\nstruct Id { explicit Id(int); };\n\nconstexpr bool A = std::is_constructible_v<Id, int>;\nconstexpr bool B = std::is_convertible_v<int, Id>;",
+      "prompt": "A job queue constrains `push` with `is_convertible_v` and `emplace` with `is_constructible_v`. `OrderId` has an explicit constructor. Which of the two calls in `enqueue` compile?",
+      "code": "#include <type_traits>\n#include <utility>\n#include <vector>\n\nstruct OrderId {\n    explicit OrderId(long long v) : value(v) {}\n    long long value;\n};\n\ntemplate<class T>\nclass JobQueue {\npublic:\n    template<class U> requires std::is_convertible_v<U, T>\n    void push(U&& u) { items_.push_back(std::forward<U>(u)); }\n\n    template<class... Args> requires std::is_constructible_v<T, Args...>\n    void emplace(Args&&... args) { items_.emplace_back(std::forward<Args>(args)...); }\nprivate:\n    std::vector<T> items_;\n};\n\nvoid enqueue(JobQueue<OrderId>& q) {\n    q.push(42);     // #1\n    q.emplace(42);  // #2\n}",
       "options": [
-        "`A` is true, `B` is true",
-        "`A` is false, `B` is false",
-        "`A` is false, `B` is true",
-        "`A` is true, `B` is false"
+        "Only #2",
+        "Both",
+        "Only #1",
+        "Neither: the constructor takes `long long` and the argument is an `int`"
       ],
-      "answer": 3,
-      "explanation": "`is_constructible<Id, int>` asks whether `Id t(std::declval<int>());` is well-formed, which is direct-initialization, so the explicit constructor is usable and `A` is true. `is_convertible<int, Id>` asks whether a function returning `Id` can `return` an `int`, which is copy-initialization and ignores explicit constructors, so `B` is false. Treating the two traits as synonyms is the usual mistake.",
+      "answer": 0,
+      "explanation": "`is_constructible<OrderId, int>` tests the direct-initialization `OrderId t(std::declval<int>());`, where explicit constructors take part and `int` converts to `long long`, so `emplace` accepts 42. `is_convertible<int, OrderId>` tests whether a function returning `OrderId` could `return` an `int`, which is copy-initialization and ignores explicit constructors, so `push` is not viable. Treating the two traits as synonyms is the usual mistake; the standard conversion from `int` to `long long` is not the problem.",
       "refs": [
         "[meta.unary.prop]",
         "[meta.rel]",
@@ -41,16 +41,16 @@
     {
       "id": "type-traits-and-metaprogramming-decay-array",
       "kind": "warmup",
-      "prompt": "What type is `D`?",
-      "code": "#include <type_traits>\n\nusing D = std::decay_t<const int (&)[3]>;",
+      "prompt": "A logging helper stores a copy of each argument as `std::decay_t<T>`. A colleague passes a static lookup table and asks what `seeds_tag.value` actually holds. What is its type?",
+      "code": "#include <type_traits>\n\ntemplate<class T>\nstruct Tagged {\n    const char* tag;\n    std::decay_t<T> value;\n};\n\ntemplate<class T>\nTagged<T> make_tagged(const char* tag, T&& v) { return {tag, v}; }\n\nstatic const int crc_seeds[3] = {0x1021, 0x8005, 0x04C1};\nauto seeds_tag = make_tagged(\"seeds\", crc_seeds);",
       "options": [
+        "`int[3]`, a copy of the table",
         "`int*`",
-        "`const int*`",
-        "`int[3]`",
-        "`const int[3]`"
+        "`const int[3]`, a copy of the table",
+        "`const int*`, pointing at `crc_seeds`"
       ],
-      "answer": 1,
-      "explanation": "`decay` first removes the reference, leaving `const int[3]`, and then applies array-to-pointer conversion, giving a pointer to the element type `const int`. The `const` is not top-level on a pointer to const, so it survives. `int[3]` is what `remove_cvref_t` would give, since it keeps arrays as arrays.",
+      "answer": 3,
+      "explanation": "`T` is deduced as `const int (&)[3]`. `decay` removes the reference, leaving `const int[3]`, and then applies array-to-pointer conversion, giving a pointer to the element type `const int`; that `const` is not top-level, so it survives. So the helper stores a pointer to the table, not a copy. `int[3]` is what `remove_cvref_t` would give, because it keeps arrays as arrays.",
       "refs": [
         "[meta.trans.other]",
         "[conv.array]"
@@ -59,70 +59,74 @@
     {
       "id": "type-traits-and-metaprogramming-trivially-copyable",
       "kind": "tricky",
-      "prompt": "What are the values of `C` and `T`?",
-      "code": "#include <type_traits>\n\nstruct Init {\n  Init() {}\n  int x;\n};\n\nconstexpr bool C = std::is_trivially_copyable_v<Init>;\nconstexpr bool T = std::is_trivial_v<Init>;",
+      "prompt": "A packet writer's `static_assert` rejects `PacketHeader`, which has a constructor that zeroes its fields. Which review comment is right?",
+      "code": "#include <cstdint>\n#include <cstring>\n#include <type_traits>\n\nstruct PacketHeader {\n    PacketHeader() : seq(0), length(0) {}\n    std::uint32_t seq;\n    std::uint16_t length;\n};\n\ntemplate<class T>\nvoid write_raw(unsigned char* out, const T& value) {\n    static_assert(std::is_trivial_v<T>, \"write_raw needs a memcpy-able type\");\n    std::memcpy(out, &value, sizeof(T));\n}\n\nvoid send_header(unsigned char* buf) {\n    write_raw(buf, PacketHeader{});  // static_assert fires\n}",
       "options": [
-        "`C` is true, `T` is false",
-        "Both are true",
-        "Both are false",
-        "`C` is false, `T` is true"
+        "Keep the assertion: copying a class with a user-provided constructor through `memcpy` is undefined behavior",
+        "Assert `std::is_trivially_copyable_v<T>` instead; `PacketHeader` passes it and `memcpy` is valid for it",
+        "Replace the constructor with default member initializers (`std::uint32_t seq = 0;`); that keeps the zeroing and makes the type trivial",
+        "Mark the constructor `constexpr`; a constexpr constructor counts as trivial"
       ],
-      "answer": 0,
-      "explanation": "Trivially copyable only looks at copy and move operations and the destructor, all of which are implicitly declared and trivial here, so `C` is true and `memcpy` is a valid way to copy an `Init`. A trivial class must also have a trivial default constructor, and `Init()` is user-provided, so `T` is false. A user-written constructor does not stop byte-wise copying.",
+      "answer": 1,
+      "explanation": "Byte-wise copying depends only on the copy and move operations and the destructor, which are all implicit and trivial here, so `PacketHeader` is trivially copyable and `memcpy` is fine. `is_trivial` additionally demands a trivial default constructor, which is why it rejects the type and why C++26 deprecates it. Default member initializers do not help: they make the implicit default constructor non-trivial too, so `is_trivial_v` stays false.",
       "refs": [
         "[class.prop]",
-        "[meta.unary.prop]"
+        "[class.default.ctor]",
+        "[meta.unary.prop]",
+        "[basic.types.general]"
       ]
     },
     {
       "id": "type-traits-and-metaprogramming-conjunction-lazy",
       "kind": "tricky",
-      "prompt": "Which declaration makes the program ill-formed?",
-      "code": "#include <type_traits>\n\ntemplate<class T> struct Expensive {\n  static_assert(sizeof(T) == 0, \"must not be instantiated\");\n  static constexpr bool value = true;\n};\n\ntemplate<class... Ts> constexpr bool all = (Ts::value && ...);\n\nconstexpr bool p = std::conjunction_v<std::is_integral<float>, Expensive<int>>; // #1\nconstexpr bool q = all<std::is_integral<float>, Expensive<int>>;              // #2",
+      "prompt": "A buffer library \"simplified\" its fast-path check from `std::conjunction_v<A, B>` to `A::value && B::value`. Now `use_fast_copy<int>` fails to compile with \"`int` is not a class\". What is the correct explanation?",
+      "code": "#include <type_traits>\n#include <vector>\n\ntemplate<class C>\nstruct elements_trivially_copyable\n    : std::is_trivially_copyable<typename C::value_type> {};\n\n// Before:\n// template<class C>\n// constexpr bool use_fast_copy =\n//     std::conjunction_v<std::is_class<C>, elements_trivially_copyable<C>>;\n\n// After:\ntemplate<class C>\nconstexpr bool use_fast_copy =\n    std::is_class<C>::value && elements_trivially_copyable<C>::value;\n\nstatic_assert(use_fast_copy<std::vector<double>>);\nstatic_assert(!use_fast_copy<int>);  // error after the refactor",
       "options": [
-        "Neither: both short-circuit after `is_integral<float>`",
-        "Only #1",
-        "Both",
-        "Only #2"
+        "In a constant expression `&&` evaluates both operands; it only short-circuits at run time",
+        "The old version was ill-formed too; `conjunction` instantiates all its arguments and the compiler merely failed to diagnose it",
+        "`&&` short-circuits evaluation, not instantiation: naming `elements_trivially_copyable<int>::value` instantiates the class, and `int::value_type` is a hard error",
+        "Variable templates cannot use `&&` between `::value` members; the operands must be wrapped in `std::bool_constant`"
       ],
-      "answer": 3,
-      "explanation": "`conjunction` inherits from the first argument whose `value` is false and never asks later arguments for `::value`, so `Expensive<int>` is not instantiated in #1. The fold in #2 names `Expensive<int>::value`, and naming a member of a class template specialization instantiates the class, firing its `static_assert`, so #2 is ill-formed; the `&&` never gets a chance to short-circuit. Short-circuiting the evaluation is not the same as short-circuiting instantiation.",
+      "answer": 2,
+      "explanation": "To look up `::value`, the compiler needs `elements_trivially_copyable<int>` to be complete, so it instantiates it, and its base `is_trivially_copyable<int::value_type>` is invalid outside any SFINAE context. `&&` would indeed skip evaluating the second operand, but instantiation happens while the expression is being built, before any evaluation. `conjunction` derives from the first argument whose `value` is false and never names the later ones' `::value`; merely naming `elements_trivially_copyable<int>` as a template argument does not instantiate it.",
       "refs": [
         "[meta.logical]",
-        "[temp.inst]"
+        "[temp.inst]",
+        "[expr.log.and]"
       ]
     },
     {
       "id": "type-traits-and-metaprogramming-constexpr-if-nontemplate",
       "kind": "tricky",
-      "prompt": "In C++23, which of these functions is well-formed?",
-      "code": "#include <type_traits>\n\nvoid f() {\n  if constexpr (sizeof(int) == 0) { static_assert(false); }\n}\n\ntemplate<class T> void g() {\n  if constexpr (sizeof(T) == 0) { static_assert(false); }\n}",
+      "prompt": "A game engine's release build (C++23, `DEBUG_OVERLAY` undefined) fails. The author says \"`if constexpr` throws away the dead branch, just like `#if`\". Which part of this file fails to compile?",
+      "code": "#include <type_traits>\n\n#ifdef DEBUG_OVERLAY\nvoid draw_hitboxes();\ninline constexpr bool kDebugOverlay = true;\n#else\ninline constexpr bool kDebugOverlay = false;\n#endif\n\ntemplate<class T>\nint to_wire(T value) {\n    if constexpr (std::is_integral_v<T>) return static_cast<int>(value);\n    else static_assert(false, \"to_wire: unsupported type\");\n}\n\nvoid render_frame() {\n    if constexpr (kDebugOverlay) {\n        draw_hitboxes();\n    }\n}\n\nint frame_id = to_wire(42);",
       "options": [
+        "Only `render_frame`: its discarded branch is still checked, and `draw_hitboxes` is not declared",
+        "Only `to_wire`: `static_assert(false)` in a template is ill-formed even if the branch is never taken",
         "Both",
-        "Only `f`",
-        "Only `g`",
-        "Neither, because `static_assert(false)` is always ill-formed"
+        "Neither: both dead branches are discarded"
       ],
-      "answer": 2,
-      "explanation": "Discarding a branch of `if constexpr` only prevents instantiation, and only templates are instantiated. C++23 (P2593) changed `static_assert` so that inside a template definition it is evaluated on instantiation, which makes `g` fine. `f` is not a template, so its discarded branch is checked like ordinary code and the failing `static_assert` makes `f` ill-formed. The last option describes the rule before P2593, which compilers now apply retroactively.",
+      "answer": 0,
+      "explanation": "A discarded statement is only spared instantiation, and only templates are instantiated, so in the ordinary function `render_frame` the call is checked like any code and the undeclared name is an error; guarding it needs `#if`. In `to_wire`, C++23 (P2593) evaluates a `static_assert` in a template definition only on instantiation, and the `else` branch is discarded for `int`, so it is fine. The second option is the pre-P2593 rule (ill-formed, no diagnostic required), which GCC 13 and Clang 17 no longer apply.",
       "refs": [
         "[stmt.if]",
-        "[dcl.pre]"
+        "[dcl.pre]",
+        "[temp.res.general]"
       ]
     },
     {
       "id": "type-traits-and-metaprogramming-specialize-std",
       "kind": "standardese",
-      "prompt": "What does the C++23 standard say about this program?",
-      "code": "#include <type_traits>\n\nstruct Fixed {};\n\ntemplate<>\nstruct std::is_integral<Fixed> : std::true_type {};\n\nint main() { return std::is_integral_v<Fixed>; }",
+      "prompt": "A fixed-point math library specializes `std::is_arithmetic` so that generic numeric code accepts its type. A reviewer cites [meta.type.synop]. What does the C++23 standard say about this?",
+      "code": "#include <cstdint>\n#include <type_traits>\n\nstruct Fixed16 {\n    std::int32_t raw;\n};\n\ntemplate<>\nstruct std::is_arithmetic<Fixed16> : std::true_type {};\n\nstatic_assert(std::is_arithmetic_v<Fixed16>);",
       "options": [
-        "It is well-formed and returns 1",
-        "Ill-formed: `is_integral` is declared `final`",
-        "Implementation-defined",
-        "Undefined behavior"
+        "Well-formed: [namespace.std] allows specializing a standard class template for a program-defined type",
+        "Ill-formed: the standard requires `is_arithmetic` to be declared `final`",
+        "Implementation-defined whether the specialization is used",
+        "Undefined behavior: the traits subclause forbids adding specializations except where a trait says otherwise"
       ],
       "answer": 3,
-      "explanation": "[meta.type.synop] makes adding a specialization for any type trait template undefined behavior unless the trait's specification allows it, and only `common_type` and `basic_common_reference` do. Specializing a standard template for a program-defined type is allowed in general by [namespace.std], which makes the first option tempting, but the traits subclause overrides that. In practice GCC with libstdc++ accepts this, while Clang with libc++ rejects it.",
+      "explanation": "[meta.type.synop] makes adding a specialization for any template in the type traits subclause undefined behavior unless the template's own specification allows it, which only `common_type` and `basic_common_reference` do. [namespace.std] does generally allow specializing standard class templates for program-defined types, which makes the first option tempting, but the traits subclause overrides it. In practice GCC with libstdc++ accepts this silently, while Clang with libc++ rejects it; the portable fix is a library-owned trait such as `is_numeric_like`.",
       "refs": [
         "[meta.type.synop]",
         "[namespace.std]"
@@ -131,16 +135,16 @@
     {
       "id": "type-traits-and-metaprogramming-declval-odr",
       "kind": "standardese",
-      "prompt": "Which use of `std::declval` is ill-formed?",
-      "code": "#include <utility>\n\nstruct NoDefault { NoDefault(int); int get() const; };\n\nusing A = decltype(std::declval<NoDefault>().get());       // #1\nconstexpr auto B = sizeof(std::declval<NoDefault>());      // #2\nconstexpr bool C = noexcept(std::declval<NoDefault>().get()); // #3\nint D = std::declval<NoDefault>().get();                 // #4",
+      "prompt": "A task scheduler's helpers use `std::declval` in four places. Once they are instantiated with a capturing lambda returning `int`, which line makes the program ill-formed?",
+      "code": "#include <cstddef>\n#include <type_traits>\n#include <utility>\n\ntemplate<class Fn>\nstruct TaskTraits {\n    using result = decltype(std::declval<Fn&>()());                    // #1\n    static constexpr bool nothrow = noexcept(std::declval<Fn&>()());   // #2\n    static constexpr std::size_t storage = sizeof(std::declval<Fn>()); // #3\n};\n\ntemplate<class Fn>\nauto run_or_default(Fn fn, bool enabled) {\n    if (enabled) return fn();\n    return std::declval<typename TaskTraits<Fn>::result>();          // #4\n}\n\nint schedule(int budget) {\n    auto job = [budget] { return budget * 2; };\n    static_assert(!TaskTraits<decltype(job)>::nothrow);\n    return run_or_default(job, budget > 0);\n}",
       "options": [
-        "#1, because `NoDefault` has no default constructor",
+        "#1, because the closure type has no default constructor",
         "#4 only",
-        "#2 and #4",
-        "None of them; `declval` merely returns an rvalue reference"
+        "#3 and #4, because `sizeof` needs a real object",
+        "None of them; `declval` just returns an rvalue reference"
       ],
       "answer": 1,
-      "explanation": "The operands of `decltype`, `sizeof` and `noexcept` are unevaluated, so `declval` is not odr-used there and any type, constructible or not, is fine. #4 is an evaluated expression, which odr-uses `declval`, and [declval] makes that ill-formed; both libstdc++ and libc++ diagnose it with a `static_assert`. `sizeof` is a common doubt, but it is as unevaluated as `decltype`.",
+      "explanation": "The operands of `decltype`, `noexcept` and `sizeof` are unevaluated, so `declval` is not odr-used there and the type needs no usable constructor. #4 is an evaluated expression that odr-uses `declval`, which [declval] makes ill-formed; both libstdc++ and libc++ diagnose it with a `static_assert` when `run_or_default` is instantiated. `declval` is declared but never meant to run, so it cannot stand in for a default value; use `result{}` instead.",
       "refs": [
         "[declval]",
         "[expr.context]",

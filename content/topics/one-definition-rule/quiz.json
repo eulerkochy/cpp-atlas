@@ -3,33 +3,34 @@
     {
       "id": "one-definition-rule-header-function",
       "kind": "warmup",
-      "prompt": "This header is included by `a.cpp` and `b.cpp`, which are linked into one program. What does the standard say?",
-      "code": "// util.h\nint twice(int x) { return 2 * x; }",
+      "prompt": "After a helper was added to `pixel_utils.h`, which both `decoder.cpp` and `thumbnailer.cpp` include, the link fails with `duplicate symbol clamp_to_byte(int)`. Which one-line change fixes the build without changing what the function does?",
+      "code": "// pixel_utils.h\n#ifndef PIXEL_UTILS_H\n#define PIXEL_UTILS_H\n\nint clamp_to_byte(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }\n\n#endif",
       "options": [
-        "Well-formed: the two definitions are token-for-token identical",
-        "Ill-formed, and the compiler must issue a diagnostic",
-        "Well-formed: the linker is required to keep one copy",
-        "Ill-formed, no diagnostic required; linkers usually report a duplicate symbol"
+        "Add `#pragma once` at the top of the header",
+        "Mark the function `inline`",
+        "Wrap the function in `namespace pixel { ... }`",
+        "Write `extern int clamp_to_byte(int v) { ... }`"
       ],
-      "answer": 3,
-      "explanation": "`twice` is a non-inline function with external linkage, so the program may contain only one definition of it. Two translation units each contain one, which [basic.def.odr] makes ill-formed, and because the definitions are not attached to a named module no diagnostic is required; no single compilation can see both. The identical-tokens answer is tempting, but that permission only applies to inline functions, classes, templates and the other entities [basic.def.odr] lists.",
+      "answer": 1,
+      "explanation": "A non-inline function with external linkage may have only one definition in the whole program, and each translation unit that includes the header contributes one, so the program is ill-formed and the linker happens to notice. `inline` allows one definition per translation unit as long as they are all the same. `#pragma once` is the tempting answer, but like the include guard already there it only prevents a second definition inside one translation unit; the two `.cpp` files are still compiled separately. A namespace just renames the duplicated symbol, and `extern` is already the default.",
       "refs": [
-        "[basic.def.odr]"
+        "[basic.def.odr]",
+        "[dcl.inline]"
       ]
     },
     {
       "id": "one-definition-rule-odr-use-min",
       "kind": "warmup",
-      "prompt": "There is no definition of `S::n` outside the class. Which function odr-uses `S::n`, so that the program needs such a definition?",
-      "code": "#include <algorithm>\n\nstruct S { static const int n = 5; };\n\nint a()    { return S::n; }\nint b()    { return S::n + 1; }\nint c(int k) { return std::max(k, S::n); }\nint d()    { int arr[S::n]{}; return arr[0]; }",
+      "prompt": "The release build of the order book links, but the `-O0` debug build fails with `undefined reference to OrderBook::max_levels`. No `.cpp` file defines `OrderBook::max_levels`. Which function is responsible?",
+      "code": "#include <algorithm>\n\nstruct OrderBook {\n  static const int max_levels = 5;\n};\n\nint level_count()           { return OrderBook::max_levels; }\nint last_level()            { return OrderBook::max_levels - 1; }\nint zeroed_depth()          { int depth[OrderBook::max_levels]{}; return depth[0]; }\nint capped_levels(int want) { return std::min(want, OrderBook::max_levels); }",
       "options": [
-        "`a`",
-        "`b`",
-        "`c`",
-        "`d`"
+        "`level_count`",
+        "`last_level`",
+        "`zeroed_depth`",
+        "`capped_levels`"
       ],
-      "answer": 2,
-      "explanation": "`S::n` is usable in constant expressions, so an expression that immediately reads its value does not odr-use it; that covers `a`, `b` and the array bound in `d`. `std::max` takes its arguments by `const int&`, and binding a reference to `S::n` is an odr-use, so `c` requires a definition, and GCC and Clang fail to link it at `-O0`. Since C++17, `static constexpr int n = 5;` would be an inline variable and need no extra definition.",
+      "answer": 3,
+      "explanation": "`max_levels` is usable in constant expressions, so an expression that just reads its value is not an odr-use; that covers the returns and the array bound. `std::min` takes `const int&`, and binding a reference to `max_levels` odr-uses it, which needs a definition. At `-O2` the call is inlined and the reference disappears, which is why release links: that is what \"no diagnostic required\" looks like. Since C++17 the fix is `static constexpr int max_levels = 5;`, which makes it an inline variable.",
       "refs": [
         "[basic.def.odr]",
         "[class.static.data]"
@@ -38,15 +39,15 @@
     {
       "id": "one-definition-rule-what-may-repeat",
       "kind": "warmup",
-      "prompt": "Which of these may be defined, identically, in several translation units of one program?",
+      "prompt": "A refactor moves code from `physics.cpp` into a new header `geometry.h`, included by both the renderer and the physics engine. Which of these can move into the header unchanged without breaking the one-definition rule?",
       "options": [
-        "A non-inline function `int f() { return 1; }`",
-        "A class `struct Point { int x, y; };`",
-        "A namespace-scope variable `int counter = 0;`",
-        "A full explicit specialization `template<> int g<int>() { return 1; }` without `inline`"
+        "The helper `int area(int w, int h) { return w * h; }`",
+        "The global `int collisions_checked = 0;`",
+        "The class `struct Point { int x, y; };`",
+        "The specialization `template<> int dims<Point>() { return 2; }` of a header template `dims`"
       ],
-      "answer": 1,
-      "explanation": "Classes are among the definable items that [basic.def.odr] allows once per translation unit, provided every definition is the same. The explicit specialization is the tempting wrong answer: it lives next to a template, but a full specialization of a function template is an ordinary function and is not implicitly inline, so repeating it is an ODR violation. The non-inline function and the non-inline variable may have only one definition in the program.",
+      "answer": 2,
+      "explanation": "A class may be defined once in every translation unit that needs it, as long as all the definitions are the same, which is exactly what including one header gives you. The specialization is the tempting wrong answer: it sits next to a template, but a full explicit specialization of a function template is an ordinary function and is not implicitly inline, so two copies are two definitions. The non-inline function and the non-inline variable may also have only one definition in the program.",
       "refs": [
         "[basic.def.odr]",
         "[temp.expl.spec]"
@@ -55,15 +56,15 @@
     {
       "id": "one-definition-rule-different-inline-bodies",
       "kind": "tricky",
-      "prompt": "`a.cpp` contains `inline int version() { return 1; }` and `b.cpp` contains `inline int version() { return 2; }`. Both call `version()`, and both are linked into one program. What does the standard say?",
+      "prompt": "Two vendored libraries both define `inline int version()` in the global namespace: the telemetry library's returns 1 and the storage library's returns 2. Debug builds report the same version for both, and which one depends on link order. A colleague says: \"It's unspecified which body wins, so we just need to pin the link order.\" Which claim is right?",
       "options": [
-        "It is unspecified which of the two definitions is used",
-        "Well-formed: each translation unit uses its own definition",
-        "The program is ill-formed, no diagnostic required",
-        "Ill-formed, and the linker must diagnose the mismatch"
+        "The program is ill-formed, no diagnostic required, so pinning link order guarantees nothing; rename one function or put it in a namespace",
+        "The colleague is right: the standard leaves it unspecified which definition is used",
+        "The program is well-formed and each library uses its own definition; the debug build has a linker bug",
+        "The program is ill-formed, and a conforming linker must reject it"
       ],
-      "answer": 2,
-      "explanation": "Inline functions may be defined in several translation units only if every definition consists of the same tokens with the same meaning. These do not, so [basic.def.odr] makes the program ill-formed with no diagnostic required, which places no requirement on its behaviour. \"Unspecified\" is tempting because it describes what you observe: GCC 16 at `-O0` uses one body for both calls, chosen by link order, and at `-O2` inlines each translation unit's own body. That observation is not a guarantee of anything.",
+      "answer": 0,
+      "explanation": "Inline functions may be defined in several translation units only if every definition has the same tokens and the same meaning; these do not, so [basic.def.odr] makes the program ill-formed with no diagnostic required, and the standard places no requirement on its behaviour. \"Unspecified\" is tempting because it describes what you see: GCC at `-O0` keeps one body chosen by link order, and at `-O2` each call may be inlined with its own body, so pinning link order does not even fix the release build. No diagnostic is required, and the linker usually gives none.",
       "refs": [
         "[basic.def.odr]",
         "[dcl.inline]"
@@ -72,16 +73,16 @@
     {
       "id": "one-definition-rule-constexpr-ref",
       "kind": "tricky",
-      "prompt": "This header is included by several translation units of one program. What is its status?",
-      "code": "// limits.h\nconstexpr int max_depth = 32;\n\ninline const int& depth_ref() { return max_depth; }",
+      "prompt": "A reviewer flags this game-engine header, included by many translation units, with \"ODR problem\". The author replies that `constexpr` means every file sees 32. Who is right, and what is the fix?",
+      "code": "// search_limits.h\n#pragma once\n\nconstexpr int max_depth = 32;\n\ninline int depth_value() { return max_depth; }\ninline const int& depth_ref() { return max_depth; }",
       "options": [
-        "Ill-formed, no diagnostic required: `depth_ref` refers to a different object in each translation unit",
-        "Well-formed: `max_depth` is constexpr, so every translation unit sees the same value",
-        "Well-formed, but `depth_ref()` returns a dangling reference",
-        "Ill-formed: a constexpr variable cannot be returned by reference"
+        "The author: `max_depth` has the same value in every translation unit, so both functions are fine",
+        "The reviewer, about `depth_ref`: each translation unit has its own `max_depth`, so it names a different object in each; declare `inline constexpr int max_depth`",
+        "The reviewer, about `depth_ref`, which returns a reference to a temporary; return by value",
+        "The reviewer, about both functions: any inline function that names an internal-linkage variable violates the ODR"
       ],
-      "answer": 0,
-      "explanation": "A namespace-scope `constexpr` variable is `const` and therefore has internal linkage, so each translation unit has its own `max_depth`. The inline function's definitions are token-identical but name different entities, and the exception for constants only applies when the constant is not odr-used; binding the returned reference odr-uses it. The \"same value\" answer is right for `return max_depth;` by value, which is why it tempts. Declaring the variable `inline constexpr` fixes it.",
+      "answer": 1,
+      "explanation": "A namespace-scope `constexpr` variable is `const`, so it has internal linkage and each translation unit has its own object. [basic.def.odr] lets an inline function's definitions name such per-TU constants only if they are not odr-used: `depth_value` only reads the value, but `depth_ref` binds a reference, so its definitions refer to different entities. That is why the last option is too strong. There is no temporary: the reference binds to `max_depth` itself. `inline constexpr` gives one program-wide object.",
       "refs": [
         "[basic.def.odr]",
         "[basic.link]"
@@ -90,16 +91,16 @@
     {
       "id": "one-definition-rule-inline-static-local",
       "kind": "tricky",
-      "prompt": "The header defines `inline int next() { static int n = 0; return ++n; }`. `a.cpp` includes it and defines `int fa() { return next(); }`. `main.cpp` also includes it. What does this `main.cpp` print?",
-      "code": "#include <cstdio>\n\ninline int next() { static int n = 0; return ++n; }\nint fa();\n\nint main() {\n  int x = fa();\n  int y = next();\n  std::printf(\"%d %d\\n\", x, y);\n}",
+      "prompt": "`request_id.h` defines `inline int next_request_id() { static int n = 0; return ++n; }`. A colleague worries that every translation unit gets its own counter and wants to move it into a `.cpp` file. `handler.cpp` includes the header and defines `int handle_login() { return next_request_id(); }`. What does this `main.cpp` print?",
+      "code": "#include <cstdio>\n\n// from request_id.h\ninline int next_request_id() { static int n = 0; return ++n; }\n\nint handle_login();  // defined in handler.cpp\n\nint main() {\n  int login_id = handle_login();\n  int audit_id = next_request_id();\n  std::printf(\"%d %d\\n\", login_id, audit_id);\n}",
       "options": [
         "`1 1`, because each translation unit has its own `n`",
-        "`1 2`",
-        "Either `1 1` or `1 2`, depending on inlining",
-        "Undefined behavior, because `n` is defined in two translation units"
+        "Either `1 1` or `1 2`, depending on whether the calls are inlined",
+        "Undefined behavior, because `n` is defined in two translation units",
+        "`1 2`"
       ],
-      "answer": 1,
-      "explanation": "An inline function with external linkage is one entity across the program, and a static local variable in it is one object, whichever translation unit's copy runs. So `fa()` returns 1 and the later `next()` returns 2, regardless of optimization. `1 1` is what you would get from `static inline int next()`, which gives each translation unit a separate function and therefore a separate `n`.",
+      "answer": 3,
+      "explanation": "An inline function with external linkage is one entity across the program, and a static local variable in it is one object, whichever translation unit's copy of the code runs. So `handle_login()` returns 1 and the later call returns 2 at every optimization level, and the colleague's move is unnecessary. `1 1` is what `static inline int next_request_id()` would give, because `static` makes a separate function, with a separate counter, in each translation unit.",
       "refs": [
         "[dcl.inline]",
         "[basic.def.odr]"
@@ -108,16 +109,16 @@
     {
       "id": "one-definition-rule-lambda-odr-use",
       "kind": "standardese",
-      "prompt": "Which lambda makes `demo` ill-formed?",
-      "code": "void demo() {\n  const int n = 3;\n  auto a = [] { return n; };\n  auto b = [] { return n * 2; };\n  auto c = [] { return sizeof(n); };\n  auto d = [] { return &n; };\n}",
+      "prompt": "In this game-loop setup code, none of the lambdas captures anything. Which line does the compiler reject?",
+      "code": "void schedule_frames() {\n  const int tick_ms = 16;\n  auto frame_ms   = [] { return tick_ms; };\n  auto budget_ms  = [] { return tick_ms * 2; };\n  auto tick_bytes = [] { return sizeof(tick_ms); };\n  auto tick_addr  = [] { return &tick_ms; };\n}",
       "options": [
-        "`a`, because `n` is not captured",
-        "`d`",
-        "`c`, because `sizeof` names `n`",
-        "None of them; `n` has automatic storage but is a constant"
+        "`tick_addr`",
+        "`frame_ms`, because `tick_ms` is not captured",
+        "`tick_bytes`, because `sizeof` names `tick_ms`",
+        "None; `tick_ms` is a constant, so no lambda needs to capture it"
       ],
-      "answer": 1,
-      "explanation": "A lambda without a capture default may only name a local entity if doing so is not an odr-use. `n` is a `const int` initialized with a constant, so it is usable in constant expressions, and reading its value in `a` and `b` is not an odr-use; `sizeof(n)` is an unevaluated operand. Taking its address in `d` is an odr-use, which requires a capture, so `demo` is ill-formed and GCC and Clang reject it. Option `a` is the tempting answer for anyone who expects every outside variable to need a capture.",
+      "answer": 0,
+      "explanation": "A lambda with no capture default may name a local variable only where that is not an odr-use. `tick_ms` is a `const int` initialized with a constant, so it is usable in constant expressions, and reading its value in `frame_ms` and `budget_ms` is not an odr-use; `sizeof(tick_ms)` is an unevaluated operand. Taking its address is an odr-use, which needs a capture, so GCC and Clang reject `tick_addr`. The first option tempts anyone who expects every enclosing variable to need a capture.",
       "refs": [
         "[basic.def.odr]",
         "[expr.prim.lambda.capture]"
@@ -126,15 +127,16 @@
     {
       "id": "one-definition-rule-inline-everywhere",
       "kind": "standardese",
-      "prompt": "`a.cpp` defines `inline int helper() { return 42; }`. `b.cpp` declares `int helper();` without `inline` and calls it. What does the C++23 standard say?",
+      "prompt": "A refactor made `parse_port` inline in `net.cpp`, but `cli.cpp` still has its old declaration and calls it. The debug build links; the release build fails with an undefined reference to `parse_port`. What does the C++23 standard say about this program?",
+      "code": "// net.cpp\ninline int parse_port(const char* s) { int p = 0; while (*s) p = p * 10 + (*s++ - '0'); return p; }\nint default_port() { return parse_port(\"8080\"); }\n\n// cli.cpp\nint parse_port(const char* s);\nint cli_port(const char* arg) { return parse_port(arg); }",
       "options": [
-        "Well-formed: `a.cpp` provides the definition the linker needs",
-        "Well-formed only if `a.cpp` also calls `helper`",
-        "Ill-formed, and a diagnostic is required at link time",
-        "Ill-formed, no diagnostic required: an inline declaration must be reachable in every translation unit that declares the function"
+        "Well-formed: `net.cpp` provides the definition, and the release linker is wrong",
+        "Well-formed as long as `net.cpp` itself calls `parse_port`",
+        "Ill-formed, no diagnostic required: an inline declaration must be reachable in every translation unit that declares the function",
+        "Ill-formed, and the implementation must diagnose it at link time"
       ],
-      "answer": 3,
-      "explanation": "[dcl.inline] requires that if a function with external linkage is declared inline in one definition domain, an inline declaration of it is reachable from the end of every definition domain that declares it, with no diagnostic required, and `b.cpp` breaks that rule. [basic.def.odr] separately requires an inline function to be defined wherever it is odr-used, which `b.cpp` also fails. The second option describes what happens in practice with GCC at `-O0`, where `a.cpp` emits an out-of-line copy only if it uses the function, but that copy may vanish at `-O2` and the program then fails to link.",
+      "answer": 2,
+      "explanation": "[dcl.inline] requires that a function with external linkage declared inline in one translation unit has an inline declaration reachable in every translation unit that declares it, with no diagnostic required; `cli.cpp` breaks that. [basic.def.odr] also requires an inline function to be defined wherever it is odr-used. The second option describes GCC and Clang at `-O0`: `net.cpp` calls the function, so it emits an out-of-line copy that `cli.cpp` links against, but at `-O2` that call is inlined, the copy disappears, and the link fails.",
       "refs": [
         "[dcl.inline]",
         "[basic.def.odr]"

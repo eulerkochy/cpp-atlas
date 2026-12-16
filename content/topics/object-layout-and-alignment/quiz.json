@@ -3,16 +3,16 @@
     {
       "id": "layout-member-order-padding",
       "kind": "warmup",
-      "prompt": "On x86-64 Linux (System V ABI, GCC or Clang), what are `sizeof(A)` and `sizeof(B)`?",
-      "code": "struct A { char c; double d; char e; };\nstruct B { double d; char c; char e; };",
+      "prompt": "A market-data service keeps ten million `Tick` records in a ring buffer. A reviewer suggests the field order in `TickPacked` to save memory. On x86-64 Linux (System V ABI, GCC or Clang), what are `sizeof(Tick)` and `sizeof(TickPacked)`?",
+      "code": "struct Tick {\n  char   side;    // 'B' or 'S'\n  double price;\n  char   venue;   // exchange code\n};\n\nstruct TickPacked {\n  double price;\n  char   side;\n  char   venue;\n};",
       "options": [
-        "10 and 10",
-        "16 and 16",
+        "16 and 16: the compiler already moves `price` first to minimise padding",
         "24 and 16",
-        "24 and 24"
+        "10 and 10: padding is only added between members, never at the end",
+        "24 and 24: the tail padding is the same in both"
       ],
-      "answer": 2,
-      "explanation": "`double` is 8-byte aligned on this ABI. In `A`, `c` is followed by 7 padding bytes so that `d` lands at offset 8, and `e` at offset 16 needs 7 tail-padding bytes so that the size is a multiple of 8: 24 in total. In `B`, `d` comes first, then `c` and `e` at offsets 8 and 9, and the size rounds up to 16. The compiler may not reorder members to save space, because members are allocated in declaration order, so the answer 16 and 16 is wrong.",
+      "answer": 1,
+      "explanation": "`double` is 8-byte aligned on this ABI. In `Tick`, `side` is followed by 7 padding bytes so `price` sits at offset 8, and after `venue` at offset 16 the struct needs 7 bytes of tail padding so its size is a multiple of 8: 24. In `TickPacked`, `side` and `venue` sit at offsets 8 and 9 and the size rounds up to 16. The compiler is not allowed to reorder members for you, because members are allocated in declaration order, so the reviewer's change saves 80 MB here.",
       "refs": [
         "[class.mem]",
         "[basic.align]",
@@ -22,15 +22,16 @@
     {
       "id": "layout-sizeof-guarantee",
       "kind": "warmup",
-      "prompt": "Which statement does the C++ standard guarantee for every complete object type `T`?",
+      "prompt": "A game engine's `Slab<T>` allocator carves arrays of `T` out of one raw buffer. Its author added these four `static_assert`s and claims they hold \"on every conforming compiler, for any `T`\". Which one is actually guaranteed by the standard for every complete object type?",
+      "code": "#include <cstddef>\n\ntemplate <class T>\nclass Slab {\n  static_assert(sizeof(T) % alignof(T) == 0);                  // (1)\n  static_assert(alignof(T) <= alignof(std::max_align_t));      // (2)\n  static_assert(sizeof(bool) == 1);                            // (3)\n  // (4) for standard-layout T: sizeof(T) == sum of member sizes\n  // ...\n};",
       "options": [
-        "`sizeof(bool) == 1`",
-        "`alignof(T) <= alignof(std::max_align_t)`",
-        "For a standard-layout `T`, `sizeof(T)` equals the sum of the sizes of its members",
-        "`sizeof(T)` is a multiple of `alignof(T)`"
+        "(1): `sizeof(T)` is always a multiple of `alignof(T)`",
+        "(2): no type can be aligned more strictly than `std::max_align_t`",
+        "(3): `bool` is one byte by definition",
+        "(4): standard-layout types have no padding"
       ],
-      "answer": 3,
-      "explanation": "Arrays have no gaps, and an array of `n` elements has size `n * sizeof(T)`, yet every element must be suitably aligned. Together these force `sizeof(T)` to be a multiple of `alignof(T)`. `sizeof(bool)` is implementation-defined even though it is 1 on every mainstream ABI. `alignas` can create over-aligned types beyond `max_align_t`, and standard-layout types can still contain padding.",
+      "answer": 0,
+      "explanation": "An array of `n` elements has size exactly `n * sizeof(T)` with no gaps, yet every element must be suitably aligned, which forces `sizeof(T)` to be a multiple of `alignof(T)`. `alignas(64)` and similar create over-aligned types beyond `max_align_t`, so (2) fails for a cache-line type. `sizeof(bool)` is implementation-defined even though it is 1 on every mainstream ABI; only the character types have size 1 by definition. Standard-layout types can and usually do contain padding.",
       "refs": [
         "[expr.sizeof]",
         "[basic.align]",
@@ -40,16 +41,16 @@
     {
       "id": "layout-no-unique-address",
       "kind": "warmup",
-      "prompt": "With GCC or Clang on x86-64 Linux (Itanium C++ ABI), what is `sizeof(S)`?",
-      "code": "struct Empty {};\nstruct S {\n  [[no_unique_address]] Empty e;\n  int x;\n};",
+      "prompt": "A refactor of a logging library replaced inheritance from a stateless sink policy with a member marked `[[no_unique_address]]`. A reviewer asks what `Logger<NullSink>` now costs per instance. With GCC or Clang on x86-64 Linux (Itanium C++ ABI), what is `sizeof(Logger<NullSink>)`?",
+      "code": "struct NullSink {\n  void write(const char*) {}\n};\n\ntemplate <class Sink>\nclass Logger {\n  [[no_unique_address]] Sink sink_;\n  int level_ = 0;\npublic:\n  void log(int lvl, const char* msg) { if (lvl >= level_) sink_.write(msg); }\n};",
       "options": [
-        "4",
-        "8",
-        "5",
-        "1"
+        "8: the empty sink takes one byte, then padding up to `int` alignment",
+        "5: one byte for the sink plus four for `level_`",
+        "4: the sink overlaps `level_` at offset 0",
+        "1: an empty member collapses the whole class"
       ],
-      "answer": 0,
-      "explanation": "`[[no_unique_address]]` (C++20) makes `e` a potentially-overlapping subobject, and the Itanium ABI places it at offset 0, overlapping `x`, so `S` is the size of one `int`. Without the attribute, `e` would take at least one byte, and `x`'s alignment would make the struct 8. The attribute only permits overlap: MSVC ignores it and needs `[[msvc::no_unique_address]]`, which is why the prompt pins the ABI.",
+      "answer": 2,
+      "explanation": "`[[no_unique_address]]` (C++20) makes `sink_` a potentially-overlapping subobject, and the Itanium ABI places it at offset 0, inside `level_`'s bytes, so the class is the size of one `int`. Without the attribute, `sink_` would occupy at least one byte and `level_`'s alignment would push the size to 8, which is the answer you get on MSVC: it ignores the standard attribute and needs `[[msvc::no_unique_address]]`. That ABI dependence is why the prompt pins the platform.",
       "refs": [
         "[dcl.attr.nouniqueaddr]",
         "[intro.object]"
@@ -58,16 +59,16 @@
     {
       "id": "layout-two-empty-same-type",
       "kind": "tricky",
-      "prompt": "With GCC or Clang on x86-64 Linux (Itanium C++ ABI), what is `sizeof(T)`?",
-      "code": "struct Empty {};\nstruct T {\n  [[no_unique_address]] Empty a;\n  [[no_unique_address]] Empty b;\n  int x;\n};",
+      "prompt": "A network `Channel` gets two stateless rate-limit policies of the same type, one per direction. A colleague predicts the two empty members \"collapse to the same address, so the size stays 4\". With GCC or Clang on x86-64 Linux (Itanium C++ ABI), what actually happens?",
+      "code": "struct NoThrottle {\n  bool allow(int) const { return true; }\n};\n\nstruct Channel {\n  [[no_unique_address]] NoThrottle inbound;\n  [[no_unique_address]] NoThrottle outbound;\n  int fd;\n};",
       "options": [
-        "8, because `a` and `b` cannot overlap so they need their own storage before `x`",
-        "4, with `a` and `b` at the same offset",
-        "4, with `a` at offset 0 and `b` at offset 1, both overlapping `x`",
-        "Ill-formed: two `[[no_unique_address]]` members of the same type"
+        "The size is 4, with `inbound` and `outbound` at the same offset, as the colleague says",
+        "The size is 8: the two policies cannot overlap each other, so they get their own bytes before `fd`",
+        "Ill-formed: two `[[no_unique_address]]` members of the same type",
+        "The size is 4, but `inbound` is at offset 0 and `outbound` at offset 1, both overlapping `fd`"
       ],
-      "answer": 2,
-      "explanation": "Two distinct objects of the same type must have distinct addresses, so `a` and `b` cannot share an offset. Nothing stops either from overlapping `x`, though. The Itanium ABI puts `a` at 0 and `b` at 1, both inside `x`'s bytes, and the size stays 4. GCC 16 and Clang 21 both report offsets 0, 1 and 0. The tempting answer 'same offset' breaks the distinct-address rule, and 8 assumes overlap with a non-empty member is forbidden.",
+      "answer": 3,
+      "explanation": "Two distinct objects of the same type must have distinct addresses, so `inbound` and `outbound` cannot share an offset, which rules out the colleague's version. Nothing forbids either of them from overlapping `fd`, though, and the Itanium ABI puts them at offsets 0 and 1, both inside `fd`'s bytes, keeping the size at 4. GCC 16 and Clang report offsets 0, 1 and 0 for the three members. The answer 8 wrongly assumes an empty member may not overlap a non-empty one.",
       "refs": [
         "[intro.object]",
         "[dcl.attr.nouniqueaddr]"
@@ -76,16 +77,16 @@
     {
       "id": "layout-memcmp-padding",
       "kind": "tricky",
-      "prompt": "Assume an ABI where `P` has 3 padding bytes after `c`. What can you say about `same`?",
-      "code": "#include <cstring>\nstruct P { char c; int i; };\n\nbool same() {\n  P a{'x', 1};\n  P b{'x', 1};\n  return std::memcmp(&a, &b, sizeof(P)) == 0;\n}",
+      "prompt": "Bug report: an order book's duplicate-order filter sometimes lets two identical orders through. On the target ABI, `OrderKey` has 3 padding bytes after `side`. Which fix is correct according to the standard?",
+      "code": "#include <cstring>\n\nstruct OrderKey {\n  char side;          // 'B' or 'S'\n  int  price_ticks;\n};\n\nbool same_key(const OrderKey& a, const OrderKey& b) {\n  return std::memcmp(&a, &b, sizeof(OrderKey)) == 0;\n}\n\nbool is_duplicate(char side, int px, const OrderKey& last) {\n  OrderKey k{side, px};\n  return same_key(k, last);\n}",
       "options": [
-        "It is always `true`, because the members are equal and `P` is trivially copyable",
-        "It is not guaranteed to be `true`: brace-initializing the members says nothing about the padding bytes",
-        "It is always `false`, because padding bytes are poisoned",
-        "Ill-formed: `memcmp` requires a type with unique object representations"
+        "None needed: `OrderKey` is trivially copyable, so equal members imply equal bytes; the bug is elsewhere",
+        "Write `OrderKey k{};` and then assign the two members, because empty braces zero the padding",
+        "Compare the members, for example with a defaulted `operator==`: padding bytes are not part of the value, and initializing the members says nothing about them",
+        "Compare `std::bit_cast<std::array<unsigned char, sizeof(OrderKey)>>` of both keys instead of calling `memcmp`"
       ],
-      "answer": 1,
-      "explanation": "The padding bytes are not part of the value representation, and aggregate initialization of the members does not set them, so two equal `P` objects may differ in bytes 1 to 3. Trivially copyable only guarantees that copying the bytes reproduces the value, not that equal values have equal bytes. `std::has_unique_object_representations_v<P>` is `false` on such an ABI, and checking it is how you guard byte-wise comparison or hashing. Zero-initialization, for example of a static `P` or of `P()`, would zero the padding.",
+      "answer": 2,
+      "explanation": "Padding bits are outside the value representation, and aggregate initialization of the members does not set them, so two keys with equal members may differ in bytes 1 to 3. Trivially copyable only promises that copying the bytes reproduces the value, not that equal values have equal bytes. `OrderKey k{}` is aggregate initialization too, not value-initialization, so it makes no promise about padding either; only zero-initialization does (static storage, or `OrderKey()`). Bit-casting to a byte array still reads the same padding, so it changes nothing; `std::has_unique_object_representations_v<OrderKey>` is false here, which is the guard to check before any byte-wise comparison or hash.",
       "refs": [
         "[basic.types.general]",
         "[dcl.init.general]",
@@ -95,16 +96,16 @@
     {
       "id": "layout-offsetof-polymorphic",
       "kind": "tricky",
-      "prompt": "What is the status of `offsetof(V, x)` in C++23?",
-      "code": "#include <cstddef>\nstruct V {\n  virtual ~V() = default;\n  int x;\n};\nstd::size_t off = offsetof(V, x);",
+      "prompt": "A message-serialization table records field positions with `offsetof`. After someone added a virtual destructor to `Heartbeat`, GCC started warning: `'offsetof' within non-standard-layout type 'Heartbeat' is conditionally-supported`. A teammate says the line is now undefined behavior. What is its status in C++23?",
+      "code": "#include <cstddef>\n#include <cstdint>\n\nstruct Heartbeat {\n  virtual ~Heartbeat() = default;\n  std::uint32_t seq;\n};\n\nconstexpr std::size_t seq_offset = offsetof(Heartbeat, seq);",
       "options": [
-        "Ill-formed: `offsetof` requires a standard-layout type",
-        "Undefined behavior",
-        "Conditionally-supported, because `V` is not standard-layout",
-        "Well-defined and equal to `sizeof(void*)`"
+        "Undefined behavior, as the teammate says",
+        "Conditionally-supported: an implementation may accept it with its own meaning or reject it with a diagnostic",
+        "Ill-formed: every implementation must reject `offsetof` on a type that is not standard-layout",
+        "Well-defined and equal to `sizeof(void*)`, because the vtable pointer comes first"
       ],
-      "answer": 2,
-      "explanation": "Since C++17, using `offsetof` with a type that is not standard-layout is conditionally-supported. An implementation may accept it with its own meaning, or reject it with a diagnostic. Before C++17 it was undefined behavior, which is where the tempting UB answer comes from. GCC and Clang accept it with a `-Winvalid-offsetof` warning and give 8 on 64-bit Itanium targets, because the vtable pointer sits at offset 0, but that number is an ABI fact.",
+      "answer": 1,
+      "explanation": "A polymorphic class is not standard-layout, and since C++17 using `offsetof` on a type that is not standard-layout is conditionally-supported rather than undefined. The teammate is describing the C++14 rule. GCC and Clang support it, warn with `-Winvalid-offsetof`, and give 8 on 64-bit Itanium targets because the vtable pointer sits at offset 0, but that number is an ABI fact, not something the standard says.",
       "refs": [
         "[support.types.layout]",
         "[class.prop]"
@@ -113,16 +114,16 @@
     {
       "id": "layout-access-order-cxx23",
       "kind": "standardese",
-      "prompt": "In C++23, given an object `s` of type `S`, is `&s.a < &s.b && &s.b < &s.c` (comparing as `void*` inside a member function) guaranteed to be true?",
-      "code": "struct S {\npublic:\n  int a;\nprivate:\n  int b;\npublic:\n  int c;\n};",
+      "prompt": "A code-review comment on this packet header says: \"`seq_` is private, so the compiler may place it after `length`; don't rely on the field order.\" The project builds as C++23. Who is right about the order of `type`, `seq_` and `length` in memory?",
+      "code": "#include <cstdint>\n\nclass PacketHeader {\npublic:\n  std::uint16_t type;\nprivate:\n  std::uint16_t seq_;\npublic:\n  std::uint32_t length;\n};",
       "options": [
-        "Yes: since C++23, non-zero-size members are allocated in declaration order regardless of access",
-        "No: only `a` before `c` is guaranteed, because `b` has different access control",
-        "Unspecified: member order is entirely up to the implementation",
-        "Implementation-defined, and it must be documented"
+        "The reviewer: only `type` before `length` is guaranteed, because `seq_` has different access control",
+        "The reviewer: member order in a class is entirely unspecified",
+        "Neither: the order is implementation-defined and must be documented by the compiler",
+        "The author: since C++23 members of nonzero size are allocated in declaration order, whatever their access"
       ],
-      "answer": 0,
-      "explanation": "C++23 adopted P1847, which removed the access-control exception: non-static data members of non-zero size of a non-union class are now allocated so that later members have higher addresses. Before C++23, the guarantee only covered members with the same access control, so the first option describes C++20. In practice no major compiler ever reordered members across access specifiers, which is why the change was uncontroversial.",
+      "answer": 3,
+      "explanation": "C++23 adopted P1847, which removed the access-control exception: non-static data members of nonzero size in a non-union class are allocated so that later-declared members have higher addresses. The first option is exactly the C++20 rule, under which the reviewer would have had a point on paper. In practice no major compiler ever reordered members across access specifiers, which is why the change was uncontroversial.",
       "refs": [
         "[class.mem]",
         "[expr.rel]"
@@ -131,15 +132,15 @@
     {
       "id": "layout-trivially-copyable",
       "kind": "standardese",
-      "prompt": "Which of these class types is **not** trivially copyable?",
+      "prompt": "A lock-free queue copies elements with `memcpy`, guarded by `static_assert(std::is_trivially_copyable_v<T>)`. Four teams want to push their message types through it. Which type trips the assertion?",
       "options": [
-        "`struct R { int& r; };`",
-        "`struct D { int x; ~D() {} };`",
-        "`struct E { E(); int x; };`",
-        "`struct A { int x; A(const A&) = default; A& operator=(const A&) = delete; };`"
+        "`struct Sample { int value; ~Sample() {} };`",
+        "`struct PriceRef { const double& px; };`",
+        "`struct Clock { Clock(); long ticks; };`",
+        "`struct Handle { int fd; Handle(const Handle&) = default; Handle& operator=(const Handle&) = delete; };`"
       ],
-      "answer": 1,
-      "explanation": "A trivially copyable class needs at least one eligible copy or move operation, every eligible one trivial, and a trivial, non-deleted destructor. `D`'s user-provided destructor is non-trivial, so it fails. `R` and `A` are tempting because their copy assignment is deleted, but deleted functions are not eligible, and each still has a trivial copy constructor. `E`'s user-provided default constructor is not a copy or move operation, so it does not matter.",
+      "answer": 0,
+      "explanation": "A trivially copyable class needs at least one eligible copy or move operation, every eligible one trivial, and a trivial, non-deleted destructor. `Sample`'s user-provided destructor is non-trivial, even though it is empty, so it fails. `PriceRef` and `Handle` are tempting because their copy assignment is deleted, but deleted functions are not eligible, and each still has a trivial copy constructor. `Clock`'s user-provided default constructor is not a copy or move operation, so it does not matter.",
       "refs": [
         "[class.prop]",
         "[special]",

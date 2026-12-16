@@ -3,49 +3,68 @@
     {
       "id": "constructors-and-initialization-order-q1",
       "kind": "warmup",
-      "prompt": "Why does `Buffer(std::size_t n) : cap(n), data(new int[cap]) {}` exhibit undefined behavior?",
-      "code": "struct Buffer {\n    int* data;\n    std::size_t cap;\n    Buffer(std::size_t n) : cap(n), data(new int[cap]) {}\n};",
+      "prompt": "A bug report says the telemetry service sometimes dies with `std::bad_alloc` at startup, and GCC prints `-Wreorder` for this constructor. The build is C++23. What is wrong?",
+      "code": "#include <cstddef>\n\nclass RingBuffer {\npublic:\n    explicit RingBuffer(std::size_t capacity)\n        : capacity_(capacity), slots_(new double[capacity_]) {}\n    ~RingBuffer() { delete[] slots_; }\nprivate:\n    double* slots_;\n    std::size_t capacity_;\n    std::size_t head_ = 0;\n};\n\nvoid start_capture() {\n    RingBuffer samples(4096);\n    // ... record samples ...\n}",
       "options": [
-        "`new int[cap]` cannot appear inside a member initializer list.",
-        "`std::size_t` cannot be converted inside an initializer list.",
-        "`data` is declared before `cap`, so `data` initializes first and reads an uninitialized `cap`.",
-        "Member initializer lists evaluate strictly right-to-left."
+        "Nothing in the constructor: `capacity_(capacity)` is written first, so it runs first and the allocation size is right",
+        "`slots_` is declared before `capacity_`, so `new double[capacity_]` runs first and reads an uninitialized `capacity_`: undefined behavior",
+        "Mem-initializers run right to left, so `slots_` happens to be initialized before `capacity_`",
+        "`capacity_` is zero-initialized before any constructor runs, so the buffer is allocated with zero slots"
       ],
-      "answer": 2,
-      "explanation": "Under `[class.base.init]/13`, non-static data members always initialize in declaration order inside the class body (`data`, then `cap`), ignoring the order written in the colon initializer list. `data(new int[cap])` reads indeterminate `cap` before `cap(n)` runs.",
+      "answer": 1,
+      "explanation": "Members are initialized in declaration order, whatever order the mem-initializer list is written in, so `slots_` is initialized before `capacity_` and reads its indeterminate value; in C++23 that is undefined behavior. The written order is irrelevant, and it is not right-to-left either: it is the class body that decides. Zero-initialization first happens only for objects with static or thread storage duration, not for the local `samples`. Fix it by using the parameter, `new double[capacity]`, or by declaring `capacity_` first.",
       "refs": [
-        "[class.base.init]"
+        "[class.base.init]",
+        "[basic.indet]"
       ]
     },
     {
       "id": "constructors-and-initialization-order-q2",
       "kind": "warmup",
-      "prompt": "When constructing a `std::string` member `name_` from a parameter, why should you prefer `: name_(std::move(s))` over `name_ = std::move(s);` in the constructor body?",
+      "prompt": "A reviewer asks for these assignments to move into the mem-initializer list. The author replies: \"It's the same thing; the members are built from whatever I assign first.\" What does the current constructor actually do?",
+      "code": "#include <string>\n#include <utility>\n\nclass AuditLogger {\npublic:\n    AuditLogger(std::string channel, std::string prefix) {\n        channel_ = std::move(channel);\n        prefix_  = std::move(prefix);\n    }\nprivate:\n    std::string channel_;\n    std::string prefix_;\n};",
       "options": [
-        "The member initializer constructs `name_` once in place instead of default-constructing it first and then move-assigning.",
-        "Assignment inside a constructor body is forbidden for standard library types.",
-        "`std::move` only works inside member initializer lists.",
-        "Member initializers skip calling `~std::string()` at destruction."
+        "Each member is constructed directly from the moved parameter; the first assignment in the body is its initialization",
+        "The members stay uninitialized until the body assigns them, which is undefined behavior for `std::string`",
+        "It is ill-formed: members of class type must be named in the mem-initializer list",
+        "Each member is default-constructed before the body starts, then move-assigned; a mem-initializer would construct it once"
       ],
-      "answer": 0,
-      "explanation": "Every member not named in the mem-initializer list is initialized before entering the constructor body (`[class.base.init]/9`), so assigning inside `{ ... }` performs default construction followed by assignment. Mem-initializers construct once directly and are mandatory for `const`, reference, and non-default-constructible members.",
+      "answer": 3,
+      "explanation": "Every member that has no mem-initializer (and no default member initializer) is default-initialized before the constructor body runs, so `channel_` and `prefix_` are first constructed empty and then move-assigned. Assignment in the body is never initialization, which is why the same pattern fails to compile for `const` members, references and types without a default constructor. For `std::string` the result is correct but does extra work; the reviewer is right.",
       "refs": [
         "[class.base.init]"
       ]
     },
     {
+      "id": "constructors-and-initialization-order-explicit",
+      "kind": "warmup",
+      "prompt": "An HTTP request gave up after 3 ms. The cause was the typo below, which compiled without a warning. Which single change to `Timeout` turns that line into a compile error?",
+      "code": "class Timeout {\npublic:\n    Timeout(int milliseconds) : ms_(milliseconds) {}\n    int ms() const { return ms_; }\nprivate:\n    int ms_;\n};\n\nclass HttpClient {\npublic:\n    void set_timeout(Timeout t) { timeout_ = t; }\n    void set_retries(int n) { retries_ = n; }\nprivate:\n    Timeout timeout_{5000};\n    int retries_ = 3;\n};\n\nvoid configure(HttpClient& client, int retries) {\n    client.set_timeout(retries);  // meant set_retries\n}",
+      "options": [
+        "Declare the constructor `explicit Timeout(int milliseconds)`",
+        "Make the constructor `constexpr`",
+        "Change `set_timeout` to take `const Timeout&` instead of `Timeout`",
+        "Delete `Timeout`'s copy constructor so it cannot be passed by value"
+      ],
+      "answer": 0,
+      "explanation": "A non-explicit constructor callable with one argument is a converting constructor, so `int` silently converts to `Timeout` wherever a `Timeout` is expected. Marking it `explicit` removes it from implicit conversions and copy-initialization, so the typo no longer compiles while `Timeout{5000}` still does. A `const Timeout&` parameter still binds to the converted temporary, and since C++17 the converted prvalue initializes the parameter directly, so deleting the copy constructor does not stop the call either.",
+      "refs": [
+        "[class.conv.ctor]"
+      ]
+    },
+    {
       "id": "constructors-and-initialization-order-q3",
       "kind": "tricky",
-      "prompt": "Given `Base::Base()` calling `virtual const char* kind() const`, what does `Derived d;` cause `Base::Base()` to observe when `Derived` overrides `kind()`?",
-      "code": "struct Base {\n    Base() { std::cout << kind(); }\n    virtual const char* kind() const { return \"Base\"; }\n    virtual ~Base() = default;\n};\nstruct Derived : Base {\n    const char* kind() const override { return \"Derived\"; }\n};\nDerived d;",
+      "prompt": "Every player in the game's spawn log shows up as `spawn Entity`. A teammate calls it a compiler bug: \"the vptr is set before any constructor body runs, so it must say Player\". What does the standard say this program prints?",
+      "code": "#include <iostream>\n\nclass Entity {\npublic:\n    Entity() { std::cout << \"spawn \" << type_name() << '\\n'; }\n    virtual ~Entity() = default;\n    virtual const char* type_name() const { return \"Entity\"; }\n};\n\nclass Player : public Entity {\npublic:\n    const char* type_name() const override { return \"Player\"; }\n};\n\nint main() { Player hero; }",
       "options": [
-        "\"Derived\", because the vptr already points to `Derived`'s vtable.",
-        "Undefined behavior whenever any virtual function is called from a constructor.",
-        "Compile error: virtual functions cannot be called inside constructors.",
-        "\"Base\", because during `Base::Base()` the dynamic type of the object is `Base`."
+        "`spawn Player`: the complete object is a `Player`, so the call reaches the final overrider",
+        "Nothing reliable: calling a virtual function from a constructor is undefined behavior",
+        "`spawn Entity`: while `Entity`'s constructor runs, virtual calls on the object resolve as if it were an `Entity`",
+        "It depends on optimization, because the compiler may devirtualize the call"
       ],
-      "answer": 3,
-      "explanation": "Under `[class.cdtor]/4`, while a base constructor or destructor is executing, the object's dynamic type is that base class (`Base`), not the still-uninitialized `Derived` class. Virtual dispatch resolves to `Base::kind()`.",
+      "answer": 2,
+      "explanation": "During construction or destruction of a base, a virtual call on the object under construction uses the final overrider in the class whose constructor is running, here `Entity::type_name`. This is guaranteed, not an implementation accident: `Player`'s members have not been initialized yet, so dispatching to `Player` would be unsafe. Only a virtual call to a pure virtual function in this situation is undefined behavior. To log the real type, pass it as a constructor argument or log after construction.",
       "refs": [
         "[class.cdtor]"
       ]
@@ -53,50 +72,69 @@
     {
       "id": "constructors-and-initialization-order-q4",
       "kind": "tricky",
-      "prompt": "In a virtual-inheritance diamond `struct Derived : Left, Right`, where `Left() : VBase(1)` and `Right() : VBase(2)` and `Derived() : Left(), Right()` omits `VBase`, how is `VBase` initialized?",
-      "code": "struct VBase { VBase(int x = 0); };\nstruct Left : virtual VBase { Left() : VBase(1) {} };\nstruct Right : virtual VBase { Right() : VBase(2) {} };\nstruct Derived : Left, Right { Derived() : Left(), Right() {} };",
+      "prompt": "A serial-port driver uses a virtual base `Device`. `Reader` and `Writer` each pass their own id to it, and `SerialPort` does not mention `Device` at all. What does the program print?",
+      "code": "#include <iostream>\n\nstruct Device {\n    Device(int id = 0) { std::cout << \"Device(\" << id << \")\\n\"; }\n};\nstruct Reader : virtual Device { Reader() : Device(1) {} };\nstruct Writer : virtual Device { Writer() : Device(2) {} };\nstruct SerialPort : Reader, Writer {\n    SerialPort() : Reader(), Writer() {}\n};\n\nint main() { SerialPort port; }",
       "options": [
-        "`VBase(1)` runs via `Left`, and `Right`'s `VBase(2)` is skipped.",
-        "`Derived` acts as the most-derived class and default-initializes `VBase(0)`, ignoring both `Left` and `Right`'s `VBase` initializers.",
-        "Compile error: `Derived` must explicitly repeat `VBase(1)` or `VBase(2)`.",
-        "`VBase` is constructed twice—once with `1` and once with `2`."
+        "`Device(0)`: the most-derived class initializes the virtual base, and with no mem-initializer for it, the default constructor is used",
+        "`Device(1)`: `Reader` is the first base, so its initializer for the shared `Device` wins",
+        "`Device(1)` and then `Device(2)`: each path through the diamond constructs `Device`",
+        "Nothing: it is ill-formed because `SerialPort` must name `Device` in its mem-initializer list"
       ],
-      "answer": 1,
-      "explanation": "`[class.base.init]/7` specifies that virtual base classes are initialized solely by the most-derived class (`Derived`), ignoring `VBase(...)` mem-initializers in intermediate bases `Left` and `Right`. Because `Derived` omitted `VBase`, `VBase` is default-initialized with `0`.",
+      "answer": 0,
+      "explanation": "A virtual base is initialized exactly once, by the constructor of the most-derived class; the `Device(...)` mem-initializers in `Reader` and `Writer` are ignored when they run as bases of `SerialPort`. Since `SerialPort` names no initializer for `Device`, it is default-initialized, and the default argument gives id 0. Naming `Device` is required only when it has no default constructor; here it has one, so the code is well-formed.",
       "refs": [
         "[class.base.init]"
       ]
     },
     {
+      "id": "constructors-and-initialization-order-teardown",
+      "kind": "tricky",
+      "prompt": "While chasing a shutdown crash in a metrics exporter, you add a tracing type to every subobject. GCC warns with `-Wreorder`. What does the program print?",
+      "code": "#include <iostream>\n\nstruct Tracer {\n    const char* name;\n    explicit Tracer(const char* n) : name(n) { std::cout << name << ' '; }\n    ~Tracer() { std::cout << '~' << name << ' '; }\n};\n\nstruct MetricsSink : Tracer {\n    MetricsSink() : Tracer(\"sink\") {}\n};\n\nclass Exporter : public MetricsSink {\npublic:\n    Exporter() : pool_(\"pool\"), cache_(\"cache\") { std::cout << \"body \"; }\n    ~Exporter() { std::cout << \"~body \"; }\nprivate:\n    Tracer cache_;\n    Tracer pool_;\n};\n\nint main() { Exporter e; }",
+      "options": [
+        "`sink pool cache body ~body ~cache ~pool ~sink`",
+        "`pool cache sink body ~body ~sink ~cache ~pool`",
+        "`sink cache pool body ~sink ~pool ~cache ~body`",
+        "`sink cache pool body ~body ~pool ~cache ~sink`"
+      ],
+      "answer": 3,
+      "explanation": "Construction runs bases first, then members in declaration order (`cache_` before `pool_`, whatever the mem-initializer list says), then the body. Destruction is the exact reverse: the destructor body, then members in reverse declaration order, then the base. The first option follows the written mem-initializer order, which is exactly what `-Wreorder` warns does not happen.",
+      "refs": [
+        "[class.base.init]",
+        "[class.dtor]"
+      ]
+    },
+    {
       "id": "constructors-and-initialization-order-q5",
       "kind": "standardese",
-      "prompt": "If a delegating constructor finishes calling its target constructor and then throws inside its own compound body `{ ... }`, does `~Widget()` execute?",
-      "code": "struct Widget {\n    Widget(int) {}\n    Widget() : Widget(0) { throw 1; }\n    ~Widget();\n};",
+      "prompt": "A reviewer worries that when the handshake fails, the descriptor leaks, because \"destructors never run for an object whose constructor threw\". Is that right for the two-argument constructor?",
+      "code": "#include <stdexcept>\n#include <string>\n\nclass Socket {\npublic:\n    explicit Socket(int fd) : fd_(fd) { /* register fd_ with the event loop */ }\n    Socket(const std::string& host, int port) : Socket(open_fd(host, port)) {\n        if (!handshake()) throw std::runtime_error(\"handshake failed\");\n    }\n    ~Socket() { /* unregister and close fd_ */ }\nprivate:\n    static int open_fd(const std::string& host, int port);\n    bool handshake();\n    int fd_;\n};",
       "options": [
-        "No; `~Widget()` never executes if any constructor throws.",
-        "Only if `Widget(int)` was marked `noexcept`.",
-        "Yes; once the target constructor completes, the object's lifetime has begun so `~Widget()` runs during unwinding.",
-        "Undefined behavior unless caught inside a function-try-block."
+        "Yes: the constructor that was called did not finish, so `~Socket()` does not run and `fd_` leaks",
+        "No: the target constructor `Socket(int)` completed, so when the delegating constructor's body throws, `~Socket()` runs",
+        "Only if `Socket(int)` is declared `noexcept`",
+        "It is undefined behavior: an exception may not leave the body of a delegating constructor"
       ],
-      "answer": 2,
-      "explanation": "Unlike a non-delegating constructor (where throwing destroys only constructed subobjects), `[except.ctor]/3` states that an object whose constructor delegates is considered fully constructed once the target constructor returns normally. Therefore throwing in the delegating body invokes `~Widget()`.",
+      "answer": 1,
+      "explanation": "The standard has a specific rule for delegation: if the body of a delegating constructor exits via an exception, the object's destructor is invoked, because the target constructor has already completed and the object counts as constructed. So `~Socket()` runs and closes the descriptor. The reviewer's rule is right for a non-delegating constructor, where only the already-constructed bases and members are destroyed and the class's own destructor does not run.",
       "refs": [
-        "[except.ctor]"
+        "[except.ctor]",
+        "[class.base.init]"
       ]
     },
     {
       "id": "constructors-and-initialization-order-q6",
       "kind": "standardese",
-      "prompt": "Why does `Point p{1, 2};` fail to compile in C++20 and C++23 when `Point` declares `Point() = default;`?",
-      "code": "struct Point {\n    int x;\n    int y;\n    Point() = default;\n};\nPoint p{1, 2};",
+      "prompt": "The pathfinding module compiled fine as C++17. After switching the build to C++20 it fails at `GridPoint start{0, 0};`. Why?",
+      "code": "struct GridPoint {\n    int row;\n    int col;\n    GridPoint() = default;  // added \"so std::vector<GridPoint>(n) works\"\n};\n\nGridPoint start{0, 0};",
       "options": [
-        "`= default` makes `Point` trivial rather than initializable with braces.",
-        "In C++20+, any user-declared constructor—even `= default` or `= delete`—disqualifies a class from being an aggregate.",
-        "Aggregate initialization only works when all members have default member initializers.",
-        "`Point()` must be declared `constexpr` to support `{1, 2}`."
+        "C++20 made defaulted constructors user-provided, so `GridPoint` is no longer trivial",
+        "C++20 requires a `constexpr` constructor for brace initialization at namespace scope",
+        "Since C++20 any user-declared constructor, even a defaulted one, stops a class being an aggregate, and no constructor takes two `int`s",
+        "Braces now prefer a `std::initializer_list` constructor, and `GridPoint` has none"
       ],
-      "answer": 1,
-      "explanation": "Prior to C++20, defaulted or deleted constructors did not prevent a class from being an aggregate. C++20 (`[dcl.init.aggr]/1`) changed the definition so *any* user-declared or inherited constructor makes the class a non-aggregate, leaving `Point p{1, 2}` with no matching two-argument constructor.",
+      "answer": 2,
+      "explanation": "C++17 only excluded classes with user-provided, explicit or inherited constructors from being aggregates, so a constructor defaulted on its first declaration kept `GridPoint` an aggregate. C++20 changed the rule to \"no user-declared or inherited constructors\", so `{0, 0}` now looks for a constructor and finds none taking two arguments. `= default` on the first declaration is still not user-provided and the class is still trivial; the fix is to delete the line, since the implicit default constructor already serves `std::vector`.",
       "refs": [
         "[dcl.init.aggr]"
       ]

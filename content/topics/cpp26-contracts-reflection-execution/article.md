@@ -57,6 +57,8 @@ int clamp_positive(const int value, const int max_val)
 
 > **Pitfall.** Writing `int clamp(int value, int max_val) post(r: r <= max_val)` without `const` on `max_val` is ill-formed under P2900 `[dcl.contract.func]`. Because the function body could modify a non-`const` by-value parameter, C++26 requires any parameter named in a `post` specifier to be `const` (or accessed through a reference whose binding is fixed).
 
+::quiz cpp26-contracts-reflection-execution-q1
+
 ## Static Reflection (P2996): ^^, std::meta::info, and splicing
 
 For decades, serializing a `struct` or printing `enum` names required macros, external code generators, or fragile structured-binding tricks. P2996 introduces **value-based reflection**: the unary reflection operator `^^` yields a `consteval`-only scalar value of opaque type `std::meta::info`.
@@ -98,6 +100,10 @@ constexpr auto get_field(const T& obj) {
 
 Notice `std::meta::access_context::current()`: reflection respects C++ access control by default, querying members visible from the caller's lexical scope unless explicitly given `access_context::unchecked()`.
 
+::quiz cpp26-contracts-reflection-execution-q2
+
+::quiz cpp26-contracts-reflection-execution-enum-name
+
 ## Structured concurrency with std::execution (P2300)
 
 P2300 standardizes a zero-overhead asynchronous model in `<execution>` built from three composable roles:
@@ -135,6 +141,8 @@ int run_pipeline(std::execution::scheduler auto sched) {
 
 > **Pitfall.** Constructing `ex::schedule(sched) | ex::then(work)` schedules nothing and allocates no work items on its own. Without connecting to a receiver and calling `start`, or passing the graph to a consumer such as `std::this_thread::sync_wait`, the pipeline remains an inert description.
 
+::quiz cpp26-contracts-reflection-execution-q4
+
 ## Erroneous Behavior (P2795) and [[indeterminate]]
 
 Before C++26, reading an uninitialized automatic local scalar (`int x; return x;`) triggered **Undefined Behavior (UB)**. Under aggressive optimization, UB allowed compilers to assume the path was unreachable and delete downstream bounds checks or error handlers.
@@ -158,7 +166,9 @@ std::byte fast_scratch() {
 }
 ```
 
-> **Standardese.** Under C++26 `[basic.indet]`, automatic storage duration objects without `[[indeterminate]]` never have indeterminate values—reading them prior to assignment produces erroneous behavior rather than undefined behavior `[intro.abstract]`.
+> **Standardese.** Under C++26 `[basic.indet]`, automatic storage duration objects without `[[indeterminate]]` never start with indeterminate values—reading them prior to assignment produces erroneous behavior rather than undefined behavior `[intro.abstract]`.
+
+::quiz cpp26-contracts-reflection-execution-q5
 
 ## Comparing the four C++26 additions
 
@@ -174,4 +184,4 @@ std::byte fast_scratch() {
 - P2900 contracts keep predicates constified, require `const` on value parameters named in `post`, and separate assertion syntax from build-time evaluation semantics (`ignore`, `observe`, `enforce`, `quick_enforce`).
 - P2996 static reflection represents program entities as `consteval` `std::meta::info` values created with `^^`, inspected via `<meta>`, iterated with `template for`, and turned back into code with splices `[:r:]`.
 - P2300 `std::execution` builds lazy async graphs over schedulers, senders, and three-channel receivers (`set_value`, `set_error`, `set_stopped`) without heap allocation until connected and started.
-- P2795 turns reads of uninitialized automatic locals into well-defined erroneous behavior, reserving pre-C++26 indeterminate UB strictly for declarations marked `[[indeterminate]]`.
+- P2795 turns reads of uninitialized automatic locals into well-defined erroneous behavior, reserving indeterminate values (and UB on reading them) for variables marked `[[indeterminate]]` and for dynamically allocated storage such as `new int`.

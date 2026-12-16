@@ -3,15 +3,16 @@
     {
       "id": "containers-and-iterator-invalidation-q1",
       "kind": "warmup",
-      "prompt": "A std::unordered_map<int, Widget> triggers a rehash during emplace(). Which handles to existing elements remain valid?",
+      "prompt": "A crash report points at `on_login` in a web server's session cache. The `emplace` can push the table past its `max_load_factor()`. Which of the marked lines can have undefined behavior?",
+      "code": "#include <cstdint>\n#include <string>\n#include <unordered_map>\n#include <utility>\n\nstruct Session {\n    std::string user;\n    int requests = 0;\n};\n\nstd::unordered_map<std::uint64_t, Session> sessions;\n\nvoid on_login(std::uint64_t id, std::uint64_t referrer, std::string user) {\n    Session& current = sessions.at(referrer);\n    auto ref_it = sessions.find(referrer);\n    sessions.emplace(id, Session{std::move(user)});  // may rehash\n    ++current.requests;         // (A)\n    ++ref_it->second.requests;  // (B)\n}",
       "options": [
-        "All iterators, pointers, and references remain valid",
-        "All iterators are invalidated, while pointers and references to existing elements remain valid",
-        "Iterators remain valid, while pointers and references become dangling",
-        "All iterators, pointers, and references are invalidated"
+        "Both: a rehash moves every element into the new bucket array",
+        "Neither: `unordered_map` is node-based, so inserting never invalidates anything",
+        "Only (B): a rehash invalidates every iterator, but references to elements stay valid",
+        "Only (A): a rehash invalidates references, while iterators are re-bucketed together with their node"
       ],
-      "answer": 1,
-      "explanation": "Rehashing rebuilds the bucket array and may change element iteration order, invalidating every iterator ([unord.req]). Because elements live in individually allocated nodes that are relinked rather than relocated, pointers and references to elements stay valid.",
+      "answer": 2,
+      "explanation": "A rehash rebuilds the bucket array and invalidates all iterators, so `ref_it` may no longer be usable and (B) is undefined behavior whenever the `emplace` rehashed. The elements themselves live in separately allocated nodes that are relinked, not moved, so `current` still refers to the same `Session` and (A) is fine. \"Node-based means nothing is invalidated\" is true of `std::map`, not of the hash containers, whose iterators also depend on the bucket table.",
       "refs": [
         "[unord.req]"
       ]
@@ -19,32 +20,34 @@
     {
       "id": "containers-and-iterator-invalidation-q2",
       "kind": "warmup",
-      "prompt": "A std::vector<int> holds 5 elements with capacity() == 16, and you call v.push_back(42);. Which existing handles are invalidated?",
+      "prompt": "In a game's particle system, a reviewer comments on `spawn_burst`: \"`origin` dangles after the first `push_back`, copy the fields out first.\" `pool` is never empty. Is the reviewer right?",
+      "code": "#include <vector>\n\nstruct Particle { float x, y, vx, vy; };\n\nvoid spawn_burst(std::vector<Particle>& pool) {\n    pool.reserve(pool.size() + 8);\n    Particle& origin = pool.front();\n    for (int i = 0; i < 8; ++i)\n        pool.push_back(Particle{origin.x, origin.y, float(i), 1.0f});\n}",
       "options": [
-        "Only the past-the-end iterator (v.end()); existing element iterators, pointers, and references remain valid",
-        "All iterators, pointers, and references, including v.begin()",
-        "None at all, including v.end()",
-        "Only pointers and references to v.back()"
+        "No: after the `reserve`, these eight appends cannot reallocate, so each `push_back` invalidates only `end()` and `origin` stays valid",
+        "Yes: every `push_back` invalidates all references into a `vector`",
+        "Yes: `reserve` is only a hint, and the implementation may still reallocate during the loop",
+        "No, but only because `Particle` is trivially copyable, so relocation keeps addresses stable"
       ],
       "answer": 0,
-      "explanation": "Under [vector.modifiers], if no reallocation occurs (size() < capacity()), push_back invalidates only the past-the-end iterator (end()), leaving iterators, pointers, and references to all pre-existing elements valid.",
+      "explanation": "After `reserve(n)`, the standard forbids reallocation until an insertion would make `size()` exceed `capacity()`, and the eight appends stay within it. Without reallocation, `push_back` invalidates only the past-the-end iterator, so `origin` keeps referring to the first particle. `reserve` is not a hint (that is `shrink_to_fit`), and trivial copyability has no bearing: a reallocation would invalidate `origin` for any element type.",
       "refs": [
+        "[vector.capacity]",
         "[vector.modifiers]"
       ]
     },
     {
       "id": "containers-and-iterator-invalidation-q3",
       "kind": "tricky",
-      "prompt": "In the snippet below, what happens to it and ref after dq.push_back(40) executes?",
-      "code": "std::deque<int> dq{10, 20, 30};\nauto it = dq.begin();\nint& ref = dq.front();\ndq.push_back(40);",
+      "prompt": "An exchange's matching engine keeps resting orders in a `std::deque`. `book` holds at least two orders. Which marked line is a bug?",
+      "code": "#include <deque>\n\nstruct Order { long id; int qty; };\n\nvoid match_and_queue(std::deque<Order>& book, Order incoming) {\n    Order& head = book.front();\n    auto cursor = book.begin() + 1;\n    book.push_back(incoming);\n    head.qty -= incoming.qty;  // (A)\n    ++cursor;                  // (B)\n}",
       "options": [
-        "Both it and ref remain valid unless the spine reallocates",
-        "Both it and ref are guaranteed to be invalidated",
-        "it is invalidated (even if existing elements didn't move), whereas ref remains valid and still refers to 10",
-        "ref is invalidated, whereas it remains valid"
+        "Neither: `push_back` never moves existing deque elements",
+        "Both, but only if the `push_back` had to allocate a new block",
+        "(A): growing the spine can relocate the front block, while iterators are re-anchored",
+        "(B): `push_back` invalidates every deque iterator even though no element moves, while `head` stays valid"
       ],
-      "answer": 2,
-      "explanation": "Under [deque.modifiers], push_back and push_front invalidate all iterators to the deque (because deque iterators reference the spine array), yet have no effect on the validity of references or pointers to existing elements.",
+      "answer": 3,
+      "explanation": "Appending to either end of a `deque` invalidates all iterators but leaves pointers and references to existing elements valid. The elements sit in fixed blocks that never move; only the spine (the array of block pointers) may be reallocated, and deque iterators point into that spine. So `head` still refers to the same order, while `cursor` is invalidated whether or not a new block was needed. \"No element moved, so nothing is invalidated\" is the tempting trap.",
       "refs": [
         "[deque.modifiers]"
       ]
@@ -52,33 +55,34 @@
     {
       "id": "containers-and-iterator-invalidation-q4",
       "kind": "tricky",
-      "prompt": "What happens when compiling and running the following snippet using std::vector<bool>?",
-      "code": "std::vector<bool> flags{true, false};\nauto b = flags[0];\nflags.assign(1000, false);\nbool val = b;",
+      "prompt": "After `reload`, the dark-mode setting is sometimes lost, and an AddressSanitizer build occasionally reports heap-use-after-free on the `if`. `count` is at least 1. Which fix is correct?",
+      "code": "#include <cstddef>\n#include <vector>\n\nstruct FeatureFlags {\n    std::vector<bool> bits;  // bits[0] is dark mode\n\n    void reload(std::size_t count) {\n        auto was_dark_mode = bits[0];\n        bits.assign(count, false);  // reset before parsing the new config\n        if (was_dark_mode) bits[0] = true;\n    }\n};",
       "options": [
-        "Well-defined: val is true because auto deduced bool",
-        "Fails to compile because std::vector<bool>::operator[] returns void",
-        "Well-defined: flags.assign updates b to false automatically",
-        "Undefined behavior: auto b deduced a proxy std::vector<bool>::reference pointing into the old buffer freed by flags.assign(...)"
+        "Write `const auto& was_dark_mode = bits[0];` so the flag is captured before the reset",
+        "Write `bool was_dark_mode = bits[0];`: `operator[]` returns a proxy that refers into storage that `assign` invalidates",
+        "Call `bits.reserve(count)` before reading the flag, so `assign` never reallocates",
+        "Nothing in this function: for a non-const `vector<bool>`, `operator[]` returns `bool` by value"
       ],
-      "answer": 3,
-      "explanation": "std::vector<bool> returns a bit-proxy reference class from operator[] rather than bool& ([vector.bool]). auto b = flags[0] stores that proxy pointing into flags's bit-word storage; once flags.assign(1000, false) reallocates, b dangles and bool val = b; exhibits undefined behavior.",
+      "answer": 1,
+      "explanation": "`std::vector<bool>::operator[]` returns a `std::vector<bool>::reference` proxy, and `auto` copies the proxy, not the bit. `assign` invalidates every reference into the vector: if it reallocated, reading the proxy touches freed memory; if it did not, the proxy reads the freshly reset `false` bit, which explains the lost setting. `const auto&` just binds to the same proxy, and `reserve` cannot help because the bit is overwritten either way; converting to `bool` at the point of the read is the fix.",
       "refs": [
-        "[vector.bool]"
+        "[vector.bool]",
+        "[sequence.reqmts]"
       ]
     },
     {
       "id": "containers-and-iterator-invalidation-q5",
       "kind": "standardese",
-      "prompt": "Compare v.push_back(v[0]); vs v.insert(v.end(), v.begin(), v.end()); on a non-empty std::vector<int> v at full capacity (v.size() == v.capacity()). What does the C++ standard say?",
-      "code": "std::vector<int> v{1, 2, 3};\nv.shrink_to_fit();\n// Case 1: v.push_back(v[0]);\n// Case 2: v.insert(v.end(), v.begin(), v.end());",
+      "prompt": "A workout app's step editor needs two helpers. A colleague says both are undefined behavior when the vector has to grow, \"because the argument points into the buffer being freed\". What does the standard say? (`steps` is non-empty.)",
+      "code": "#include <string>\n#include <vector>\n\nvoid repeat_first(std::vector<std::string>& steps) {\n    steps.push_back(steps[0]);\n}\n\nvoid repeat_all(std::vector<std::string>& steps) {\n    steps.insert(steps.end(), steps.begin(), steps.end());\n}",
       "options": [
-        "Both Case 1 and Case 2 are undefined behavior when v reallocates",
-        "Both Case 1 and Case 2 are guaranteed to succeed since C++11",
-        "Case 1 (v.push_back(v[0])) is well-defined and must handle self-aliasing, whereas Case 2 (v.insert with iterators into *this) is undefined behavior",
-        "Case 2 is well-defined, whereas Case 1 is undefined behavior"
+        "Both are undefined behavior whenever the vector reallocates, as the colleague says",
+        "Both are fine: the library must cope with any argument that aliases the container",
+        "`repeat_all` is fine because the range is copied before the old buffer is released; `repeat_first` is undefined behavior",
+        "`repeat_first` is fine; `repeat_all` is undefined behavior, because range `insert` requires that its iterators do not point into the container"
       ],
-      "answer": 2,
-      "explanation": "Since C++11 ([sequence.reqmts]), single-element insertion/append (push_back(v[0]) or insert(pos, x)) must work even when x aliases an element inside *this during reallocation. Conversely, range insert(p, i, j) carries the precondition that i and j are not iterators into *this—making Case 2 undefined behavior.",
+      "answer": 3,
+      "explanation": "The sequence-container requirements give range `insert(p, i, j)` the precondition that `i` and `j` are not iterators into the container, so `repeat_all` breaks it and has undefined behavior. Single-element `push_back(t)` and `insert(p, t)` carry no such precondition, so an implementation must handle `t` aliasing an element even across reallocation (it builds the new element before releasing the old buffer). A safe `repeat_all` copies the range first, or reserves and then inserts by index.",
       "refs": [
         "[sequence.reqmts]"
       ]
@@ -86,17 +90,53 @@
     {
       "id": "containers-and-iterator-invalidation-q6",
       "kind": "standardese",
-      "prompt": "According to [deque.modifiers], if dq has 4 elements and you call dq.pop_front(), which iterators and references are invalidated?",
+      "prompt": "A message broker's consumer drains one message at a time from a `std::deque`. `inbox` holds at least two messages. A reviewer asks whether the handles taken before `pop_front` may still be used. Which marked lines are valid?",
+      "code": "#include <deque>\n#include <string>\n\nstruct Message { std::string topic; std::string body; };\n\nvoid drain_one(std::deque<Message>& inbox) {\n    auto stop = inbox.end();\n    Message& newest = inbox.back();\n    inbox.pop_front();\n    newest.body += \"\\n-- end of batch\";             // (A) uses newest\n    for (auto it = inbox.begin(); it != stop; ++it)  // (B) uses stop\n        it->topic += \":seen\";\n}",
       "options": [
-        "All iterators to dq, including dq.end(), plus references to the first element",
-        "Only iterators and references to the erased first element (dq.end() and all other elements' iterators/references remain valid)",
-        "All iterators and references to every element in dq",
-        "Only dq.end() and dq.begin()"
+        "Both: erasing the first element (but not the last) invalidates only iterators and references to the erased element",
+        "Only (A): every deque erase invalidates `end()`, so `stop` must be re-read",
+        "Only (B): any erase from a deque invalidates references to its elements",
+        "Neither: erasing from a deque invalidates all iterators and references"
       ],
-      "answer": 1,
-      "explanation": "Under [deque.modifiers], erasing at the beginning (pop_front() or erase starting at begin(), provided the last element is not also erased) invalidates only iterators and references to the erased elements—preserving dq.end() and all other iterators and references. (By contrast, pop_back() also invalidates dq.end().)",
+      "answer": 0,
+      "explanation": "`[deque.modifiers]` says an erase that removes the first element but not the last invalidates only iterators and references to the erased elements, so both `stop` and `newest` remain valid and both lines are fine. The asymmetry is easy to misremember: erasing the last element (`pop_back`) additionally invalidates the past-the-end iterator, and erasing in the middle invalidates everything.",
       "refs": [
         "[deque.modifiers]"
+      ]
+    },
+    {
+      "id": "containers-and-iterator-invalidation-erase-loop",
+      "kind": "warmup",
+      "prompt": "This timer sweep passed review because \"erasing from a `std::map` only invalidates the erased element\". It crashes intermittently in production. What is the fix?",
+      "code": "#include <chrono>\n#include <map>\n#include <string>\n\nusing Clock = std::chrono::steady_clock;\n\nstruct Timer { std::string name; Clock::time_point deadline; };\n\nvoid expire(std::map<int, Timer>& timers, Clock::time_point now) {\n    for (auto it = timers.begin(); it != timers.end(); ++it)\n        if (it->second.deadline <= now)\n            timers.erase(it);\n}",
+      "options": [
+        "None in this loop: erasing from a map leaves other iterators valid, so the crash is elsewhere",
+        "Continue from the iterator `erase` returns (`it = timers.erase(it);`, with `++it` only when nothing was erased), or use C++20 `std::erase_if`",
+        "Switch to `std::unordered_map`, whose `erase` invalidates no iterators",
+        "Iterate backwards with `rbegin()`/`rend()` so an erase cannot affect elements not yet visited"
+      ],
+      "answer": 1,
+      "explanation": "The review comment is true but beside the point: the iterator that gets invalidated is `it` itself, and the loop then evaluates `++it` on it, which is undefined behavior. `erase(it)` returns the iterator to the following element, which is where the loop must continue; `std::erase_if(timers, pred)` (C++20) does exactly that for you. `unordered_map` has the same rule for erased elements, and a reverse iterator holds the iterator to the next element, so erasing through it breaks too.",
+      "refs": [
+        "[associative.reqmts]"
+      ]
+    },
+    {
+      "id": "containers-and-iterator-invalidation-flat-map-migration",
+      "kind": "tricky",
+      "prompt": "A refactor switched the bid side of an order book from `std::map<int, Level>` to C++23 `std::flat_map<int, Level>` for cache locality, and `add_order` compiled unchanged. `new_px` is a price not yet in the map and below `best_px`, which is already present. What does `best->orders += 1;` do now?",
+      "code": "#include <flat_map>\n\nstruct Level { long qty = 0; int orders = 0; };\n\nvoid add_order(std::flat_map<int, Level>& bids, int best_px, int new_px) {\n    Level* best = &bids[best_px];\n    bids[new_px].qty += 100;  // inserts a new level\n    best->orders += 1;\n}",
+      "options": [
+        "The same as with `std::map`: inserting a new key leaves existing mapped values where they are",
+        "Nothing: it does not compile, because `flat_map::operator[]` returns the mapped value by value",
+        "Undefined behavior: the new `Level` is inserted into the underlying values vector before `best`'s slot, which invalidates `best`",
+        "Updates the right level: like an `unordered_map` rehash, `flat_map` insertion invalidates only iterators"
+      ],
+      "answer": 2,
+      "explanation": "`flat_map` stores keys and mapped values in two sorted sequence containers (`std::vector` by default), and inserting a key is specified as inserting into those containers at the sorted position. Inserting `new_px` before `best_px` shifts `best`'s `Level` (or reallocates the whole vector), so `best` is invalidated and using it is undefined behavior. `operator[]` returns `Level&` exactly as `map` does, which is why the code compiles unchanged and the lost stability goes unnoticed.",
+      "refs": [
+        "[flat.map]",
+        "[vector.modifiers]"
       ]
     }
   ]

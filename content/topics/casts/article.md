@@ -99,6 +99,10 @@ String literals are const arrays, so writing through a `const_cast` of one is un
 
 > **Pitfall.** Compilers assume const objects never change. After `const int n = 1;` and a write through a `const_cast`, later reads of `n` are often folded to 1, so a debugger and the program disagree. That is one possible outcome of undefined behavior, not a rule you can rely on.
 
+::quiz casts-remove-const-which-cast
+
+::quiz casts-write-const-object
+
 ## reinterpret_cast: same bits, different type
 
 `reinterpret_cast` exists for conversions the type system cannot check. [expr.reinterpret.cast] lists them exhaustively:
@@ -145,6 +149,8 @@ int main() {
 
 During construction and destruction, `dynamic_cast` treats the object as having the type of the class whose constructor or destructor is running, so a cast to a more derived class fails there.
 
+::quiz casts-dynamic-cast-reference-failure
+
 ## C-style and functional casts
 
 [expr.cast] defines `(T)e` as the first of these that is well-formed:
@@ -176,6 +182,8 @@ void demo() {
 
 The functional notation `T(e)` with a single expression means exactly `(T)e`, so `std::uintptr_t(p)` is a reinterpret_cast. `T{e}` is different: it is list-initialization, which considers only implicit conversions and rejects narrowing. `T()` value-initializes, and `T(a, b)` direct-initializes. C++23 adds `auto(x)` and `auto{x}`, which produce a decayed prvalue copy.
 
+::quiz casts-c-style-order
+
 ## std::bit_cast and the value category of a cast
 
 C++20 added `std::bit_cast<To>(from)` in `<bit>` for the job people used to do with `reinterpret_cast` or a union: reading an object's bits as another type. Both types must be trivially copyable and of the same size. The result is a new object, so there is no aliasing problem, and it is `constexpr` unless a pointer, union, volatile member or reference is involved. If the bits do not form a valid value of `To`, the behavior is undefined. The bit-manipulation topic covers it in more depth.
@@ -201,6 +209,8 @@ static_assert(std::is_same_v<decltype((const_cast<const int&>(i))), const int&>)
 ```
 
 > **Standardese.** [expr.static.cast] and its siblings each open with the same sentence: the result is an lvalue if the target is an lvalue reference type or an rvalue reference to function type, an xvalue if it is an rvalue reference to object type, and a prvalue otherwise. [expr.type] then strips cv-qualifiers from non-class prvalues.
+
+::quiz casts-const-prvalue-type
 
 ## What to remember
 

@@ -3,107 +3,149 @@
     {
       "id": "constant-expressions-q1",
       "kind": "warmup",
-      "prompt": "Given `constexpr int a(int x) { return x + 1; }` and `consteval int b(int x) { return x + 1; }`, what happens when `main` calls both with a non-constant local `int n = 5;`?",
-      "code": "constexpr int a(int x) { return x + 1; }\nconsteval int b(int x) { return x + 1; }\n\nint main() {\n    int n = 5;\n    int r1 = a(n);\n    int r2 = b(n);\n    return r1 + r2;\n}",
+      "prompt": "To \"force compile-time evaluation\", a teammate changes `scaled_tick` in the game loop from `constexpr` to `consteval`. The loop also calls it with each frame's measured delta. What happens to this file?",
+      "code": "constexpr int ticks_per_second = 60;\n\n// Was: constexpr int scaled_tick(int ms)\nconsteval int scaled_tick(int ms) { return ms * ticks_per_second / 1000; }\n\nconstexpr int warmup_ticks = scaled_tick(500);\n\nint advance(const int frame_ms) {\n    return scaled_tick(frame_ms);\n}",
       "options": [
-        "Both `a(n)` and `b(n)` compile and run at runtime.",
-        "`a(n)` compiles and runs at runtime, while `b(n)` is a compile error.",
-        "`a(n)` is a compile error because `n` is not constant, while `b(n)` compiles.",
-        "Both `a(n)` and `b(n)` fail to compile because `n` is not `constexpr`."
+        "Both calls still compile; the call in `advance` quietly falls back to running at runtime",
+        "Both calls are ill-formed, because a `consteval` function cannot initialize a `constexpr` variable",
+        "`warmup_ticks` still compiles, but the call in `advance` is ill-formed: `frame_ms` is not a constant expression, even though it is `const`",
+        "Everything compiles, because the `const` on `frame_ms` makes it usable in constant expressions"
       ],
-      "answer": 1,
-      "explanation": "A `constexpr` function may execute either at compile time or at runtime depending on the call context, so `a(n)` runs cleanly at runtime. A `consteval` function is an immediate function (`[dcl.consteval]`) whose every evaluation must be a compile-time constant expression, so `b(n)` is ill-formed.",
+      "answer": 2,
+      "explanation": "Every call to a `consteval` (immediate) function outside an immediate-function context must itself be a constant expression. `scaled_tick(500)` is, so `warmup_ticks` is fine. A function parameter is never a constant expression, `const` or not, because its value comes from the caller at runtime, so `scaled_tick(frame_ms)` is rejected. Only a `constexpr` function may fall back to runtime execution; that is exactly the capability the change removed.",
       "refs": [
-        "[dcl.constexpr]",
-        "[dcl.consteval]"
+        "[dcl.consteval]",
+        "[expr.const]"
       ]
     },
     {
       "id": "constant-expressions-q2",
       "kind": "warmup",
-      "prompt": "When should you declare a namespace-scope variable `constinit` instead of `constexpr`?",
+      "prompt": "A metrics module keeps a global drop counter that other translation units' static initializers may increment during startup. A reviewer asks for a declaration that keeps it mutable and makes the compiler reject any future edit that would turn its initialization dynamic. Which one fits?",
+      "code": "#include <cstdint>\n\n// metrics.cpp: which declaration goes here?\n\nvoid on_drop() { ++dropped_packets; }",
       "options": [
-        "When the variable is a local automatic variable inside a function.",
-        "When the initializer depends on runtime user input.",
-        "When you want the variable to have internal linkage automatically.",
-        "When you want guaranteed static initialization to avoid initialization-order bugs while still mutating the variable at runtime."
+        "`std::uint64_t dropped_packets = 0;`",
+        "`constexpr std::uint64_t dropped_packets = 0;`",
+        "`inline std::uint64_t dropped_packets = 0;`",
+        "`constinit std::uint64_t dropped_packets = 0;`"
       ],
       "answer": 3,
-      "explanation": "`constinit` (`[dcl.constinit]`) requires constant initialization for a variable with static or thread storage duration—preventing dynamic initialization order bugs—without making the variable `const`. `constexpr` makes the variable implicitly `const`.",
+      "explanation": "`constinit` requires a variable with static or thread storage duration to be constant-initialized and makes the program ill-formed otherwise, yet it does not add `const`, so `++dropped_packets` still compiles. The plain declaration happens to be constant-initialized today, but nothing stops a later change such as `= read_env_limit();` from silently making it dynamic and reopening the initialization-order problem. `constexpr` would guarantee static initialization but makes the variable `const`, so the increment fails to compile; `inline` only affects the one-definition rule.",
       "refs": [
         "[dcl.constinit]",
-        "[dcl.constexpr]"
+        "[dcl.constexpr]",
+        "[basic.start.static]"
       ]
     },
     {
       "id": "constant-expressions-q3",
       "kind": "tricky",
-      "prompt": "What is the bug in `compute(int x)` below when invoked with a runtime integer `n`?",
-      "code": "constexpr int compute(int x) {\n    if constexpr (std::is_constant_evaluated()) {\n        return x * 2;\n    } else {\n        return x + 1;\n    }\n}",
+      "prompt": "A bug report says the hardware CRC path never runs in production: profiling shows every packet going through the slow bit-by-bit loop. Both compilers print a warning on line 7. What is the cause?",
+      "code": "#include <cstdint>\n#include <type_traits>\n\nstd::uint32_t crc32_hw(std::uint32_t crc, std::uint8_t byte);  // SSE4.2 wrapper\n\nconstexpr std::uint32_t crc32_step(std::uint32_t crc, std::uint8_t byte) {\n    if constexpr (std::is_constant_evaluated()) {\n        crc ^= byte;  // portable bit-by-bit loop\n        for (int k = 0; k < 8; ++k)\n            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));\n        return crc;\n    } else {\n        return crc32_hw(crc, byte);\n    }\n}",
       "options": [
-        "`std::is_constant_evaluated()` cannot be called in an `if constexpr` condition.",
-        "It returns `x + 1` at runtime and `x * 2` at compile time.",
-        "The `if constexpr` condition is manifestly constant-evaluated, so `std::is_constant_evaluated()` is always `true` and the `else` branch is discarded.",
-        "The code fails to compile because `x` is not a template parameter."
+        "The predicate of `if constexpr` is itself manifestly constant-evaluated, so `std::is_constant_evaluated()` is always `true` there and the `else` branch is discarded, even for runtime calls",
+        "Nothing in this function: `std::is_constant_evaluated()` returns `false` for runtime calls, so the bug is elsewhere and the warning is noise",
+        "The result depends on the optimization level: at `-O0` the predicate is `false`, and with optimization the compiler folds it to `true`",
+        "The code is ill-formed: `std::is_constant_evaluated()` may not appear in an `if constexpr` condition, and the compiler accepts it only as an extension"
       ],
-      "answer": 2,
-      "explanation": "The condition of `if constexpr` is always evaluated as a constant expression (`[stmt.if]`), so `std::is_constant_evaluated()` unconditionally returns `true` there. Even when `compute(n)` is called at runtime, it executes `x * 2`. Use plain `if (std::is_constant_evaluated())` in C++20 or `if consteval` in C++23.",
+      "answer": 0,
+      "explanation": "The condition of `if constexpr` must be a constant expression and is evaluated during translation, which is a manifestly constant-evaluated context, so `std::is_constant_evaluated()` yields `true` there unconditionally. The `else` branch is discarded and runtime calls also run the portable loop; GCC (`-Wtautological-compare`) and Clang (`-Wconstant-evaluated`) both warn about exactly this. The code is well-formed and does not depend on optimization. The fix is a plain `if (std::is_constant_evaluated())` or, in C++23, `if consteval`.",
       "refs": [
         "[stmt.if]",
-        "[meta.const.eval]"
+        "[meta.const.eval]",
+        "[expr.const]"
       ]
     },
     {
       "id": "constant-expressions-q4",
       "kind": "tricky",
-      "prompt": "Which declaration using `std::vector` compiles cleanly in C++23?",
-      "code": "consteval std::size_t vec_len() {\n    std::vector<int> v{1, 2, 3};\n    return v.size();\n}\nconsteval std::vector<int> make_vec() {\n    return std::vector<int>{1, 2, 3};\n}",
+      "prompt": "A config parser wants its list of known keys at compile time. A colleague writes two helpers and two namespace-scope constants (C++23). Which lines compile?",
+      "code": "#include <cstddef>\n#include <string_view>\n#include <vector>\n\nconsteval std::size_t count_keys() {\n    std::vector<std::string_view> keys{\"host\", \"port\", \"timeout\"};\n    return keys.size();\n}\n\nconsteval std::vector<std::string_view> all_keys() {\n    return {\"host\", \"port\", \"timeout\"};\n}\n\nconstexpr std::size_t key_count = count_keys();  // (1)\nconstexpr auto keys = all_keys();                // (2)",
       "options": [
-        "`constexpr std::size_t n = vec_len();` compiles, while `constexpr auto v = make_vec();` fails.",
-        "Both `constexpr std::size_t n = vec_len();` and `constexpr auto v = make_vec();` compile.",
-        "Neither compiles because `std::vector` allocates dynamic heap memory.",
-        "`constexpr auto v = make_vec();` compiles only if `v` is declared `constinit`."
+        "Both: `std::vector` is usable in constant evaluation since C++20",
+        "Only (1): its vector is freed before the evaluation ends, whereas (2) would keep the vector's heap buffer alive after constant evaluation",
+        "Neither: heap allocation is never allowed during constant evaluation",
+        "Only (1), but (2) compiles if `constexpr` is changed to `constinit`, because `constinit` objects may be modified later"
       ],
-      "answer": 0,
-      "explanation": "C++20/23 supports transient allocation (`[expr.const]/5`): compile-time `new` and `delete` are permitted inside `vec_len()` because `v` is destroyed and freed before evaluation completes. Returning `std::vector` into a `constexpr` variable attempts to retain unfreed allocation past constant evaluation, which is ill-formed.",
+      "answer": 1,
+      "explanation": "C++20 allows `new` and `delete` in constant evaluation only if every allocation is freed before that evaluation ends (transient allocation). In (1) the vector is destroyed inside `count_keys`, so only a `std::size_t` escapes. In (2) the result still owns heap memory, so the call is not a constant expression and the program is ill-formed. Changing to `constinit` does not help: it also requires a constant initializer, and the immediate invocation `all_keys()` fails for the same reason.",
       "refs": [
-        "[expr.const]"
+        "[expr.const]",
+        "[dcl.constexpr]"
       ]
     },
     {
       "id": "constant-expressions-q5",
       "kind": "standardese",
-      "prompt": "Why does calling a `consteval` helper `ce(x)` compile inside `if consteval` in C++23 when it fails inside `if (std::is_constant_evaluated())`?",
-      "code": "consteval int ce(int v) { return v * 3; }\n\nconstexpr int f(int x) {\n    if consteval {\n        return ce(x);\n    }\n    return x;\n}",
+      "prompt": "While porting a hashing helper from C++20 to C++23, a colleague finds that the commented-out version was rejected but the `if consteval` version is accepted, and runtime calls still work. Which rule explains the difference?",
+      "code": "#include <type_traits>\n\nconsteval unsigned fnv_basis(unsigned seed) { return seed * 16777619u; }\nunsigned runtime_basis(unsigned seed);\n\n// C++20 version, rejected: \"'seed' is not a constant expression\"\n// constexpr unsigned basis(unsigned seed) {\n//     if (std::is_constant_evaluated()) return fnv_basis(seed);\n//     return runtime_basis(seed);\n// }\n\n// C++23 version, accepted:\nconstexpr unsigned basis(unsigned seed) {\n    if consteval {\n        return fnv_basis(seed);\n    } else {\n        return runtime_basis(seed);\n    }\n}\n\nunsigned use(unsigned s) { return basis(s); }\nstatic_assert(basis(1) == 16777619u);",
       "options": [
-        "`if consteval` converts the parameter `x` into a template parameter automatically.",
-        "The compound statement of `if consteval` is an immediate-function context, whereas an ordinary `if` block is not.",
-        "`std::is_constant_evaluated()` is deprecated in C++23 and forbidden with `consteval`.",
-        "Inside `if consteval`, `ce(x)` is silently rewritten into a runtime call."
+        "`if consteval` turns `basis` into an immediate function, so `basis` can no longer be called with a runtime argument",
+        "Inside the `if consteval` branch the compiler knows the argument's value, so the parameter `seed` becomes a constant expression",
+        "`std::is_constant_evaluated()` is deprecated in C++23 and may not guard a call to a `consteval` function",
+        "The first substatement of `if consteval` is an immediate-function context, where a call to a `consteval` function need not be a constant expression by itself"
       ],
-      "answer": 1,
-      "explanation": "Under `[stmt.if]` and `[expr.const]`, the true branch of `if consteval` places expressions in an immediate-function context, allowing calls to `consteval` functions using non-constant parameters of the enclosing `constexpr` function. A plain `if (std::is_constant_evaluated())` does not create an immediate context.",
+      "answer": 3,
+      "explanation": "A call to a `consteval` function must be a constant expression unless it appears in an immediate-function context, and C++23 makes the compound statement of `if consteval` such a context. That branch is only ever executed during constant evaluation, so `fnv_basis(seed)` is checked as part of the enclosing evaluation. A plain `if (std::is_constant_evaluated())` is an ordinary runtime condition, so the call there is checked on its own and `seed` is not a constant. `basis` stays an ordinary `constexpr` function, which is why `use(s)` compiles; `std::is_constant_evaluated()` is not deprecated.",
       "refs": [
         "[stmt.if]",
-        "[expr.const]"
+        "[expr.const]",
+        "[dcl.consteval]"
       ]
     },
     {
       "id": "constant-expressions-q6",
       "kind": "standardese",
-      "prompt": "What does the C++ standard require when evaluating a `constexpr` variable initializer triggers signed integer overflow (`INT_MAX + 1`)?",
-      "code": "#include <limits>\nconstexpr int overflow = std::numeric_limits<int>::max() + 1;",
+      "prompt": "A ring buffer's size is computed from two constants. On a target where `int` is 32 bits, a colleague says \"it just wraps to 0, and C++20 made signed integers two's complement anyway\". What does the standard require?",
+      "code": "// Ring buffer sizing; int is 32 bits on this target.\nconstexpr int kSlots = 65536;\nconstexpr int kSlotSize = 65536;\nconstexpr int kRingBytes = kSlots * kSlotSize;",
       "options": [
-        "It wraps around cleanly using two's complement arithmetic.",
-        "It compiles with a warning and stores an unspecified value.",
-        "It only fails if `-Werror` or `-fsanitize=undefined` is enabled.",
-        "The program is ill-formed because any undefined behavior disqualifies a core constant expression."
+        "The program is ill-formed and a diagnostic is required: the multiplication overflows, which is undefined behavior, so the initializer is not a constant expression",
+        "It is well-formed and `kRingBytes` is 0, because C++20 requires two's complement representation",
+        "It is well-formed, but the value of `kRingBytes` is unspecified",
+        "It compiles; the overflow can be caught only at runtime, with `-fsanitize=undefined`"
       ],
-      "answer": 3,
-      "explanation": "`[expr.const]/5` explicitly disqualifies any evaluation that triggers undefined behavior in the abstract machine from being a core constant expression. Since `constexpr` requires a constant expression initializer, the compiler must emit a diagnostic.",
+      "answer": 0,
+      "explanation": "Signed overflow is still undefined behavior in C++20: P1236 fixed the representation of signed integers as two's complement but left overflowing arithmetic undefined. An evaluation that would have core-language undefined behavior is not a core constant expression, and a `constexpr` variable needs a constant-expression initializer, so the compiler must reject the declaration. GCC and Clang both report an overflow in a constant expression here.",
+      "refs": [
+        "[expr.const]",
+        "[expr.pre]",
+        "[dcl.constexpr]"
+      ]
+    },
+    {
+      "id": "constant-expressions-runtime-call",
+      "kind": "warmup",
+      "prompt": "In a packet decoder, a colleague claims: \"`crc_table_size` is `constexpr` and its argument is a literal, so both lines are computed at compile time, even in `-O0` debug builds.\" Which statement is right?",
+      "code": "constexpr int crc_table_size(int bits) { return 1 << bits; }\n\nint decoder_init() {\n    int n = crc_table_size(8);            // (1)\n    constexpr int m = crc_table_size(8);  // (2)\n    return n + m;\n}",
+      "options": [
+        "Both lines are guaranteed to be evaluated at compile time, because every argument is a constant",
+        "Only (2) is guaranteed: the initializer of a `constexpr` variable is manifestly constant-evaluated, while (1) initializes an ordinary local and may run at runtime",
+        "Neither is guaranteed: `constexpr` on a variable is only an optimization hint",
+        "Both are guaranteed only when optimization is enabled; at `-O0` both run at runtime"
+      ],
+      "answer": 1,
+      "explanation": "`constexpr` on a function only permits constant evaluation. The language requires it only in manifestly constant-evaluated contexts, such as the initializer of the `constexpr` variable `m`, which must be a constant expression or the program is ill-formed. `n` is a non-`const` automatic variable, so its initializer is ordinary code; an optimizer may fold it, but nothing requires it, and at `-O0` the call commonly stays.",
       "refs": [
         "[expr.const]",
         "[dcl.constexpr]"
+      ]
+    },
+    {
+      "id": "constant-expressions-constexpr-pointer",
+      "kind": "tricky",
+      "prompt": "A game loop exposes its frame counter through a `constexpr` pointer. Which statement about this file is right?",
+      "code": "int frames_rendered = 0;\nconstexpr int* frame_counter = &frames_rendered;\n\nvoid on_frame()   { ++*frame_counter; }         // (A)\nvoid on_restart() { frame_counter = nullptr; }  // (B)",
+      "options": [
+        "The pointer's declaration is ill-formed: `frames_rendered` is not constant, so its address is not a constant expression",
+        "Line (A) is ill-formed: `constexpr` makes the pointer a `const int*`, so the counter cannot be incremented through it",
+        "Only line (B) is ill-formed: `constexpr` adds top-level `const`, making `frame_counter` an `int* const`, while the pointed-to `int` stays modifiable",
+        "Both lines compile: on a pointer, `constexpr` only requires constant initialization and adds no `const`"
+      ],
+      "answer": 2,
+      "explanation": "`constexpr` on an object declaration makes the object itself `const`, so `frame_counter` has type `int* const`: the pointer cannot be reseated, which is why (B) fails, but `*frame_counter` is a modifiable `int`, so (A) is fine. The address of a variable with static storage duration is a valid constant expression even when the variable is not `const`; only its value would be off-limits during constant evaluation. To make the pointee read-only you must write `constexpr const int*`.",
+      "refs": [
+        "[dcl.constexpr]",
+        "[expr.const]"
       ]
     }
   ]

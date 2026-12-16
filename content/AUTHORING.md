@@ -60,6 +60,18 @@ Callouts are blockquotes whose first words are bold; use three to six in total:
 - `> **Pitfall.** ...`
 - `> **Standardese.** ...` paraphrases what the standard says and names the section.
 
+### Knowledge checks inside the article
+
+A line of its own that reads `::quiz <question-id>` shows that question from the topic's
+`quiz.json` inside the reading, as a card the reader answers before going on. Place four to six
+of them, each right after the section that teaches what it tests, never before. Leave a blank
+line before and after the directive. A question can appear once; the ones not placed in the
+article stay in the quiz view. The page lists every question at the top in a "To complete this
+topic" checklist (placed ones first, in reading order) and marks the topic complete when all are
+answered correctly. Choose for placement questions that check the idea just taught; keep the
+hardest, multi-idea ones for the quiz at the end. `::quiz` lines are removed from Markdown
+exports, so a sentence must never refer to "the question below".
+
 Plain GFM only: tables are fine; no HTML, images or footnotes. Write in your own words; do not
 copy cppreference or the standard beyond short phrases. The article is also exported as markdown
 for NotebookLM audio overviews (`/api/notebook/topic/<slug>`), so write full sentences and never
@@ -74,6 +86,15 @@ refer to "the table above".
 - `kind`: `warmup`, `tricky` or `standardese`.
 - `prompt` (inline markdown), optional `code`, `options` (3 to 5), `answer` (0-based index),
   `explanation`, `refs` (section labels).
+- Write questions as situations a working C++ programmer meets, not as definitions to recall:
+  a code review comment, a colleague's claim to check, a bug report with the code that caused
+  it, a refactor that changed behaviour, a compiler warning to explain, a choice between two
+  fixes. Name the situation in one sentence ("A reviewer flags `return std::move(result);`
+  in this factory. What does removing the `std::move` change?") and keep the domain concrete
+  (an order book, a logger, a config parser, a game loop), with real names, not `foo`/`X`.
+  Ask what actually happens, what to change, or which claim is right. Keep a few plain
+  recall questions only where the fact itself is the point (a `standardese` question that
+  names a rule).
 - Favour questions with code: what does this print, is this well-formed, what is this type, how
   many copies, is this a data race, what does the standard guarantee here. Offer "Undefined
   behavior", "Ill-formed", "Implementation-defined" or "Unspecified" as options where honest.

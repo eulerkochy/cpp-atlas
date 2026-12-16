@@ -66,6 +66,10 @@ void demo() {
 
 The one exception to "`e` is declared exactly like `auto e = expr`" is a plain array with no reference qualifier: `e` becomes an array of the same type, and its elements are copied from the source elements one by one. Ordinary `auto` would have decayed the array to a pointer.
 
+::quiz structured-bindings-copy-not-alias
+
+::quiz structured-bindings-lvalue-ref-prvalue
+
 ## Three ways to bind
 
 Which protocol is used depends only on `E`, the type of `e` with references removed, and the checks happen in this order.
@@ -87,6 +91,8 @@ class Point {
 
 > **Pitfall.** Specializing `std::tuple_size` for a type switches it to the tuple protocol even if it is an aggregate whose members would otherwise bind directly. A half-finished specialization, with `tuple_size` but no working `get`, turns a working declaration into a compile error.
 
+::quiz structured-bindings-private-member
+
 ## Names, not variables
 
 A structured binding is an alias, and the language treats it differently from a variable in several observable ways.
@@ -105,6 +111,8 @@ void demo() {
   (void)b;
 }
 ```
+
+::quiz structured-bindings-tie-alias
 
 **Bit-fields.** A binding can name a bit-field, which no reference can, because the binding is not a reference. `auto& [flags] = s;` followed by `flags = 2;` writes the bit-field `s.flags`.
 
@@ -142,6 +150,8 @@ void demo() {
 ```
 
 The usual limits of lifetime extension still apply. If the initializer is a function call that returns a reference into a temporary, such as a member function that returns `*this` by reference called on a prvalue, then `e` binds to the returned reference, no temporary is bound directly, and the bindings dangle at the end of the full-expression. The rules are the subject of reference-binding-and-temporaries.
+
+::quiz structured-bindings-lifetime
 
 ## Writing a tuple-like type
 

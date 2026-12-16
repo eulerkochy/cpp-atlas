@@ -3,16 +3,16 @@
     {
       "id": "member-functions-and-this-const-overload",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct S {\n  void f()       { std::puts(\"plain\"); }\n  void f() const { std::puts(\"const\"); }\n};\n\nvoid call(const S& s) { s.f(); }\n\nint main() {\n  S s;\n  call(s);\n  s.f();\n}",
+      "prompt": "A `PriceCache` has a mutable `lookup()` that records hit statistics and a const one that does not. In review, a colleague says the report path still updates the statistics \"because the cache object itself is not const\". What does this program print?",
+      "code": "#include <cstdio>\n\nclass PriceCache {\npublic:\n  void lookup()       { std::puts(\"lookup: mutable\"); }\n  void lookup() const { std::puts(\"lookup: const\"); }\n};\n\nvoid print_report(const PriceCache& cache) { cache.lookup(); }\n\nint main() {\n  PriceCache cache;\n  print_report(cache);\n  cache.lookup();\n}",
       "options": [
-        "`plain` then `plain`, because `s` itself is not const",
-        "`const` then `plain`",
-        "`const` then `const`",
-        "Ill-formed: the call through `const S&` is ambiguous"
+        "`lookup: mutable` then `lookup: mutable`, because `cache` was not declared const",
+        "`lookup: const` then `lookup: mutable`",
+        "`lookup: const` then `lookup: const`",
+        "Ill-formed: the call through `const PriceCache&` is ambiguous"
       ],
       "answer": 1,
-      "explanation": "The object expression in `call` is an lvalue of type `const S`, which can only bind to the implicit object parameter `const S&`, so the const overload runs. In `main`, `s` is a non-const lvalue, and `S&` is a better match than `const S&`, so the plain overload runs. What matters is the type of the expression left of the dot, not the type the object was originally declared with.",
+      "explanation": "Overload resolution looks at the expression left of the dot. Inside `print_report` that is an lvalue of type `const PriceCache`, which can only bind to the const overload's implicit object parameter `const PriceCache&`. In `main`, `cache` is a non-const lvalue, and `PriceCache&` is a better match than `const PriceCache&`, so the mutable overload runs. The colleague's claim confuses the object's declared type with the type of the expression used to reach it.",
       "refs": [
         "[over.match.funcs]",
         "[over.ics.rank]"
@@ -21,16 +21,16 @@
     {
       "id": "member-functions-and-this-rvalue-object",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "struct S {\n  int n = 0;\n  void reset() { n = 0; }\n};\n\nint main() {\n  S().reset();\n}",
+      "prompt": "A config parser normalizes keys on the temporary it gets back from `parse_entry`. A reviewer comments: \"This cannot compile: `normalize()` is non-const and you are calling it on a temporary.\" Who is right?",
+      "code": "#include <string>\n\nstruct ConfigEntry {\n  std::string key;\n  void normalize() {\n    for (char& c : key)\n      if (c >= 'A' && c <= 'Z') c += 'a' - 'A';\n  }\n};\n\nConfigEntry parse_entry(const std::string& line) { return ConfigEntry{line}; }\n\nint main() {\n  parse_entry(\"Timeout\").normalize();\n}",
       "options": [
-        "Ill-formed: an rvalue cannot bind to the non-const implicit object parameter",
-        "Well-formed",
-        "Well-formed, but modifying a temporary is undefined behavior",
-        "Ill-formed: `reset` would need an `&&` ref-qualifier"
+        "The author: it is well-formed, because a member function without a ref-qualifier accepts an rvalue object",
+        "The reviewer: an rvalue cannot bind to the non-const implicit object parameter",
+        "Neither: it compiles, but modifying a temporary is undefined behavior",
+        "The reviewer: `normalize` would need an `&&` ref-qualifier to be called on a temporary"
       ],
-      "answer": 1,
-      "explanation": "For a member function declared without a ref-qualifier, [over.match.funcs] makes an exception: an rvalue may bind to the implicit object parameter even though its type is a non-const lvalue reference. That is the rule the first option forgets. Modifying a temporary during its lifetime is perfectly defined; the temporary is simply destroyed at the end of the full-expression.",
+      "answer": 0,
+      "explanation": "For a member function declared without a ref-qualifier, [over.match.funcs] lets an rvalue bind to the implicit object parameter even though that parameter is a non-const lvalue reference. That special case is what the reviewer forgets, and it is why `std::string(\"abc\").append(\"d\")` has always compiled. Modifying a temporary during its lifetime is well defined; it is destroyed at the end of the full-expression, so the work is merely wasted here.",
       "refs": [
         "[over.match.funcs]",
         "[class.temporary]"
@@ -39,16 +39,16 @@
     {
       "id": "member-functions-and-this-static-constexpr",
       "kind": "warmup",
-      "prompt": "In C++23, this is the whole program, in one translation unit. Is it well-formed?",
-      "code": "#include <cstdio>\n\nstruct Limits {\n  static constexpr int max = 64;\n};\n\nint main() {\n  const int& r = Limits::max;   // odr-uses Limits::max\n  std::printf(\"%d\\n\", r);\n}",
+      "prompt": "A network library is built as C++23. Its header-only packet code clamps sizes with `std::min`, which takes its arguments by `const int&` and so odr-uses `max_payload`. A teammate remembers C++11 link errors and wants to add `constexpr int PacketLimits::max_payload;` to a `.cpp` file. This is the whole program. Is it well-formed without that line?",
+      "code": "#include <algorithm>\n#include <cstdio>\n\nstruct PacketLimits {\n  static constexpr int max_payload = 1400;\n};\n\nint clamp_payload(int requested) {\n  return std::min(requested, PacketLimits::max_payload);  // binds const int&\n}\n\nint main() { std::printf(\"%d\\n\", clamp_payload(9000)); }",
       "options": [
-        "Ill-formed, no diagnostic required: `max` needs a definition outside the class",
-        "Well-formed only if the compiler constant-folds `r`",
-        "Ill-formed: a reference cannot bind to a constexpr variable",
-        "Well-formed: the in-class declaration is a definition"
+        "No: ill-formed, no diagnostic required, because the odr-use needs an out-of-class definition",
+        "Only if the optimizer inlines `std::min`; at `-O0` it fails to link",
+        "Yes: since C++17 a `static constexpr` data member is implicitly inline, so the in-class declaration is a definition",
+        "No: a `const int&` parameter cannot bind to a `constexpr` variable"
       ],
-      "answer": 3,
-      "explanation": "Since C++17 a `static constexpr` data member is implicitly an inline variable, so its in-class declaration is a definition and an odr-use such as binding a reference is fine. Before C++17 the first option was correct: binding the reference odr-used `max`, and without an out-of-class definition the program typically failed to link. A plain `static const int` member is still not inline today.",
+      "answer": 2,
+      "explanation": "C++17 made every `static constexpr` data member an inline variable, so the declaration in the class is already a definition and odr-uses such as binding `std::min`'s reference parameter are fine. The first option was the correct C++11/14 answer, which is where the teammate's memory of link errors comes from. Adding the out-of-class line today is a redundant redeclaration that is deprecated. A plain `static const int` member is still not inline and would still need a definition.",
       "refs": [
         "[class.static.data]",
         "[dcl.inline]",
@@ -58,16 +58,16 @@
     {
       "id": "member-functions-and-this-star-this-lvalue",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <string>\n\nstruct Holder {\n  std::string name = \"x\";\n  static void sink(std::string&)  { std::puts(\"lvalue\"); }\n  static void sink(std::string&&) { std::puts(\"rvalue\"); }\n  void take() && { sink(name); }\n};\n\nint main() { Holder{}.take(); }",
+      "prompt": "An HTTP server added `into_payload() &&` so request bodies are moved, not copied, into the outgoing payload. A profile still shows a full string copy per request. What does this reduced program print?",
+      "code": "#include <cstdio>\n#include <string>\n\nstruct Payload {\n  Payload(const std::string&) { std::puts(\"copied\"); }\n  Payload(std::string&&)      { std::puts(\"moved\"); }\n};\n\nstruct HttpRequest {\n  std::string body = \"{\\\"id\\\": 7}\";\n  Payload into_payload() && { return Payload(body); }\n};\n\nint main() { HttpRequest{}.into_payload(); }",
       "options": [
-        "`lvalue`",
-        "`rvalue`, because `take` only runs on rvalues",
-        "Ill-formed: the call to `sink` is ambiguous",
-        "Unspecified: it depends on whether the temporary is materialized"
+        "`moved`, because `into_payload` only runs on rvalues",
+        "`moved`, because a returned expression is implicitly moved",
+        "Ill-formed: the call to the `Payload` constructor is ambiguous",
+        "`copied`"
       ],
-      "answer": 0,
-      "explanation": "The `&&` qualifier only decides which objects `take` may be called on. Inside the body, `name` is an id-expression naming a data member, which is an lvalue, exactly as in any other member function. To get `rvalue` you must write `sink(std::move(name))` or `sink(std::move(*this).name)`.",
+      "answer": 3,
+      "explanation": "The `&&` qualifier only restricts which objects `into_payload` may be called on. Inside the body `body` names a data member, which is an lvalue exactly as in any other member function, so the `const std::string&` constructor is chosen. Implicit move on return applies to named local variables and parameters, not to members, and here the returned expression is a `Payload` prvalue anyway. The fix is `Payload(std::move(body))` or `Payload(std::move(*this).body)`.",
       "refs": [
         "[expr.prim.id.unqual]",
         "[expr.prim.this]",
@@ -77,16 +77,16 @@
     {
       "id": "member-functions-and-this-complete-class",
       "kind": "tricky",
-      "prompt": "Which marked line makes this class definition ill-formed?",
-      "code": "struct S {\n  auto f() noexcept(noexcept(g())) {  // A: noexcept names g\n    return g();                        // B: body calls g\n  }\n  int g() noexcept { return 1; }\n  size_type h();                       // C: return type\n  using size_type = int;\n};",
+      "prompt": "After a reorder of a ring buffer's declarations, the compiler rejects the class. Which marked line does the error point at?",
+      "code": "class RingBuffer {\npublic:\n  auto capacity() const noexcept(noexcept(storage_size())) {  // A\n    return storage_size();                                     // B\n  }\n  size_type size() const;                                      // C\n  using size_type = unsigned;\nprivate:\n  unsigned storage_size() const noexcept { return 64; }\n};",
       "options": [
-        "A, because `g` is not declared yet",
-        "B, because `g` is not declared yet",
-        "C, because `size_type` is not declared yet",
-        "None of them; members are visible throughout the class"
+        "A, because `storage_size` is declared later in the class",
+        "B, because `storage_size` is declared later in the class",
+        "C, because `size_type` is declared later in the class",
+        "None: every member is visible throughout the class"
       ],
       "answer": 2,
-      "explanation": "Function bodies, default arguments, `noexcept` specifiers and default member initializers are complete-class contexts, where the whole class is visible, so A and B find the later `g`. A member function's return type is not such a context, so `size_type` is looked up from that point backwards and is not found, so line C is ill-formed. Line A is the tempting answer, but the `noexcept` specifier was made a complete-class context precisely so it can refer to later members.",
+      "explanation": "Function bodies, default arguments, `noexcept` specifiers and default member initializers are complete-class contexts, where the whole class is visible, so A and B find the later `storage_size`. A member function's return type is not such a context, so `size_type` is looked up only among the declarations before line C and is not found. Line A is the tempting answer, but the `noexcept` specifier is a complete-class context precisely so it can refer to later members. Moving the alias to the top of the class fixes it.",
       "refs": [
         "[class.mem]",
         "[basic.scope.class]"
@@ -95,16 +95,16 @@
     {
       "id": "member-functions-and-this-deduce-static-type",
       "kind": "tricky",
-      "prompt": "What does this C++23 program print?",
-      "code": "#include <cstdio>\n#include <type_traits>\n\nstruct Base {\n  template <class Self>\n  int which(this Self&&) {\n    return std::is_same_v<std::remove_cvref_t<Self>, Base> ? 1 : 2;\n  }\n};\nstruct Derived : Base {};\n\nint main() {\n  Derived d;\n  Base& b = d;\n  std::printf(\"%d %d\\n\", d.which(), b.which());\n}",
+      "prompt": "A colleague replaces a virtual `kind()` in a GUI widget hierarchy with a C++23 explicit object parameter, saying \"`Self` is deduced from the real object, so we no longer need virtual\". What does this program print?",
+      "code": "#include <cstdio>\n#include <type_traits>\n\nstruct Widget {\n  template <class Self>\n  const char* kind(this const Self&) {\n    return std::is_same_v<Self, Widget> ? \"widget\" : \"button\";\n  }\n};\nstruct Button : Widget {};\n\nvoid log_kind(const Widget& w) { std::puts(w.kind()); }\n\nint main() {\n  Button ok;\n  std::puts(ok.kind());\n  log_kind(ok);\n}",
       "options": [
-        "`2 2`",
-        "`1 1`",
-        "Ill-formed: an explicit object parameter cannot be a forwarding reference",
-        "`2 1`"
+        "`button` then `widget`",
+        "`button` then `button`",
+        "`widget` then `widget`",
+        "Ill-formed: an explicit object parameter cannot be a template parameter"
       ],
-      "answer": 3,
-      "explanation": "`Self` is deduced at compile time from the object expression. `d` has type `Derived`, so `Self` is `Derived&`; `b` has static type `Base`, so `Self` is `Base&`, even though it refers to a `Derived`. Deducing `this` is not a virtual dispatch mechanism, which is why `2 2` is wrong. `this Self&&` is the canonical forwarding form of an explicit object parameter.",
+      "answer": 0,
+      "explanation": "`Self` is deduced at compile time from the object expression, like any function template argument. `ok` has type `Button`, so `Self` is `Button`; inside `log_kind`, `w` has static type `const Widget`, so `Self` is `Widget` even though the object is a `Button`. Deducing `this` is not a dynamic dispatch mechanism, which is why `button` twice is wrong and the colleague's refactor changes behaviour.",
       "refs": [
         "[dcl.fct]",
         "[temp.deduct.call]"
@@ -113,16 +113,16 @@
     {
       "id": "member-functions-and-this-capture-default",
       "kind": "standardese",
-      "prompt": "In C++20, what does the lambda capture, given that `n` is a non-static data member?",
-      "code": "struct Counter {\n  int n = 0;\n  auto get() { return [=] { return n; }; }\n};",
+      "prompt": "Moving a game loop to C++20, GCC warns that implicit capture of `this` via `[=]` is deprecated in this scheduler. The lambda must keep counting frames on the original `FrameCounter`. What does `[=]` capture here, and which change keeps the behaviour and silences the warning?",
+      "code": "#include <functional>\n#include <vector>\n\nstruct FrameCounter {\n  int frames = 0;\n  void schedule(std::vector<std::function<void()>>& tasks) {\n    tasks.push_back([=] { ++frames; });\n  }\n};",
       "options": [
-        "A copy of `n`",
-        "A copy of `*this`",
-        "The `this` pointer, and this implicit capture is deprecated",
-        "Nothing: the program is ill-formed because `this` is not listed"
+        "A copy of `frames`; write `[frames]` to say so explicitly",
+        "A copy of `*this`; write `[*this]` to say so explicitly",
+        "Nothing: since C++20 the lambda is ill-formed and the warning is really an error",
+        "The `this` pointer; write `[=, this]`"
       ],
-      "answer": 2,
-      "explanation": "Naming `n` in the lambda means `(*this).n`, so what is implicitly captured is the entity `this`, and it is captured as a pointer even under a copy default. The closure therefore refers to the original object, which is why the first two options are tempting but wrong. C++20 deprecated implicitly capturing `this` through `[=]`; write `[=, this]` or `[*this]` to say which you mean.",
+      "answer": 3,
+      "explanation": "Naming `frames` in the lambda means `(*this).frames`, so what is implicitly captured is `this`, as a pointer, even under a copy default; `++frames` therefore updates the original object. C++20 deprecated that implicit capture, and `[=, this]` (ill-formed before C++20) states it explicitly with the same meaning. `[*this]` is the tempting fix but changes behaviour: it copies the object, so the original counter would never advance, and `[frames]` is ill-formed because a data member cannot be named in a simple capture.",
       "refs": [
         "[expr.prim.lambda.capture]",
         "[depr.capture.this]"
@@ -131,16 +131,16 @@
     {
       "id": "member-functions-and-this-address-type",
       "kind": "standardese",
-      "prompt": "In C++23, what is the type of `&E::get`?",
-      "code": "struct E {\n  int v = 0;\n  int get(this const E& self) { return self.v; }\n};",
+      "prompt": "A metrics exporter keeps a table of accessor pointers. `Session::bytes_sent` was rewritten in C++23 with an explicit object parameter. Which declaration of `metric` compiles?",
+      "code": "struct Session {\n  int sent = 0;\n  int bytes_sent(this const Session& self) { return self.sent; }\n};\n\n// which declaration of metric = &Session::bytes_sent; is valid?",
       "options": [
-        "`int (E::*)() const`",
-        "`int (*)(const E&)`",
-        "`int (E::*)(const E&)`",
-        "Ill-formed: the address of an explicit object member function cannot be taken"
+        "`int (Session::*metric)() const = &Session::bytes_sent;`",
+        "`int (*metric)(const Session&) = &Session::bytes_sent;`",
+        "`int (Session::*metric)(const Session&) = &Session::bytes_sent;`",
+        "None: the address of an explicit object member function cannot be taken"
       ],
       "answer": 1,
-      "explanation": "For an explicit object member function, the object parameter is an ordinary parameter, and [expr.unary.op] says that taking its address yields a pointer to function, not a pointer to member. So the type is `int (*)(const E&)` and you call it as `(&E::get)(e)`. The pointer-to-member type in the first option is what you get for the classic spelling `int get() const`.",
+      "explanation": "For an explicit object member function the object is an ordinary parameter, and [expr.unary.op] says `&Session::bytes_sent` yields a plain pointer to function, of type `int (*)(const Session&)`; you call it as `metric(session)`. The pointer-to-member type in the first option is what the classic spelling `int bytes_sent() const` would give, which is why existing tables break after such a rewrite.",
       "refs": [
         "[expr.unary.op]",
         "[dcl.fct]"

@@ -85,6 +85,10 @@ void call(D& d) {
 
 > **Standardese.** [over.match.general] defines a usable candidate as one that is selected by overload resolution and is accessible from the context of the use. Accessibility is checked on the winner; it does not remove inaccessible functions from the candidate set.
 
+::quiz access-control-and-friends-private-overload
+
+::quiz access-control-and-friends-private-override
+
 ## Protected: access through your own type
 
 `protected` is the one specifier with an extra rule. A member function or friend of `Derived` may use a protected non-static member of `Base`, but only through an object expression whose type is `Derived` or a class derived from `Derived`. It may not reach into an arbitrary `Base`, or into a sibling class that also derives from `Base`.
@@ -103,6 +107,8 @@ struct Derived : Base {
 The reasoning is that protected members belong to the derived class's own share of the object. Without the rule, any class could derive from `Base` and then read the protected state of every other `Base` it was handed. The rule applies only to non-static members; a protected static member has no object to check and is accessible by name.
 
 > **Standardese.** [class.protected] adds a check beyond the ordinary ones when a non-static member is protected in its naming class: the access must be through a pointer to, reference to, or object of the accessing class or a class derived from it, and forming a pointer to member must name that class.
+
+::quiz access-control-and-friends-protected-through-base
 
 ## Friends
 
@@ -129,6 +135,8 @@ class C : public B {
 };
 ```
 
+::quiz access-control-and-friends-not-inherited
+
 ### Hidden friends
 
 A friend function that is first declared, and usually defined, inside the class is a member of the enclosing namespace, but ordinary lookup cannot find it. Only argument-dependent lookup finds it, when one of the arguments has the class as an associated class. This is the **hidden friend** idiom, and it is the preferred way to write operators and customization functions such as `swap`.
@@ -149,6 +157,8 @@ void use(n::V a) {
 ```
 
 Hidden friends keep overload sets small. The operator is not a candidate for unrelated types, so it cannot be picked through an implicit conversion of some other argument, and diagnostics do not list it. [basic.lookup.argdep] is the rule that makes such a friend visible through its class.
+
+::quiz access-control-and-friends-hidden-friend
 
 ## Access to bases and inherited names
 

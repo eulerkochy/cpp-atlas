@@ -61,6 +61,8 @@ struct Box {
 
 > **Pitfall.** Writing `void push(T&&)` inside `template <class T> struct Box` does **not** declare a forwarding reference. By the time `push` is called on a `Box<Widget>`, `T` is already fixed to `Widget`, so `push` accepts only rvalues. Only a member function template with its own deduced parameter (`Args&&...`) forwards both lvalues and rvalues.
 
+::quiz forwarding-references-and-perfect-forwarding-q1
+
 ## The deduction exception and reference collapsing
 
 Ordinarily, template argument deduction strips top-level references from parameter patterns. Forwarding references receive a deliberate exception in `[temp.deduct.call]`:
@@ -78,6 +80,8 @@ C++ forbids writing a reference-to-reference directly in source (`int& &`), yet 
 | `std::move(w)` | xvalue | `Widget` | `Widget&&` | `Widget&&` (xvalue) |
 
 > **Mental model.** A forwarding reference uses `T` as a single-bit envelope recording whether the caller supplied an lvalue (`T = U&`) or an rvalue (`T = U`). Reference collapsing turns `T&&` into the exact parameter type needed to bind either one without copying.
+
+::quiz forwarding-references-and-perfect-forwarding-q2
 
 ## How std::forward and std::forward_like work
 
@@ -109,6 +113,10 @@ decltype(auto) extract(Self&& owner) {
 
 If `owner` is a `Holder&&`, `extract` yields `std::string&&`; if `owner` is `const Holder&&`, it yields `const std::string&&`; if `owner` is `const Holder&`, it yields `const std::string&`.
 
+::quiz forwarding-references-and-perfect-forwarding-missing-forward
+
+::quiz forwarding-references-and-perfect-forwarding-q5
+
 ## Variadic forwarding and universal traps
 
 Real factory wrappers combine forwarding references with parameter packs (`template <class... Args> auto make(Args&&... args) { return Target(std::forward<Args>(args)...); }`). Three sharp pitfalls arise in practice:
@@ -117,7 +125,9 @@ Real factory wrappers combine forwarding references with parameter packs (`templ
 2. **Non-deduced braced-init-lists:** Calling `relay({1, 2, 3})` fails to deduce `T`. Unlike `auto x = {1, 2, 3};` (which has a special rule deducing `std::initializer_list<int>`), a braced-init-list is a non-deduced context for template parameter `T` (`[temp.deduct.call]`).
 3. **Double forwarding:** Never call `std::forward<T>(arg)` twice on the same parameter in sequence. The first forwarded call may steal `arg`'s resources when the caller passed an rvalue, leaving the second call reading a moved-from object.
 
-> **Standardese.** Under `[temp.deduct.call]`, a braced-init-list `{...}` matches a function template parameter only if that parameter explicitly names `std::initializer_list<U>` or an array/aggregate pattern—never a bare forwarding parameter `T&&`.
+> **Standardese.** Under `[temp.deduct.call]`, a braced-init-list `{...}` matches a function template parameter only if that parameter (ignoring references and cv-qualifiers) is `std::initializer_list<U>` or an array `U[N]`—never a bare forwarding parameter `T&&`.
+
+::quiz forwarding-references-and-perfect-forwarding-q4
 
 ## What to remember
 

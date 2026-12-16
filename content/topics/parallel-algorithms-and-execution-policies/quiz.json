@@ -3,16 +3,16 @@
     {
       "id": "parallel-algorithms-accumulate-policy",
       "kind": "warmup",
-      "prompt": "Is this function well-formed?",
-      "code": "#include <execution>\n#include <numeric>\n#include <vector>\n\nint total(const std::vector<int>& v) {\n  return std::accumulate(std::execution::par, v.begin(), v.end(), 0);\n}",
+      "prompt": "Nightly billing is slow, and a colleague's pull request adds `std::execution::par` to the invoice total, saying \"the library parallelizes it when it can\". What happens when the branch is built?",
+      "code": "#include <execution>\n#include <numeric>\n#include <vector>\n\nlong long invoice_total(const std::vector<long long>& line_cents) {\n  return std::accumulate(std::execution::par, line_cents.begin(), line_cents.end(), 0LL);\n}",
       "options": [
-        "Yes, and it runs in parallel if the library supports it",
-        "Yes, but the policy is ignored",
-        "Yes, but the result is unspecified because addition is reordered",
-        "No: `std::accumulate` has no execution-policy overload, so it is ill-formed"
+        "It compiles and runs in parallel when the library has a threading backend",
+        "It compiles, but the policy is ignored because `accumulate` is a left fold",
+        "It compiles, but the total is unspecified because the additions may be reordered",
+        "It does not compile: `std::accumulate` has no execution-policy overload; use `std::reduce`"
       ],
       "answer": 3,
-      "explanation": "`std::accumulate` is defined as a strict left fold, which cannot be split across threads, so the standard gives it no policy overload. With four arguments the only candidate is `accumulate(first, last, init, op)`, and deduction fails because the first two arguments have different types. The parallel equivalent is `std::reduce(std::execution::par, v.begin(), v.end(), 0)`.",
+      "explanation": "`std::accumulate` is a strict left fold, which cannot be split across threads, so the standard gives it no policy overload. With four arguments the only candidate is `accumulate(first, last, init, op)`, and deduction fails because the policy and the iterator would both have to be `InputIt`. The tempting reading that the policy is quietly ignored describes what libstdc++ does without TBB for algorithms that do have the overload, not this one. The parallel replacement is `std::reduce(std::execution::par, line_cents.begin(), line_cents.end(), 0LL)`.",
       "refs": [
         "[accumulate]",
         "[reduce]"
@@ -21,16 +21,16 @@
     {
       "id": "parallel-algorithms-push-back-race",
       "kind": "warmup",
-      "prompt": "What is the behavior of this function, assuming `v` contains several even numbers?",
-      "code": "#include <algorithm>\n#include <execution>\n#include <vector>\n\nstd::vector<int> evens(const std::vector<int>& v) {\n  std::vector<int> out;\n  std::for_each(std::execution::par, v.begin(), v.end(), [&](int x) {\n    if (x % 2 == 0) out.push_back(x);\n  });\n  return out;\n}",
+      "prompt": "This log filter collects error lines with `std::execution::par`. The author points out that it has passed CI for months (GCC, no TBB installed). What should the reviewer say?",
+      "code": "#include <algorithm>\n#include <execution>\n#include <string>\n#include <vector>\n\nstd::vector<std::string> errors_only(const std::vector<std::string>& lines) {\n  std::vector<std::string> out;\n  std::for_each(std::execution::par, lines.begin(), lines.end(),\n                [&](const std::string& line) {\n                  if (line.starts_with(\"ERROR\")) out.push_back(line);\n                });\n  return out;\n}",
       "options": [
-        "Undefined behavior: concurrent `push_back` calls are a data race",
-        "Well-defined; only the order of `out` is unspecified",
-        "Well-defined: the library serializes calls that touch the same container",
-        "Well-defined, because a library may always run `par` sequentially"
+        "Undefined behavior: under `par`, concurrent `push_back` calls on `out` are a data race; CI passes only because that build runs serially",
+        "Correct; only the order of the lines in `out` is unspecified",
+        "Correct: the library serializes element access functions that touch the same container",
+        "Correct, because the library may always run `par` sequentially, so the code is valid"
       ],
       "answer": 0,
-      "explanation": "Under `par`, element access functions may run concurrently on different threads, and the library adds no synchronization; avoiding data races is the caller's job. Two concurrent `push_back` calls on one vector are a data race, so the behavior is undefined. The last option is tempting because libstdc++ without TBB does run this serially, but the program's validity is judged against what the policy permits, not what one library happens to do.",
+      "explanation": "Under `par`, element access functions may run concurrently on several threads and the library adds no synchronization, so avoiding data races is the caller's job. Two concurrent `push_back` calls on one vector are a data race, which is undefined behavior. The last option is tempting because libstdc++ without TBB really does run this on one thread, but validity is judged against what the policy permits, and the same code races as soon as the build picks up TBB or moves to libc++. A sequential `std::copy_if` into `std::back_inserter(out)` does this job correctly.",
       "refs": [
         "[algorithms.parallel.exec]",
         "[intro.races]"
@@ -39,16 +39,16 @@
     {
       "id": "parallel-algorithms-seq-exception",
       "kind": "warmup",
-      "prompt": "What happens when this program runs?",
-      "code": "#include <algorithm>\n#include <cstdio>\n#include <execution>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3};\n  try {\n    std::for_each(std::execution::seq, v.begin(), v.end(),\n                  [](int) { throw 42; });\n  } catch (int) {\n    std::puts(\"caught\");\n  }\n}",
+      "prompt": "Bug report: the config validator now aborts on a bad entry instead of logging \"invalid config\". The only change was adding `std::execution::seq` \"to make the sequential intent explicit\". What happens when an entry is empty?",
+      "code": "#include <algorithm>\n#include <cstdio>\n#include <execution>\n#include <stdexcept>\n#include <string>\n#include <vector>\n\nvoid validate(const std::vector<std::string>& entries) {\n  try {\n    std::for_each(std::execution::seq, entries.begin(), entries.end(),\n                  [](const std::string& e) {\n                    if (e.empty()) throw std::invalid_argument(\"empty entry\");\n                  });\n  } catch (const std::invalid_argument&) {\n    std::puts(\"invalid config\");\n  }\n}",
       "options": [
-        "It prints `caught`, because `seq` runs on the calling thread",
-        "An `std::exception_list` is thrown and not caught by `catch (int)`",
-        "`std::terminate` is called",
+        "It prints `invalid config`, because `seq` runs on the calling thread",
+        "An exception list wrapping the `invalid_argument` is thrown, so the `catch` does not match",
+        "`std::terminate` is called; the `catch` block is never reached",
         "The behavior is undefined"
       ],
       "answer": 2,
-      "explanation": "For all four standard execution policies, an element access function that exits via an uncaught exception causes `std::terminate` to be called, and `seq` is no exception. The `try` block never sees the `int`. `exception_list` was the design of the Parallelism TS and is not in the standard. Without the policy argument, the exception would propagate and `caught` would be printed.",
+      "explanation": "For every standard execution policy, an element access function that exits via an uncaught exception causes `std::terminate` to be called, and `seq` is no exception. The exception never reaches the `try` block, so the change from the policy-free overload, which propagates the exception, is exactly the regression. The exception-list design belonged to the Parallelism TS and is not in the standard. The fix is to drop the policy, or to catch inside the lambda and record the failure.",
       "refs": [
         "[algorithms.parallel.exceptions]",
         "[execpol.seq]"
@@ -57,16 +57,16 @@
     {
       "id": "parallel-algorithms-reduce-minus",
       "kind": "tricky",
-      "prompt": "What does the standard say about the value returned?",
-      "code": "#include <functional>\n#include <numeric>\n#include <vector>\n\nint f() {\n  std::vector<int> v{1, 2, 3};\n  return std::reduce(v.begin(), v.end(), 10, std::minus<>{});\n}",
+      "prompt": "A refactor of the account ledger replaced `std::accumulate` with `std::reduce` \"because reduce is the modern, faster one\". No execution policy was added. What does the standard say about the balance this returns?",
+      "code": "#include <functional>\n#include <numeric>\n#include <vector>\n\nint closing_balance(int opening, const std::vector<int>& debits) {\n  // debits == {1, 2, 3}, opening == 10 in the failing test\n  return std::reduce(debits.begin(), debits.end(), opening, std::minus<>{});\n}",
       "options": [
-        "It is 4, because no execution policy was given",
-        "It is unspecified, because `reduce` may regroup and reorder the operands",
-        "It is undefined behavior",
-        "It is ill-formed, because `std::minus` is not associative"
+        "It is `4`, because without a policy `reduce` folds left like `accumulate`",
+        "It is unspecified, because `reduce` may group and reorder the operands, including `opening`",
+        "The behavior is undefined, because `std::minus` is not associative",
+        "It is ill-formed, because `reduce` requires an associative operation"
       ],
       "answer": 1,
-      "explanation": "`std::reduce` is specified as a generalized sum, which may group and order the operands, including `init`, arbitrarily, even without an execution policy. Subtraction is neither associative nor commutative, so different groupings give different values; the result is one of them, not undefined behavior. Nothing checks associativity at compile time. `std::accumulate` would guarantee `((10 - 1) - 2) - 3`, which is 4.",
+      "explanation": "`std::reduce` computes a generalized sum, which may group and order the operands, `init` included, in any way, even in the overload without a policy; libstdc++ regroups once the range has a few more elements. Subtraction is neither associative nor commutative, so different groupings give different balances; the result is one of them, not undefined behavior, and nothing checks associativity at compile time. `std::accumulate` guarantees `((10 - 1) - 2) - 3`, which is 4, so the refactor changed behaviour. The right parallel form is to reduce the debits with `std::plus<>` and subtract the sum from `opening`.",
       "refs": [
         "[reduce]",
         "[numerics.defns]"
@@ -75,16 +75,16 @@
     {
       "id": "parallel-algorithms-seq-order",
       "kind": "tricky",
-      "prompt": "Does the standard guarantee that `order` is `{0, 1, 2, 3}` after this call?",
-      "code": "#include <algorithm>\n#include <execution>\n#include <vector>\n\nstd::vector<int> visit() {\n  std::vector<int> idx{0, 1, 2, 3};\n  std::vector<int> order;\n  std::for_each(std::execution::seq, idx.begin(), idx.end(),\n                [&](int i) { order.push_back(i); });\n  return order;\n}",
+      "prompt": "The game loop applies queued player commands with `std::execution::seq` and records them for replay. A colleague asks whether the replay log is guaranteed to match the queue order. Does the standard guarantee that `log` is `{0, 1, 2, 3}`?",
+      "code": "#include <algorithm>\n#include <execution>\n#include <vector>\n\nstd::vector<int> apply_commands() {\n  std::vector<int> queue{0, 1, 2, 3};   // command ids, in arrival order\n  std::vector<int> log;\n  std::for_each(std::execution::seq, queue.begin(), queue.end(),\n                [&](int id) { log.push_back(id); });\n  return log;\n}",
       "options": [
-        "Yes: `seq` means sequential, in order",
-        "No: each element is visited exactly once, but in an unspecified order",
-        "No: it is a data race, so the behavior is undefined",
+        "Yes: `seq` means sequential, so first to last",
+        "No: the calls are a data race on `log`, so the behavior is undefined",
+        "No: every command is visited once on the calling thread, but in an unspecified order",
         "Yes, because `for_each` always proceeds from first to last"
       ],
-      "answer": 1,
-      "explanation": "With `sequenced_policy`, all invocations happen on the calling thread and do not overlap, so there is no data race. But they are only indeterminately sequenced: the policy overload of `for_each` does not promise the first-to-last order that the non-policy overload does. Every implementation tested visits in order, but that is not guaranteed.",
+      "answer": 2,
+      "explanation": "With `sequenced_policy`, all invocations happen on the calling thread and never overlap, so there is no data race on `log`. But they are only indeterminately sequenced: the policy overload of `for_each` drops the first-to-last guarantee that the overload without a policy gives. Every implementation tested visits in order, which is why the first option is tempting, but the replay code should call `std::for_each(queue.begin(), queue.end(), ...)` or use a plain loop.",
       "refs": [
         "[algorithms.parallel.exec]",
         "[alg.foreach]"
@@ -93,16 +93,16 @@
     {
       "id": "parallel-algorithms-mutex-par-unseq",
       "kind": "tricky",
-      "prompt": "What is the behavior of this function?",
-      "code": "#include <algorithm>\n#include <execution>\n#include <mutex>\n#include <vector>\n\nint sum(const std::vector<int>& v) {\n  std::mutex m;\n  int total = 0;\n  std::for_each(std::execution::par_unseq, v.begin(), v.end(), [&](int x) {\n    std::lock_guard<std::mutex> lock(m);\n    total += x;\n  });\n  return total;\n}",
+      "prompt": "This histogram update was correct under `std::execution::par`. A performance pass switches it to `par_unseq` \"so the compiler can vectorize it too\", and keeps the mutex. What is the behavior now?",
+      "code": "#include <algorithm>\n#include <array>\n#include <execution>\n#include <mutex>\n#include <vector>\n\nstd::array<int, 16> latency_histogram(const std::vector<int>& bucket_of_request) {\n  std::array<int, 16> hist{};\n  std::mutex m;\n  std::for_each(std::execution::par_unseq, bucket_of_request.begin(),\n                bucket_of_request.end(), [&](int bucket) {\n                  std::lock_guard<std::mutex> lock(m);\n                  ++hist[bucket];\n                });\n  return hist;\n}",
       "options": [
-        "Well-defined: the mutex prevents the data race",
-        "Guaranteed to deadlock",
-        "Undefined behavior: mutex locking is vectorization-unsafe and may not be called under `par_unseq`",
-        "Well-defined, but slower than a plain loop"
+        "Well-defined: the mutex still prevents the data race",
+        "Well-defined but slower, because locking defeats vectorization",
+        "Guaranteed to deadlock as soon as two invocations interleave",
+        "Undefined behavior: locking a mutex is vectorization-unsafe and may not be called under `par_unseq`"
       ],
-      "answer": 2,
-      "explanation": "Under `par_unseq`, invocations on the same thread may be interleaved, so one thread could start a second `lock()` before the first invocation unlocks, deadlocking against itself. The standard therefore forbids calling vectorization-unsafe functions, those that synchronize with another invocation, from element access functions under the unsequenced policies, and violating that is undefined behavior rather than a guaranteed deadlock. With `par`, the same code would be well-defined.",
+      "answer": 3,
+      "explanation": "Under `par_unseq`, invocations on the same thread may be interleaved, so a thread could reach a second `lock()` before the first invocation unlocks and wait on itself. The standard therefore forbids calling vectorization-unsafe functions, those that synchronize with another invocation, from element access functions under the unsequenced policies. Breaking that rule is undefined behavior, not a guaranteed deadlock, and it is not merely a performance problem. Keep `par` with the mutex, or use atomic increments, which are allowed.",
       "refs": [
         "[algorithms.parallel.exec]",
         "[execpol.parunseq]"
@@ -111,15 +111,15 @@
     {
       "id": "parallel-algorithms-unseq-meaning",
       "kind": "standardese",
-      "prompt": "Which policy permits element access functions to be interleaved, but only on the calling thread?",
+      "prompt": "A brightness pass in a renderer touches state that only the render thread may access, so its callbacks must stay on the calling thread. Each pixel's update is independent and takes no locks, and the team wants the library to be free to vectorize. Which policy grants exactly that permission?",
       "options": [
-        "`std::execution::unseq`",
         "`std::execution::seq`",
+        "`std::execution::unseq`",
         "`std::execution::par`",
         "`std::execution::par_unseq`"
       ],
-      "answer": 0,
-      "explanation": "`unsequenced_policy`, added in C++20, keeps all invocations on the calling thread but leaves them unsequenced with respect to each other, which allows vectorization. `par_unseq` also allows interleaving but adds multiple threads. `seq` and `par` both keep invocations on one thread indeterminately sequenced, meaning they never overlap.",
+      "answer": 1,
+      "explanation": "`unsequenced_policy`, added in C++20, keeps every invocation on the calling thread but leaves invocations unsequenced with respect to each other, which permits vectorization. `par_unseq` also permits interleaving but may move calls to other threads, which breaks the render-thread requirement. `seq` and `par` keep invocations on any one thread indeterminately sequenced, meaning they never overlap, so neither grants the permission to vectorize.",
       "refs": [
         "[execpol.unseq]",
         "[algorithms.parallel.exec]"
@@ -128,15 +128,15 @@
     {
       "id": "parallel-algorithms-bad-alloc",
       "kind": "standardese",
-      "prompt": "A parallel algorithm needs temporary memory to parallelize and cannot obtain it. What does the standard say happens?",
+      "prompt": "A batch job sorts a huge trade file with `std::sort(std::execution::par, ...)` and the default comparison. In review, one engineer wants a `catch (const std::bad_alloc&)` around the call to retry with a smaller batch; another says that is pointless because exceptions under a policy always call `std::terminate`. Which is right per the standard?",
       "options": [
-        "`std::terminate` is called",
-        "It throws `std::bad_alloc`",
-        "It falls back to sequential execution",
-        "The behavior is undefined"
+        "The first: if the temporary memory needed for parallelization is unavailable, the algorithm throws `std::bad_alloc`, which the `catch` can handle",
+        "The second: any exception during a parallel algorithm calls `std::terminate`",
+        "Neither: the algorithm falls back to sequential execution when memory is short",
+        "Neither: running out of temporary memory is undefined behavior"
       ],
-      "answer": 1,
-      "explanation": "[algorithms.parallel.exceptions] makes this the one exception a parallel algorithm itself may throw: if temporary memory resources required for parallelization are unavailable, it throws `std::bad_alloc`. The `std::terminate` rule applies to exceptions escaping element access functions, which are your callbacks and the element operations, not to the algorithm's own allocation.",
+      "answer": 0,
+      "explanation": "[algorithms.parallel.exceptions] makes this the one exception a parallel algorithm itself may throw: if temporary memory resources are required for parallelization and none are available, it throws `std::bad_alloc`. The `std::terminate` rule covers exceptions that escape element access functions, meaning your callbacks and the element operations, not the algorithm's own allocation. With the default comparison of the trade records nothing else throws, so the `catch` is meaningful.",
       "refs": [
         "[algorithms.parallel.exceptions]"
       ]

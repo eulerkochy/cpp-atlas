@@ -3,16 +3,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-rename-key",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<int, std::string> m{{1, \"a\"}, {2, \"b\"}};\n  auto nh = m.extract(1);\n  nh.key() = 3;\n  m.insert(std::move(nh));\n  for (const auto& [k, v] : m) std::cout << k << v << ' ';\n  std::cout << '\\n';\n}",
+      "prompt": "An order book stores resting asks by price. On a price amendment the code below moves `ord-7` from 101 to 105, and a reviewer comments: \"you can't assign to a map key, this won't build.\" What does the program actually do?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<int, std::string> asks{{101, \"ord-7\"}, {103, \"ord-9\"}};\n  auto nh = asks.extract(101);   // amend ord-7: 101 -> 105\n  nh.key() = 105;\n  asks.insert(std::move(nh));\n  for (const auto& [price, id] : asks) std::cout << price << ':' << id << ' ';\n  std::cout << '\\n';\n}",
       "options": [
-        "`1a 2b `",
-        "`3a 2b `",
-        "`2b 3a `",
-        "Ill-formed: a map key is const and cannot be modified"
+        "Fails to compile, as the reviewer says: `key()` returns `const int&` because map keys are const",
+        "Prints `103:ord-9 105:ord-7 `",
+        "Prints `105:ord-7 103:ord-9 `: the node goes back into the slot it was extracted from",
+        "Compiles, but changing a key the map once ordered is undefined behavior"
       ],
-      "answer": 2,
-      "explanation": "A node handle exposes the key as a mutable `key_type&`, which is the only way to change a map key without copying. After the key becomes 3, `insert` links the node at the position for 3, so iteration visits 2 and then 3. The key being `const` inside the map is why the last option is tempting, but the handle sits outside the map.",
+      "answer": 1,
+      "explanation": "A map node handle's `key()` returns a non-const `key_type&`, which is exactly how a key is changed without copying the element. Inside the map the key is const; once extracted, the node belongs to the handle and can be edited. `insert` then links the node at the position for 105, so iteration visits 103 first. Nothing is undefined, because the node is not in any container while its key changes.",
       "refs": [
         "[container.node]",
         "[associative.reqmts]"
@@ -21,16 +21,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-plain-vs-transparent",
       "kind": "warmup",
-      "prompt": "Which line is ill-formed in C++20?",
-      "code": "#include <map>\n#include <string>\n#include <string_view>\nusing namespace std::literals;\n\nvoid f() {\n  std::map<std::string, int> plain;\n  std::map<std::string, int, std::less<>> open;\n  plain.find(\"abc\");     // (1)\n  plain.find(\"abc\"sv);   // (2)\n  open.find(\"abc\"sv);    // (3)\n  open.find(\"abc\");      // (4)\n}",
+      "prompt": "A refactor changed `ConfigRegistry::lookup` to take `std::string_view` so callers stop building strings, and the `find` call stopped compiling (C++20). Which fix restores the build and keeps the goal of not building a `std::string` per lookup?",
+      "code": "#include <map>\n#include <string>\n#include <string_view>\n\nstruct Setting { std::string value; };\n\nclass ConfigRegistry {\n  std::map<std::string, Setting> settings_;\npublic:\n  // was: const Setting* lookup(const std::string& name) const\n  const Setting* lookup(std::string_view name) const {\n    auto it = settings_.find(name);   // error: no matching function\n    return it == settings_.end() ? nullptr : &it->second;\n  }\n};",
       "options": [
-        "(1)",
-        "(2)",
-        "(3)",
-        "(4)"
+        "Call `settings_.find(std::string(name))`",
+        "Call `settings_.find(name.data())`, which converts implicitly",
+        "Include `<functional>`, which declares the `string_view` overload of `std::less<std::string>`",
+        "Declare the member as `std::map<std::string, Setting, std::less<>>`"
       ],
-      "answer": 1,
-      "explanation": "With `std::less<std::string>`, `find` takes a `const std::string&`. A `const char*` converts implicitly to `std::string`, so (1) compiles, though it builds a temporary. A `string_view` does not convert implicitly to `std::string`, so (2) has no viable overload. Lines (3) and (4) use the transparent `std::less<>`, which enables the template overload of `find`.",
+      "answer": 3,
+      "explanation": "`std::less<>` is transparent, so the map gains a template `find` that compares the `string_view` with stored strings directly and builds no temporary. With the default `std::less<std::string>`, `find` takes only `const std::string&`, and `string_view` does not convert implicitly to `std::string`, hence the error. The first option compiles but allocates on every lookup, which undoes the refactor. The second also builds a temporary string, and is wrong besides when the view is not null-terminated.",
       "refs": [
         "[associative.reqmts]"
       ]
@@ -38,16 +38,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-merge-duplicates",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<int, std::string> m1{{1, \"a\"}, {2, \"b\"}};\n  std::map<int, std::string> m2{{2, \"X\"}, {3, \"c\"}};\n  m1.merge(m2);\n  for (const auto& [k, v] : m1) std::cout << k << v << ' ';\n  std::cout << \"| \";\n  for (const auto& [k, v] : m2) std::cout << k << v << ' ';\n  std::cout << '\\n';\n}",
+      "prompt": "A warehouse service folds an incoming stock feed into its inventory with `merge`. A colleague expects the feed's quantities to win where both have the same SKU. What does this print?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<std::string, int> stock{{\"bolt\", 40}, {\"nut\", 100}};\n  std::map<std::string, int> feed{{\"nut\", 75}, {\"washer\", 300}};\n  stock.merge(feed);\n  for (const auto& [sku, qty] : stock) std::cout << sku << '=' << qty << ' ';\n  std::cout << \"| \";\n  for (const auto& [sku, qty] : feed) std::cout << sku << '=' << qty << ' ';\n  std::cout << '\\n';\n}",
       "options": [
-        "`1a 2X 3c | `, because the source overwrites",
-        "`1a 2b | 2X 3c `, because merge stops at the first duplicate",
-        "`1a 2b 3c | `, because the duplicate is destroyed",
-        "`1a 2b 3c | 2X `"
+        "`bolt=40 nut=100 washer=300 | nut=75 `",
+        "`bolt=40 nut=75 washer=300 | `, because the feed overwrites",
+        "`bolt=40 nut=100 washer=300 | `, because the duplicate is destroyed",
+        "`bolt=40 nut=100 | nut=75 washer=300 `, because merge stops at the first duplicate"
       ],
-      "answer": 3,
-      "explanation": "`merge` moves every node whose key is not already present and leaves the others in the source. Key 2 exists in `m1`, so that element stays in `m2` and `m1` keeps its own value `b`. Nothing is overwritten and nothing is destroyed, and merging continues past the duplicate.",
+      "answer": 0,
+      "explanation": "`merge` transfers every node whose key is not already in the destination and leaves the rest in the source. `nut` already exists in `stock`, so `stock` keeps 100 and the feed's `nut=75` stays in `feed`. Nothing is overwritten or destroyed, and the merge carries on past the duplicate to move `washer`. If the feed should win, extract and reinsert explicitly or use `insert_or_assign`.",
       "refs": [
         "[associative.reqmts]",
         "[container.node]"
@@ -56,16 +56,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-failed-insert",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <set>\n\nint main() {\n  std::set<int> s{1, 2};\n  auto nh = s.extract(1);\n  s.insert(1);\n  auto r = s.insert(std::move(nh));\n  std::cout << r.inserted << r.node.empty() << *r.position << '\\n';\n}",
+      "prompt": "During re-authentication a session service parks a user's node, and a fresh login re-adds the same name before the node is put back. What does this print?",
+      "code": "#include <iostream>\n#include <set>\n#include <string>\n\nint main() {\n  std::set<std::string> active{\"alice\", \"bob\"};\n  auto parked = active.extract(\"alice\");   // park during re-auth\n  active.insert(\"alice\");                  // a fresh login re-adds alice\n  auto r = active.insert(std::move(parked));\n  std::cout << r.inserted << ' ' << r.node.empty() << ' ' << *r.position << '\\n';\n}",
       "options": [
-        "`111`",
-        "`012`",
-        "`011`",
-        "`001`"
+        "`1 1 alice`",
+        "`0 1 alice`, because the failed insertion destroys the parked node",
+        "`0 0 alice`",
+        "Undefined behavior: a duplicate key was inserted into a set"
       ],
-      "answer": 3,
-      "explanation": "Key 1 was inserted again before the node came back, so the second insertion fails: `inserted` is false and `position` refers to the existing element, whose value is 1. The returned `node` still owns the element that was not inserted, so `empty()` is false. That is the point of `insert_return_type`: a failed insertion does not destroy the element you extracted.",
+      "answer": 2,
+      "explanation": "The second insertion of `alice` fails because an equivalent key is present: `inserted` is false and `position` points at the element that blocked it. The returned `node` takes over the element that was not inserted, so it is not empty. That is the reason `insert_return_type` carries a node handle; a failed insertion never silently destroys the element you extracted. Inserting a duplicate into a unique container is a well-defined failure, not undefined behavior.",
       "refs": [
         "[container.insert.return]",
         "[associative.reqmts]"
@@ -74,16 +74,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-reference-after-reinsert",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<int, std::string> m{{1, \"a\"}};\n  std::string& r = m.at(1);\n  auto nh = m.extract(1);\n  m.insert(std::move(nh));\n  r += \"!\";\n  std::cout << m.at(1) << '\\n';\n}",
+      "prompt": "A logger caches a `std::string&` to a channel's name. A maintenance routine then renumbers the channel with extract and insert, and a reviewer flags the later `name += \"-v2\"` as a dangling reference. Who is right?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n\nint main() {\n  std::map<int, std::string> channels{{7, \"audit\"}};\n  std::string& name = channels.at(7);   // cached by the logger\n  auto nh = channels.extract(7);\n  nh.key() = 8;                          // renumber the channel\n  channels.insert(std::move(nh));\n  name += \"-v2\";\n  std::cout << channels.at(8) << '\\n';\n}",
       "options": [
-        "`a!`",
-        "`a`, because extraction copied the element",
-        "Undefined behavior, because `extract` invalidated `r`",
-        "Ill-formed"
+        "The reviewer: `extract` invalidates every reference to the element, so this is undefined behavior",
+        "The code: it is well-defined and prints `audit-v2`",
+        "Neither: it prints `audit`, because the reinserted node holds a copy of the string",
+        "The reviewer, because the key changed: references survive reinsertion only when the node returns under the same key"
       ],
-      "answer": 0,
-      "explanation": "Extraction invalidates only iterators to the element; pointers and references to it stay valid, and they may not be used while a node handle owns the element. Once the element is inserted again, they are usable and refer to the same object, so `r += \"!\"` modifies it. The program would have undefined behavior only if `r` were used between the `extract` and the `insert`.",
+      "answer": 1,
+      "explanation": "Extraction invalidates iterators to the element but not pointers or references; those may not be used while a node handle owns the element, and become usable again once it is inserted into a container. The node, and the string inside it, never moves, so `name` refers to the same object now stored under key 8. Changing the key through the handle does not matter. The code would have undefined behavior only if `name` were used between `extract` and `insert`.",
       "refs": [
         "[container.node]",
         "[associative.reqmts]"
@@ -92,16 +92,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-heterogeneous-erase",
       "kind": "tricky",
-      "prompt": "In C++23, what is the status of this program?",
-      "code": "#include <iostream>\n#include <map>\n#include <string>\n#include <string_view>\nusing namespace std::literals;\n\nint main() {\n  std::map<std::string, int, std::less<>> m{{\"abc\", 1}};\n  std::cout << m.erase(\"abc\"sv) << '\\n';\n}",
+      "prompt": "A colleague claims that even with `std::less<>` you must write `routes.erase(std::string(path))`, because only the lookup functions take a foreign key type. Building as C++23 with g++-16 (libstdc++), what happens?",
+      "code": "#include <iostream>\n#include <map>\n#include <string>\n#include <string_view>\n\nint main() {\n  std::map<std::string, int, std::less<>> routes{{\"/health\", 1}, {\"/orders\", 2}};\n  std::string_view path = \"/health\";\n  std::cout << routes.erase(path) << ' ' << routes.size() << '\\n';\n}",
       "options": [
-        "Ill-formed: `erase` takes only a key or an iterator",
-        "Well-formed and prints `1`",
-        "Undefined behavior: the key types differ",
-        "Well-formed, but it prints `0` because `string_view` never equals `string`"
+        "Ill-formed, as claimed: `erase` takes only `const key_type&` or an iterator",
+        "It compiles because `string_view` converts implicitly to `std::string`, and a temporary key is built",
+        "It compiles and prints `0 2`: a `string_view` never compares equal to a stored `std::string`",
+        "It compiles and prints `1 1`: C++23 added a heterogeneous `erase` for transparent comparators"
       ],
-      "answer": 1,
-      "explanation": "C++23 (P2077) added a template `erase(K&&)` overload to the associative containers, enabled when the comparator is transparent. In C++20 the call would be ill-formed, which is why the first option is tempting. The view compares equal to the stored string by value, so one element is erased. Some library versions, such as libc++ 21, did not yet implement it.",
+      "answer": 3,
+      "explanation": "C++23 (P2077) added template overloads `erase(K&&)` and `extract(K&&)` to the associative containers, enabled when the comparator is transparent and the argument does not convert to an iterator. The colleague describes C++20, where this call really is ill-formed. The second option is wrong because the conversion from `string_view` to `std::string` is explicit. Library support lags: libc++ 21 does not yet provide these overloads.",
       "refs": [
         "[associative.reqmts]"
       ]
@@ -109,16 +109,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-empty-node-insert",
       "kind": "standardese",
-      "prompt": "What does the standard say this program prints?",
-      "code": "#include <iostream>\n#include <set>\n\nint main() {\n  std::set<int> s{1, 2};\n  std::set<int>::node_type empty;\n  auto r = s.insert(std::move(empty));\n  std::cout << r.inserted << (r.position == s.end()) << r.node.empty() << '\\n';\n}",
+      "prompt": "A scheduler moves a job between sets with `running.insert(pending.extract(id))`. In review someone asks what happens when `id` is not in `pending`. What does the standard say this prints?",
+      "code": "#include <iostream>\n#include <set>\n\nint main() {\n  std::set<int> pending{10, 11};\n  std::set<int> running{20};\n  auto r = running.insert(pending.extract(42));   // job 42 is not pending\n  std::cout << r.inserted << (r.position == running.end()) << r.node.empty()\n            << ' ' << running.size() << '\\n';\n}",
       "options": [
-        "Undefined behavior: an empty node handle has no key to compare",
-        "`111`",
-        "`011`",
-        "`000`"
+        "`011 1`",
+        "Undefined behavior: inserting an empty node handle reads a key that does not exist",
+        "`111 1`, because inserting nothing counts as success",
+        "Nothing: `extract` throws `std::out_of_range` for a missing key, as `at` does"
       ],
-      "answer": 2,
-      "explanation": "Inserting an empty node handle is specified: it has no effect and returns `inserted == false`, `position == end()` and an empty `node`. It is the accessors `key()`, `value()` and `get_allocator()` on an empty handle that are undefined. `111` is tempting for those who expect a successful no-op to report success.",
+      "answer": 0,
+      "explanation": "`extract` with an absent key returns an empty node handle, and inserting an empty handle is specified to have no effect: `inserted` is false, `position` is `end()`, and `node` is empty. What is undefined on an empty handle is calling `key()`, `value()`, `mapped()` or `get_allocator()`, which is why the second option is tempting; `insert` itself checks for emptiness. `extract` never throws for a missing key.",
       "refs": [
         "[container.insert.return]",
         "[associative.reqmts]"
@@ -127,16 +127,16 @@
     {
       "id": "node-handles-and-heterogeneous-lookup-pmr-node-transfer",
       "kind": "standardese",
-      "prompt": "What is the status of the transfer of a node between these two maps?",
-      "code": "#include <map>\n#include <memory_resource>\n\nint main() {\n  char b1[1024], b2[1024];\n  std::pmr::monotonic_buffer_resource r1(b1, sizeof b1), r2(b2, sizeof b2);\n  std::pmr::map<int, int> a(&r1), b(&r2);\n  b[1] = 1;\n  a.insert(b.extract(b.begin()));\n}",
+      "prompt": "When a level ends, a game moves an entity from the per-level map to the UI layer's map, so it survives the level arena being reset. Both maps are `std::pmr::map<int, int>`. What does the standard say about the marked line?",
+      "code": "#include <map>\n#include <memory_resource>\n\nint main() {\n  std::pmr::monotonic_buffer_resource level_arena, ui_arena;\n  std::pmr::map<int, int> level_entities(&level_arena);\n  std::pmr::map<int, int> ui_entities(&ui_arena);\n  level_entities[1] = 100;                         // entity 1 -> hit points\n  ui_entities.insert(level_entities.extract(1));   // marked line\n}",
       "options": [
-        "Undefined behavior: the allocators do not compare equal",
-        "Well-formed: the node is reallocated from `a`'s resource",
-        "Ill-formed: `pmr::map` has no `extract`",
-        "Well-formed: allocators are never consulted when inserting a node"
+        "Well-defined: `insert` reallocates the node from `ui_arena` because the allocators differ",
+        "Ill-formed: maps on different memory resources have different `node_type`s",
+        "Undefined behavior: the node's allocator does not compare equal to the destination's",
+        "Well-defined: allocators matter only when a node is destroyed, and both arenas outlive the maps"
       ],
-      "answer": 0,
-      "explanation": "`insert(node_type&&)` requires the node handle's allocator to compare equal to the container's. A `polymorphic_allocator` compares equal only when both use the same memory resource, and these use different ones, so the precondition is violated. Nothing is reallocated: node transfer relinks the existing node, which is why the allocators must agree.",
+      "answer": 2,
+      "explanation": "`insert(node_type&&)` has the precondition that the handle's allocator compares equal to the container's. Two `polymorphic_allocator`s compare equal only when their memory resources do, and these are different objects, so the precondition fails and the behavior is undefined. The type is the same, so it compiles, and nothing is reallocated: node insertion only relinks memory that still belongs to `level_arena`. The fix is to copy the element instead, for example `ui_entities.emplace(1, level_entities.at(1))`.",
       "refs": [
         "[associative.reqmts]",
         "[container.node]"

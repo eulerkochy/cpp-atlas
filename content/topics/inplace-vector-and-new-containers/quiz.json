@@ -3,16 +3,16 @@
     {
       "id": "inplace-vector-and-new-containers-overflow",
       "kind": "warmup",
-      "prompt": "Under the C++26 draft, what does this program print?",
-      "code": "#include <cstdio>\n#include <inplace_vector>\n#include <new>\n\nint main() {\n  std::inplace_vector<int, 2> v{1, 2};\n  if (auto r = v.try_push_back(3))\n    std::puts(\"appended\");\n  else\n    std::puts(\"full\");\n  try {\n    v.push_back(3);\n  } catch (const std::bad_alloc&) {\n    std::puts(\"bad_alloc\");\n  }\n  std::printf(\"%zu\\n\", v.size());\n}",
+      "prompt": "A telemetry module batches sensor readings in a fixed-capacity buffer so the hot path never allocates. A colleague writes this test of the two overflow paths. Under the C++26 draft, what does it print?",
+      "code": "#include <cstdio>\n#include <inplace_vector>\n#include <new>\n\nstruct Reading { int sensor_id; int millivolts; };\n\nint main() {\n  std::inplace_vector<Reading, 2> batch{{1, 330}, {2, 512}};\n  if (auto slot = batch.try_push_back({3, 498}))\n    std::puts(\"queued\");\n  else\n    std::puts(\"batch full\");\n  try {\n    batch.push_back({3, 498});\n  } catch (const std::bad_alloc&) {\n    std::puts(\"bad_alloc\");\n  }\n  std::printf(\"%zu\\n\", batch.size());\n}",
       "options": [
-        "`appended`, `bad_alloc`, `3`",
-        "`full`, `bad_alloc`, `2`",
-        "`full`, then `std::length_error` escapes `main` and `std::terminate` is called",
-        "`full`, then undefined behavior, because `push_back` on a full `inplace_vector` has a precondition"
+        "`queued`, `bad_alloc`, `3`",
+        "`batch full`, then `std::length_error` escapes `main` and `std::terminate` is called",
+        "`batch full`, then undefined behavior, because `push_back` on a full `inplace_vector` breaks a precondition",
+        "`batch full`, `bad_alloc`, `2`"
       ],
-      "answer": 1,
-      "explanation": "`try_push_back` on a full vector has no effects and returns `nullopt`, so `full` is printed. `push_back` on a full `inplace_vector` throws `std::bad_alloc`, even though nothing was allocated, and it has no effects on the container, so the size is still 2. The precondition answer describes `unchecked_push_back`, which is the member whose overflow is undefined behavior. `length_error` is what `vector` throws when a request exceeds `max_size()`, but it is not what `inplace_vector` uses for exceeding its capacity.",
+      "answer": 3,
+      "explanation": "`try_push_back` on a full `inplace_vector` has no effects and returns an empty `optional<Reading&>`, so `batch full` is printed. `push_back` on a full vector throws `std::bad_alloc`, even though nothing was allocated, and it promises no effects on the container, so the size is still 2. The precondition answer describes `unchecked_push_back`, the one member whose overflow is undefined behavior. `length_error` is what `vector` throws when a request exceeds `max_size()`, not what `inplace_vector` uses for exceeding its capacity.",
       "refs": [
         "[inplace.vector.overview]",
         "[inplace.vector.modifiers]"
@@ -21,16 +21,16 @@
     {
       "id": "inplace-vector-and-new-containers-optional-range",
       "kind": "warmup",
-      "prompt": "In C++26, what does this program print?",
-      "code": "#include <cstdio>\n#include <optional>\n#include <ranges>\n\nint main() {\n  std::optional<int> o = 4;\n  int sum = 0;\n  for (int x : o | std::views::transform([](int x) { return x * 10; }))\n    sum += x;\n  o.reset();\n  for (int x : o)\n    sum += x;\n  std::printf(\"%d\\n\", sum);\n}",
+      "prompt": "While porting a config loader to C++26, a reviewer suggests treating optional settings as ranges instead of writing `if (opt)` checks. What does this sketch print?",
+      "code": "#include <cstdio>\n#include <optional>\n#include <ranges>\n\nint main() {\n  std::optional<int> retry_override = 4;   // read from the config file\n  int budget_ms = 0;\n  for (int ms : retry_override | std::views::transform([](int n) { return n * 10; }))\n    budget_ms += ms;\n  retry_override.reset();                  // a reload removes the key\n  for (int ms : retry_override)\n    budget_ms += ms;\n  std::printf(\"%d\\n\", budget_ms);\n}",
       "options": [
-        "`40`",
         "`44`",
+        "`40`",
         "Nothing: it is ill-formed, because `optional` is not a range",
-        "Undefined behavior, because the second loop iterates an empty optional"
+        "Undefined behavior, because the second loop dereferences an empty optional"
       ],
-      "answer": 0,
-      "explanation": "Since P3168R2, `optional<T>` has `begin()` and `end()`, and `ranges::enable_view` is true for it, so it is a view of zero or one elements that composes with range adaptors. The first loop sees one element, 4, transformed to 40. After `reset()`, `begin() == end()`, so the second loop runs zero times, which is well-defined. The ill-formed answer was correct in C++23.",
+      "answer": 1,
+      "explanation": "Since P3168R2, `optional<T>` has `begin()` and `end()`, and `ranges::enable_view` is true for it, so it is a view of zero or one elements that composes with range adaptors. The first loop sees one element, 4, transformed to 40. After `reset()`, `begin() == end()`, so the second loop runs zero times and never dereferences anything. The ill-formed answer was correct in C++23.",
       "refs": [
         "[optional.iterators]",
         "[optional.syn]"
@@ -39,16 +39,16 @@
     {
       "id": "inplace-vector-and-new-containers-indirect-copy",
       "kind": "warmup",
-      "prompt": "In C++26, what does this program print?",
-      "code": "#include <cstdio>\n#include <memory>\n#include <string>\n\nint main() {\n  std::indirect<std::string> a(std::string(\"hi\"));\n  std::indirect<std::string> b = a;\n  b->append(\"!\");\n  std::printf(\"%s %s %d\\n\", a->c_str(), b->c_str(), a == b);\n}",
+      "prompt": "A text editor's `Draft` used to hold its body in a `std::unique_ptr<std::string>`, which made drafts move-only. After switching to `std::indirect`, the undo stack copies the current draft before each edit. In C++26, what does this print?",
+      "code": "#include <cstdio>\n#include <memory>\n#include <string>\n\nstruct Draft {\n  std::indirect<std::string> body{std::string(\"hi\")};\n};\n\nint main() {\n  Draft current;\n  Draft snapshot = current;            // pushed onto the undo stack\n  current.body->append(\"!\");\n  std::printf(\"%s %s %d\\n\", snapshot.body->c_str(), current.body->c_str(),\n              current.body == snapshot.body);\n}",
       "options": [
+        "`hi hi! 0`",
         "`hi! hi! 1`",
         "`hi hi! 1`",
-        "`hi hi! 0`",
-        "Nothing: `indirect` is move-only, so the copy is ill-formed"
+        "Nothing: `indirect` is move-only, so copying `Draft` is ill-formed"
       ],
-      "answer": 2,
-      "explanation": "Copying an `indirect` allocates a new owned object and copy-constructs it from `*a`, so `b` owns a separate string, and appending to it leaves `a` alone. `==` between two `indirect` objects compares the owned values, not the pointers, and \"hi\" differs from \"hi!\", so it yields false. The first option describes `shared_ptr`-like shallow sharing. The move-only answer describes `unique_ptr`, which is exactly what `indirect` was designed to replace for value-like members.",
+      "answer": 0,
+      "explanation": "Copying an `indirect` allocates a new owned object and copy-constructs it from the original, so the snapshot owns its own string and the append leaves it alone. `==` between two `indirect` objects compares the owned values, not the addresses, and \"hi\" differs from \"hi!\", so it yields false. The second option is the shallow sharing you would get from `shared_ptr`. The move-only answer describes `unique_ptr`, which is exactly what `indirect` was designed to replace for value-like members.",
       "refs": [
         "[indirect.ctor]",
         "[indirect.relops]"
@@ -57,16 +57,16 @@
     {
       "id": "inplace-vector-and-new-containers-optional-ref-rebind",
       "kind": "tricky",
-      "prompt": "In C++26, what does this program print?",
-      "code": "#include <cstdio>\n#include <optional>\n\nint main() {\n  int a = 1, b = 2;\n  std::optional<int&> r = a;\n  r = b;\n  *r = 3;\n  std::printf(\"%d %d\\n\", a, b);\n}",
+      "prompt": "A strategy game stores the player's current selection as `std::optional<Unit&>`. A teammate worries that `selected = knight;` copies the knight's stats into the archer, as assigning through a plain `Unit&` would. In C++26, what does this print?",
+      "code": "#include <cstdio>\n#include <optional>\n\nstruct Unit { int hp; };\n\nint main() {\n  Unit archer{10}, knight{20};\n  std::optional<Unit&> selected = archer;\n  selected = knight;          // the player clicks the knight\n  selected->hp = 30;          // heal the selection\n  std::printf(\"%d %d\\n\", archer.hp, knight.hp);\n}",
       "options": [
-        "`2 3`: the assignment writes `b` through to `a`, and `*r` still refers to `a`",
-        "`1 3`",
-        "`3 2`",
-        "Nothing: `optional<int&>` is ill-formed"
+        "`20 30`: the assignment copies the knight into the archer, and `selected` still refers to the archer",
+        "`30 20`",
+        "`10 30`",
+        "Nothing: `optional<Unit&>` is ill-formed"
       ],
-      "answer": 1,
-      "explanation": "`optional<T&>` (P2988R12) holds a pointer, and its assignment rebinds rather than assigning through. `r = b` converts `b` to an `optional<int&>` and copy-assigns that pointer, so afterwards `r` refers to `b`, so `*r = 3` changes `b` and leaves `a` as 1. The first option is the assign-through semantic that was debated for years and rejected, because it would make an engaged and a disengaged optional behave differently on assignment. `optional<int&>` was ill-formed before C++26, but it is valid now.",
+      "answer": 2,
+      "explanation": "`optional<T&>` (P2988R12) holds a pointer, and assignment rebinds it rather than assigning through. `selected = knight` makes `selected` refer to `knight`, so the heal changes the knight and the archer keeps 10 hit points. The first option is the assign-through semantic that was debated for years and rejected, because it would make assignment behave differently depending on whether the optional was engaged. `optional<Unit&>` was ill-formed before C++26, but it is valid now.",
       "refs": [
         "[optional.optional.ref]",
         "[optional.ref.ctor]",
@@ -76,16 +76,16 @@
     {
       "id": "inplace-vector-and-new-containers-indirect-const",
       "kind": "tricky",
-      "prompt": "In C++26, is this program well-formed?",
-      "code": "#include <memory>\n\nstruct Counter {\n  std::indirect<int> n{0};\n  void bump() const { ++*n; }\n};\n\nint main() {\n  Counter c;\n  c.bump();\n}",
+      "prompt": "A refactor replaces `std::unique_ptr<int> hits` with `std::indirect<int> hits` so that `RequestStats` becomes copyable. The `const` member function `record()` compiled before the change. What happens now in C++26?",
+      "code": "#include <memory>\n\nstruct RequestStats {\n  std::indirect<int> hits{0};\n  void record() const { ++*hits; }   // unchanged by the refactor\n};\n\nint main() {\n  RequestStats stats;\n  stats.record();\n}",
       "options": [
-        "Well-formed: `const` applies to the wrapper, not to the owned `int`, as with `unique_ptr`",
-        "Ill-formed: `std::indirect<int>` cannot be initialized with `{0}`",
-        "Well-formed, but undefined behavior, because it modifies an object through a const path",
-        "Ill-formed: in a `const` member, `*n` is a `const int&`"
+        "It no longer compiles: in a `const` member function, `*hits` is a `const int&`",
+        "It still compiles: `const` applies to the wrapper, not to the owned `int`, as with `unique_ptr`",
+        "It compiles, but `record()` has undefined behavior, because it modifies an object through a `const` path",
+        "It no longer compiles: `std::indirect<int>` cannot be initialized with `{0}`"
       ],
-      "answer": 3,
-      "explanation": "`indirect` propagates const. Its `operator*() const` returns `const T&`, so inside a `const` member function `*n` is a `const int` lvalue, and incrementing it is ill-formed. That is the key difference from `unique_ptr<int>`, where `const` stops at the pointer and the first option would be correct. The `{0}` initializer is fine, because the `explicit` converting constructor is allowed in direct-list-initialization.",
+      "answer": 0,
+      "explanation": "`indirect` propagates const: its `operator*() const` returns `const T&`, so inside a `const` member function `*hits` is a `const int` lvalue and incrementing it is ill-formed. That is the key difference from `unique_ptr<int>`, where `const` stops at the pointer and the second option would be correct. The fix is to make `record()` non-const, or to declare `hits` `mutable` if the counter really is not part of the observable state. The `{0}` initializer is fine, because direct-list-initialization may use the `explicit` converting constructor.",
       "refs": [
         "[indirect.obs]",
         "[indirect.ctor]"
@@ -94,16 +94,16 @@
     {
       "id": "inplace-vector-and-new-containers-optional-ref-temporary",
       "kind": "tricky",
-      "prompt": "In C++26, is this program well-formed?",
-      "code": "#include <optional>\n\nint main() {\n  std::optional<const int&> r = 42;\n  (void)r;\n}",
+      "prompt": "A config library returns `std::optional<const int&>` so that callers can read a stored port without copying it. A colleague adds a fallback for unknown schemes. What happens in C++26?",
+      "code": "#include <map>\n#include <optional>\n#include <string>\n\nstd::map<std::string, int> ports{{\"http\", 80}, {\"https\", 443}};\n\nstd::optional<const int&> port_for(const std::string& scheme) {\n  if (auto it = ports.find(scheme); it != ports.end())\n    return it->second;\n  return 8080;                         // fallback for unknown schemes\n}\n\nint main() {\n  (void)port_for(\"gopher\");\n}",
       "options": [
-        "Well-formed: the temporary's lifetime is extended to match `r`, as with `const int& r = 42;`",
-        "Well-formed, but `r` dangles at the end of the statement, so any later use is undefined behavior",
-        "Ill-formed: the converting constructor is defined as deleted, because it would bind to a temporary",
-        "Ill-formed: `optional` cannot hold a reference to `const`"
+        "It compiles: the temporary's lifetime is extended to match the returned optional, as with `const int& p = 8080;`",
+        "It does not compile: the converting constructor is deleted, because it would bind the reference to a temporary",
+        "It compiles, but the returned optional dangles, so a caller that reads it has undefined behavior",
+        "It does not compile: `optional` cannot hold a reference to `const`"
       ],
-      "answer": 2,
-      "explanation": "The constructor `optional<T&>(U&&)` is defined as deleted when `reference_constructs_from_temporary_v<T&, U>` is true, and binding `const int&` to the prvalue 42 creates a temporary. Lifetime extension applies only to a reference bound directly in a declaration. A reference bound inside a constructor call would dangle, which is the bug the second option describes and the deleted constructor prevents. References to `const` are allowed; `optional<const int&> r = x;` for an `int x` is fine.",
+      "answer": 1,
+      "explanation": "`return 8080;` copy-initializes an `optional<const int&>` from an `int` prvalue, and that converting constructor is defined as deleted when `reference_constructs_from_temporary_v<const int&, int>` is true, as it is here. Lifetime extension applies only to a reference bound directly to the temporary, not to one bound inside a constructor call or a return value, so without the deletion this would be exactly the dangling bug the third option describes. References to `const` are allowed: `return it->second;` is fine. The fix is to return `std::optional<int>`, or to refer to a named fallback object with static storage duration.",
       "refs": [
         "[optional.ref.ctor]",
         "[class.temporary]"
@@ -112,16 +112,16 @@
     {
       "id": "inplace-vector-and-new-containers-polymorphic-move",
       "kind": "standardese",
-      "prompt": "`Shape` is a polymorphic base class and `Circle` derives from it. What does the C++26 draft guarantee about `p.valueless_after_move()` after the last line?",
-      "code": "#include <memory>\n\nstruct Shape { virtual ~Shape() = default; };\nstruct Circle : Shape { double r = 1; };\n\nint main() {\n  std::polymorphic<Shape> p(Circle{});\n  std::polymorphic<Shape> q = std::move(p);\n  (void)q;\n}",
+      "prompt": "In a vector-drawing app, a unit test checks that the brush tool is empty after its shape is moved onto the canvas. The test passes with GCC 16. A reviewer asks whether the `assert` is portable. What does the C++26 draft guarantee about `brush.valueless_after_move()` here?",
+      "code": "#include <cassert>\n#include <memory>\n#include <utility>\n\nstruct Shape { virtual ~Shape() = default; };\nstruct Circle : Shape { double radius = 1; };\n\nint main() {\n  std::polymorphic<Shape> brush(Circle{});\n  std::polymorphic<Shape> placed = std::move(brush);\n  assert(brush.valueless_after_move());   // \"the brush is now empty\"\n  (void)placed;\n}",
       "options": [
-        "It is `true`, as it is for `indirect`",
-        "It is `false`: `p` still owns a moved-from `Circle`",
-        "Nothing: it may be `true` or `false`",
-        "The question is moot, because calling any member on a moved-from `polymorphic` is undefined behavior"
+        "It is guaranteed `true`, as it is for `indirect`, so the assert is portable",
+        "It is guaranteed `false`, because `brush` still owns a moved-from `Circle`",
+        "Calling any member function on a moved-from `polymorphic` is undefined behavior, so the test itself is broken",
+        "Nothing: it may be `true` or `false`, so the assert is not portable"
       ],
-      "answer": 2,
-      "explanation": "The move constructor of `polymorphic` says that `*this` either takes ownership of the owned object of `other`, or owns an object of the same type constructed from it as an rvalue. It has no postcondition about `other`, unlike `indirect`'s move constructor, which promises that `other` is valueless. The latitude allows an implementation to store small objects inline. Calling `valueless_after_move()` is always allowed, so the last option is wrong. GCC 16 happens to take ownership, which gives `true`, but that is not guaranteed.",
+      "answer": 3,
+      "explanation": "The move constructor of `polymorphic` says that the new object either takes ownership of the object owned by the source, or owns an object of the same type constructed from it as an rvalue. Unlike `indirect`'s move constructor, it has no postcondition that the source is valueless; the latitude allows an implementation to store small objects inline. Calling `valueless_after_move()` is always allowed, so the third option is wrong. GCC 16 happens to take ownership, which gives `true`, but the standard does not promise it.",
       "refs": [
         "[polymorphic.ctor]",
         "[indirect.ctor]",
@@ -131,16 +131,16 @@
     {
       "id": "inplace-vector-and-new-containers-hive-stability",
       "kind": "standardese",
-      "prompt": "`h` is a `std::hive<int>` with many elements, and `p` points to one of them. According to the C++26 draft, which call may invalidate `p` even though that element is not erased?",
+      "prompt": "A particle system keeps its particles in a `std::hive<Particle>`, and the collision grid stores `Particle*` pointers into it. During a level transition the engine calls some maintenance functions on the hive. According to the C++26 draft, which call can leave grid pointers dangling even for particles that were not erased?",
       "options": [
-        "`h.insert(7)`",
-        "`h.erase(it)`, where `it` refers to a different element",
-        "`h.reserve(h.capacity() * 2)`",
-        "`h.shrink_to_fit()`",
-        "`h.trim_capacity()`"
+        "`particles.reserve(particles.capacity() * 2)`",
+        "`particles.trim_capacity()`",
+        "`particles.shrink_to_fit()`",
+        "`particles.insert(Particle{})`",
+        "`particles.erase(it)`, where `it` refers to a different particle"
       ],
-      "answer": 3,
-      "explanation": "`shrink_to_fit` may reallocate elements, and if it does, all references, pointers and iterators into the hive are invalidated and the element order may change. Insertion invalidates only the past-the-end iterator, and erasure invalidates only what refers to the erased elements, which is the whole point of `hive`. `reserve` and `trim_capacity` only add or free reserved blocks, and the draft says they leave every reference, pointer and iterator valid. `sort` and `reshape` can also invalidate, but they are not offered here.",
+      "answer": 2,
+      "explanation": "`shrink_to_fit` may reallocate elements, and if it does, every reference, pointer and iterator into the hive is invalidated and the element order may change. Insertion invalidates only the past-the-end iterator, and erasure invalidates only what refers to the erased elements, which is the whole point of `hive`. `reserve` and `trim_capacity` only add or free reserved blocks, and the draft says they leave every reference, pointer and iterator valid. `sort` and `reshape` can also invalidate, but they are not offered here.",
       "refs": [
         "[hive.capacity]",
         "[hive.modifiers]",

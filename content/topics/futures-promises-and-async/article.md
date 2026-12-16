@@ -89,6 +89,10 @@ int main() {
 
 `set_value_at_thread_exit` and `set_exception_at_thread_exit` store the result immediately but delay making the state ready until the current thread has destroyed its `thread_local` objects. They are the safe way to signal completion from a detached thread.
 
+::quiz futures-promises-and-async-broken-promise
+
+::quiz futures-promises-and-async-get-future-twice
+
 ## get moves the value out, and then the future is empty
 
 `std::future<T>::get()` is a one-time operation. It waits, then *moves* the value out of the shared state and releases the state, after which `valid()` is false. That is why `future<std::unique_ptr<T>>` works. The reference form `future<T&>` returns the reference, and `future<void>` returns nothing.
@@ -140,6 +144,8 @@ int main() {
 }
 ```
 
+::quiz futures-promises-and-async-packaged-task-twice
+
 ## std::async and its launch policies
 
 `std::async(policy, f, args...)` decay-copies its arguments, as `std::thread` does, and returns a future for the result. The policy is a bitmask of `std::launch` values:
@@ -168,6 +174,8 @@ int main() {
 
 If you need concurrency, say `std::launch::async`. If you want lazy evaluation, say `std::launch::deferred`. Leave the choice to the implementation only when you truly do not care.
 
+::quiz futures-promises-and-async-exception-through-get
+
 ## The blocking destructor of async futures
 
 When `std::async` launches a thread, the standard requires that the thread's completion synchronize with the return of the first function that detects the state is ready or of the last function that releases the state, whichever comes first. In practice that means the destructor of the last future referring to such a state blocks until the task finishes. No other future does this: a future from a `promise` or a `packaged_task` releases its state without waiting.
@@ -192,6 +200,8 @@ int main() {
 Since C++20 `std::async` is marked `[[nodiscard]]`, so compilers warn about the discarded result. The cast to `void` above silences the warning but not the waiting. To run work in the background, keep the future alive for as long as you want concurrency.
 
 > **Pitfall.** The blocking destructor makes `std::async` futures behave differently from all others, which matters to code that stores futures generically. A container of futures from `std::async` waits for every task when it is destroyed. The same container filled from promises does not.
+
+::quiz futures-promises-and-async-discarded-async
 
 ## Why standard futures do not chain
 

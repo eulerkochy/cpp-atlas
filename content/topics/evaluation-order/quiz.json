@@ -3,34 +3,54 @@
     {
       "id": "evaluation-order-q1",
       "kind": "warmup",
-      "prompt": "In `int x = a() + b() * c();` (C++23), what does operator precedence guarantee about runtime execution?",
-      "code": "int x = a() + b() * c();",
+      "prompt": "A trading dashboard shows the trace `ask weight bid` on one build and `bid ask weight` on another. A colleague says the first build must be miscompiled, because precedence makes `ask_levels() * depth_weight()` run first and C++ reads left to right otherwise. Which statement about `book_depth` is correct in C++23?",
+      "code": "#include <cstdio>\n\nint bid_levels()  { std::puts(\"bid\");    return 4; }\nint ask_levels()  { std::puts(\"ask\");    return 3; }\nint depth_weight() { std::puts(\"weight\"); return 2; }\n\nint book_depth() {\n    return bid_levels() + ask_levels() * depth_weight();\n}",
       "options": [
-        "`b()` and `c()` must both execute before `a()` executes.",
-        "`a()` must execute first because reading happens left-to-right.",
-        "The result of `b() * c()` is added to `a()`, while `a()`, `b()`, and `c()` may run in any order.",
-        "The expression is undefined behavior unless parentheses are added around `b() * c()`."
+        "Precedence forces `ask_levels()` and `depth_weight()` to run before `bid_levels()`, so only `ask weight bid` is conforming",
+        "Precedence only groups the operands as `bid_levels() + (ask_levels() * depth_weight())`; the three calls may run in any order, one at a time, so both traces are conforming",
+        "`bid_levels()` must run first because the operands of `+` are evaluated left to right since C++17, so only `bid ask weight` is conforming",
+        "The expression is undefined behavior because all three calls write to `stdout` unsequenced"
       ],
-      "answer": 2,
-      "explanation": "Operator precedence makes `*` bind tighter than `+`, building the syntax tree `a() + (b() * c())`. It does not schedule the three function calls: `a()`, `b()`, and `c()` are indeterminately sequenced and may run in any non-overlapping order.",
+      "answer": 1,
+      "explanation": "Precedence builds the expression tree; it does not schedule evaluation. The operands of `+` and `*` are unsequenced, and function calls that are not otherwise sequenced are indeterminately sequenced, so any order of the three calls is allowed, but their bodies never interleave. C++17 added left-to-right order for `<<`, `>>`, `[]` and member access, not for `+`. Because the calls cannot overlap, the `puts` side effects are not unsequenced and there is no undefined behavior.",
       "refs": [
         "[intro.execution]",
+        "[expr.add]",
         "[expr.mul]"
+      ]
+    },
+    {
+      "id": "evaluation-order-unsequenced-checksum",
+      "kind": "warmup",
+      "prompt": "A bug report says this packet checksum differs between debug and release builds, and Clang prints `-Wunsequenced` on the loop body. The project builds as C++23. What is the correct diagnosis?",
+      "code": "#include <cstddef>\n\nunsigned checksum(const unsigned char* buf, std::size_t len) {\n    unsigned sum = 0;\n    std::size_t i = 0;\n    while (i < len) {\n        sum = sum + buf[i++] * i;\n    }\n    return sum;\n}",
+      "options": [
+        "Undefined behavior: the increment of `i` in `buf[i++]` and the read of `i` on the other side of `*` are unsequenced",
+        "Unspecified but harmless: `*` may read `i` before or after the increment, so either of two checksums is correct",
+        "Well-defined since C++17: the left operand of `*` is evaluated first, so the read sees the incremented `i`",
+        "Implementation-defined: each compiler documents which operand of `*` it evaluates first"
+      ],
+      "answer": 0,
+      "explanation": "The operands of built-in `*` are unsequenced, and `i++` modifies the scalar `i` while the right operand reads it. A side effect on a scalar unsequenced with a value computation of the same scalar is undefined behavior, not a choice between two results, so the optimizer may assume it never happens. C++17 did not order arithmetic operators. The fix is to split it: `sum += buf[i] * (i + 1); ++i;` (or whatever order was intended).",
+      "refs": [
+        "[intro.execution]",
+        "[expr.mul]",
+        "[expr.post.incr]"
       ]
     },
     {
       "id": "evaluation-order-q2",
       "kind": "warmup",
-      "prompt": "Since C++17, what does `std::cout << first() << second() << '\\n';` guarantee?",
-      "code": "int first();\nint second();\nstd::cout << first() << second() << '\\n';",
+      "prompt": "A game loop's debug overlay prints two frame ids in one statement. A reviewer asks for it to be split in two \"because the order of the two `next_frame()` calls is unspecified, so it could print `2 1`\". What does this program print when built as C++23?",
+      "code": "#include <iostream>\n\nint next_frame() {\n    static int frame = 0;\n    return ++frame;\n}\n\nint main() {\n    std::cout << next_frame() << ' ' << next_frame() << '\\n';\n}",
       "options": [
-        "`first()` is sequenced before `second()`, regardless of optimization level.",
-        "`first()` and `second()` are still indeterminately sequenced because `operator<<` is overloaded.",
-        "`second()` runs before `first()` because arguments bind right-to-left.",
-        "The behavior is unspecified unless `first()` and `second()` are `noexcept`."
+        "`2 1` or `1 2`, as the reviewer says, because `operator<<` is an overloaded function and its arguments are unordered",
+        "`2 1`, because chained `<<` calls are evaluated innermost first",
+        "Undefined behavior, because the static `frame` is modified twice in one expression",
+        "`1 2` on every conforming compiler"
       ],
-      "answer": 0,
-      "explanation": "C++17 made `E1 << E2` sequence `E1` before `E2`, and `[over.match.oper]/2` applies that built-in sequencing rule to overloaded operator syntax as well. Therefore `std::cout << first()` completes before `second()` starts.",
+      "answer": 3,
+      "explanation": "Since C++17, in `E1 << E2` the left operand is sequenced before the right, and `[over.match.oper]` applies the built-in operator's operand order to overloaded operators written with operator syntax. So `std::cout << next_frame()` finishes before the second `next_frame()` starts, giving `1 2`. The reviewer's concern was valid in C++14. The two modifications of `frame` happen inside separate function calls, which never interleave, so there is no undefined behavior either way.",
       "refs": [
         "[expr.shift]",
         "[over.match.oper]"
@@ -39,34 +59,35 @@
     {
       "id": "evaluation-order-q3",
       "kind": "tricky",
-      "prompt": "Consider a type `Flag` with an overloaded `operator&&`. When evaluating `left() && right()`, what happens if `left()` returns `Flag{false}`?",
-      "code": "struct Flag {\n    bool ok;\n    friend bool operator&&(Flag a, Flag b) { return a.ok && b.ok; }\n};\nFlag left();\nFlag right();\nbool r = left() && right();",
+      "prompt": "An auth service uses a small `Check` type so rules can be combined with `&&`. A bug report says `verify_signature` (an expensive RSA check) runs even when the cache lookup fails. What does this program print?",
+      "code": "#include <iostream>\n#include <string>\n\nstruct Check {\n    bool passed;\n};\n\nCheck operator&&(Check a, Check b) { return Check{a.passed && b.passed}; }\n\nCheck cache_hit(const std::string& key) {\n    std::cout << \"cache(\" << key << \") \";\n    return Check{false};\n}\n\nCheck verify_signature(const std::string& key) {\n    std::cout << \"verify(\" << key << \") \";\n    return Check{true};\n}\n\nint main() {\n    Check ok = cache_hit(\"session:42\") && verify_signature(\"session:42\");\n    std::cout << ok.passed << '\\n';\n}",
       "options": [
-        "`right()` is skipped due to short-circuit evaluation.",
-        "`right()` still executes because overloaded `operator&&` is a function call without short-circuiting.",
-        "`right()` may execute before `left()` because function arguments are unsequenced.",
-        "The program is ill-formed because overloading `operator&&` is forbidden since C++17."
+        "`cache(session:42) verify(session:42) 0`, because the overloaded `&&` is a function call and both operands are evaluated, left first",
+        "`cache(session:42) 0`, because `&&` short-circuits when the left operand is false",
+        "Either `cache(session:42) verify(session:42) 0` or `verify(session:42) cache(session:42) 0`, because function arguments are unordered",
+        "Nothing: overloading `operator&&` for a class type is ill-formed"
       ],
-      "answer": 1,
-      "explanation": "Overloaded `operator&&` is dispatched as a regular function call, so both argument expressions (`left()` and `right()`) must be evaluated before the function body starts—short-circuiting is lost. Meanwhile, `[over.match.oper]/2` still sequences `left()` before `right()`.",
+      "answer": 0,
+      "explanation": "An overloaded `operator&&` is an ordinary function call: both parameters must be initialized before the body runs, so short-circuiting is lost and `verify_signature` always executes. Since C++17, `[over.match.oper]` still sequences the operands in the built-in order, so `cache` is printed before `verify`, unlike a call written as `operator&&(a, b)`, whose arguments have no fixed order. The fix is to give `Check` an `explicit operator bool` and use the built-in `&&`, or not to overload `&&` at all.",
       "refs": [
         "[expr.log.and]",
-        "[over.match.oper]"
+        "[over.match.oper]",
+        "[expr.call]"
       ]
     },
     {
       "id": "evaluation-order-q4",
       "kind": "tricky",
-      "prompt": "In C++23, what is true about `consume(std::shared_ptr<Widget>(new Widget{1}), compute());` if `compute()` can throw?",
-      "code": "struct Widget { explicit Widget(int); };\nint compute();\nvoid consume(std::shared_ptr<Widget>, int);\n\nconsume(std::shared_ptr<Widget>(new Widget{1}), compute());",
+      "prompt": "In a UI toolkit built as C++23, a reviewer comments on `build_panel`: \"This leaks the `Widget` if `compute_layout()` throws; use `std::make_shared`.\" Which reply is accurate?",
+      "code": "#include <memory>\n\nstruct Widget { explicit Widget(int) {} };\nint compute_layout();   // may throw\nvoid attach(std::shared_ptr<Widget>, int);\n\nvoid build_panel() {\n    attach(std::shared_ptr<Widget>(new Widget{1}), compute_layout());\n}",
       "options": [
-        "It can leak `Widget` if `compute()` runs between `new Widget{1}` and the `shared_ptr` constructor.",
-        "Argument 1 is guaranteed to finish before `compute()` is called.",
-        "`compute()` is guaranteed to run before `new Widget{1}`.",
-        "No leak occurs because argument evaluations cannot interleave, though `compute()` and argument 1 may run in either order."
+        "The reviewer is right: the compiler may call `new Widget{1}`, then `compute_layout()`, then the `shared_ptr` constructor",
+        "There is no leak because function arguments are evaluated left to right since C++17",
+        "There is no leak because one argument's evaluation cannot interleave with another's since C++17, though `compute_layout()` may still run first or last; `make_shared` is still a good change for the single allocation",
+        "There is no leak because `compute_layout()` is guaranteed to run before `new Widget{1}`"
       ],
-      "answer": 3,
-      "explanation": "Since C++17, function argument expressions are indeterminately sequenced rather than unsequenced (`[expr.call]/7`). Neither argument can interleave with the other—preventing the pre-C++17 leak—but the compiler may still evaluate argument 1 first or `compute()` first.",
+      "answer": 2,
+      "explanation": "Since C++17, the initialization of each parameter, with all its value computations and side effects, is indeterminately sequenced with the others. The `new` and the `shared_ptr` constructor belong to one argument, so `compute_layout()` cannot run between them, and the leak the reviewer describes was only possible up to C++14. The order between the two arguments is still not fixed, so neither \"left to right\" nor \"compute first\" is guaranteed.",
       "refs": [
         "[expr.call]",
         "[intro.execution]"
@@ -75,36 +96,55 @@
     {
       "id": "evaluation-order-q5",
       "kind": "standardese",
-      "prompt": "In C++23, what does `pick_lhs(a) = make_rhs();` print when `Target` defines `operator=`?",
-      "code": "struct Target {\n    Target& operator=(const Target&) {\n        std::cout << \"assign \";\n        return *this;\n    }\n};\nTarget& pick_lhs(Target& t) { std::cout << \"lhs \"; return t; }\nTarget make_rhs() { std::cout << \"rhs \"; return Target{}; }\n\nTarget a;\npick_lhs(a) = make_rhs();",
+      "prompt": "A config registry traces its steps. A colleague expects `slot load assign` \"because `slot(timeout)` is the object `operator=` is called on, and the object expression of a member call is evaluated before its arguments\". What does this print in C++23?",
+      "code": "#include <iostream>\n#include <string>\n\nstruct Setting {\n    std::string value;\n    Setting& operator=(const Setting& other) {\n        std::cout << \"assign \";\n        value = other.value;\n        return *this;\n    }\n};\n\nSetting& slot(Setting& s) { std::cout << \"slot \"; return s; }\nSetting load(const char* key) { std::cout << \"load \"; return Setting{key}; }\n\nint main() {\n    Setting timeout;\n    slot(timeout) = load(\"timeout_ms\");\n    std::cout << '\\n';\n}",
       "options": [
-        "`lhs rhs assign ` because member calls evaluate their left object before arguments.",
-        "`rhs lhs assign ` because operator-syntax assignment sequences the right operand before the left.",
-        "Either `lhs rhs assign ` or `rhs lhs assign ` because the order is unspecified.",
-        "Undefined behavior because `pick_lhs` and `make_rhs` are unsequenced."
+        "`slot load assign`, because the object expression of a member call is sequenced before its arguments",
+        "`load slot assign`, because an assignment written with `=` sequences its right operand before its left, even when `operator=` is user-provided",
+        "Either `slot load assign` or `load slot assign`, because the order is unspecified",
+        "Undefined behavior, because `slot` and `load` both write to `std::cout` unsequenced"
       ],
       "answer": 1,
-      "explanation": "In `[expr.ass]/1`, the right operand of an assignment is sequenced before the left operand. Under `[over.match.oper]/2`, expressions written with operator syntax (`pick_lhs(a) = make_rhs()`) preserve the built-in operator's operand sequencing rather than member-call order.",
+      "explanation": "Since C++17, `[expr.ass]` sequences the right operand of `=` before the left, and `[over.match.oper]` says that an overloaded operator written in operator notation sequences its operands in the order prescribed for the built-in operator. So `load` runs first, then `slot`, then the call to `operator=`. The colleague's rule applies to an explicit call `slot(timeout).operator=(load(\"timeout_ms\"))`, where the object expression is sequenced before the argument.",
       "refs": [
         "[expr.ass]",
-        "[over.match.oper]"
+        "[over.match.oper]",
+        "[expr.call]"
       ]
     },
     {
       "id": "evaluation-order-q6",
       "kind": "standardese",
-      "prompt": "Under C++23 rules, what is the behavior of `int i = 0; int v[2] = {10, 20}; v[i] = i++;`?",
-      "code": "int i = 0;\nint v[2] = {10, 20};\nv[i] = i++;",
+      "prompt": "GCC warns `operation on 'head' may be undefined [-Wsequence-point]` on this ring-buffer line in a C++23 build. What does the standard say happens?",
+      "code": "#include <cstdio>\nint main() {\n    int head = 0;\n    int slots[2] = {10, 20};\n    slots[head] = head++;\n    std::printf(\"%d %d %d\\n\", slots[0], slots[1], head);\n}",
       "options": [
-        "Well-defined: sets `v[1] = 0` and leaves `i == 1`.",
-        "Undefined behavior because `i` is modified and read unsequenced.",
-        "Well-defined: sets `v[0] = 0` and leaves `i == 1`.",
-        "Unspecified whether `v[0]` or `v[1]` receives `0`."
+        "Undefined behavior: `head` is modified and read unsequenced, as the warning says",
+        "Well-defined: prints `0 20 1`, because the subscript `slots[head]` is evaluated first",
+        "Unspecified: either `slots[0]` or `slots[1]` receives `0`",
+        "Well-defined: prints `10 0 1`, because the right operand `head++` is sequenced before `slots[head]`"
       ],
-      "answer": 0,
-      "explanation": "While `v[i] = i++;` was undefined behavior in C++14, C++17 `[expr.ass]/1` sequenced the right operand (`i++`, yielding `0` and incrementing `i` to `1`) completely before the left operand (`v[i]`). Thus `v[1]` is assigned `0` and `i` becomes `1`.",
+      "answer": 3,
+      "explanation": "Since C++17 the right operand of an assignment is sequenced before the left. `head++` yields `0` and finishes incrementing `head` to `1` before `slots[head]` is evaluated, so `slots[1]` becomes `0`. This was undefined behavior in C++14, and GCC's warning still reflects that rule. Well-defined is not the same as readable: writing `slots[head + 1] = head; ++head;` says what was meant.",
       "refs": [
         "[expr.ass]",
+        "[intro.execution]"
+      ]
+    },
+    {
+      "id": "evaluation-order-call-args",
+      "kind": "tricky",
+      "prompt": "Both GCC (`-Wsequence-point`) and Clang (`-Wunsequenced`) warn on the `log_event` call in this C++23 event logger. A colleague says the warning proves it is undefined behavior. What does the standard say?",
+      "code": "#include <cstdio>\n\nvoid log_event(int seq, int expected_next) {\n    std::printf(\"%d %d\\n\", seq, expected_next);\n}\n\nint main() {\n    int seq = 0;\n    log_event(seq++, seq);\n}",
+      "options": [
+        "Undefined behavior: `seq` is modified in one argument and read in another",
+        "Always prints `0 1`, because since C++17 arguments are evaluated left to right",
+        "Prints `0 1` or `0 0`: unspecified but not undefined, because the two parameter initializations are indeterminately sequenced and cannot interleave",
+        "Always prints `0 0`, because arguments are evaluated right to left"
+      ],
+      "answer": 2,
+      "explanation": "Since C++17 the initialization of each parameter, including its side effects, is indeterminately sequenced with that of every other parameter. The increment of `seq` and the read of `seq` therefore happen in some order, never unsequenced, so the result is one of two values rather than undefined behavior; in C++14 it was undefined. C++17 did not choose left to right for arguments, so `0 1` is not guaranteed, and the warnings predate the rule change. The code is still a bug, since its output depends on the compiler.",
+      "refs": [
+        "[expr.call]",
         "[intro.execution]"
       ]
     }

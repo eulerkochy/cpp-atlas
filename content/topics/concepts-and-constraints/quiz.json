@@ -3,16 +3,16 @@
     {
       "id": "concepts-and-constraints-simple-requirement-truth",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\ntemplate <class T>\nconcept Big = requires { sizeof(T) > 4; };\n\nint main() { std::printf(\"%d\\n\", Big<char>); }",
+      "prompt": "A bug report on a driver library says `write_wide(status)` compiles for a one-byte status register, although `WideWord` was written to admit only types wider than four bytes. Why does it compile, and what is the fix?",
+      "code": "#include <cstdint>\n\ntemplate <class T>\nconcept WideWord = requires { sizeof(T) > 4; };\n\ntemplate <WideWord T>\nvoid write_wide(T value);  // DMA path: types wider than 4 bytes only\n\nvoid flush_status(std::uint8_t status) {\n  write_wide(status);  // the bug report: this should not compile\n}",
       "options": [
-        "`0`",
-        "`1`",
-        "Nothing: ill-formed, a requires-expression needs a parameter list",
-        "Nothing: ill-formed, `sizeof(T) > 4` is not a requirement"
+        "A requires-expression without a parameter list is always satisfied; write `requires(T t) { sizeof(t) > 4; }`",
+        "Constraints are checked only when the template is defined, and `write_wide` is only declared here",
+        "`sizeof(T) > 4;` is a simple requirement, which checks only that the expression is valid; write `requires sizeof(T) > 4;` inside the braces",
+        "`status` is promoted to `int` during deduction, so `T` is `int`; take the parameter by reference"
       ],
-      "answer": 1,
-      "explanation": "`sizeof(T) > 4;` is a simple requirement, which only checks that the expression is valid. For `char` it is valid and evaluates to `false`, but the value is never looked at, so `Big<char>` is `true`. To test the value, write a nested requirement `requires sizeof(T) > 4;` inside the braces, or define the concept as `sizeof(T) > 4` directly. The parameter list of a requires-expression is optional.",
+      "answer": 2,
+      "explanation": "A simple requirement asserts that its expression is valid, and `sizeof(std::uint8_t) > 4` is a perfectly valid expression whose value happens to be `false`, so `WideWord<std::uint8_t>` is `true`. A nested requirement, `requires sizeof(T) > 4;`, evaluates the value; so does defining the concept as plain `sizeof(T) > 4`. The parameter list of a requires-expression is optional and adding one changes nothing here, and deduction from a by-value parameter does not promote, so `T` is `std::uint8_t`.",
       "refs": [
         "[expr.prim.req.simple]",
         "[expr.prim.req.nested]"
@@ -21,16 +21,16 @@
     {
       "id": "concepts-and-constraints-requires-clause-parens",
       "kind": "warmup",
-      "prompt": "Is this declaration well-formed?",
-      "code": "template <class T>\n  requires sizeof(T) > 4\nvoid f(T) {}",
+      "prompt": "A colleague's ring-buffer helper is rejected by both GCC and Clang at the requires-clause. Which diagnosis and fix are right?",
+      "code": "template <class Msg>\n  requires sizeof(Msg) <= 64\nvoid push_to_ring(const Msg& m);  // one message per cache line",
       "options": [
-        "Well-formed: `f` accepts types larger than four bytes",
-        "Well-formed, but the constraint is always satisfied",
-        "Ill-formed: a constraint must be a concept-id",
-        "Ill-formed: `sizeof(T) > 4` must be parenthesized in a requires-clause"
+        "The operands of a requires-clause must be primary expressions; write `requires (sizeof(Msg) <= 64)`",
+        "Only a trailing requires-clause accepts arbitrary expressions; move it after `(const Msg& m)`",
+        "A requires-clause accepts only concept-ids; a size check needs `std::enable_if_t` instead",
+        "A requires-clause needs a requires-expression; write `requires requires sizeof(Msg) <= 64`"
       ],
-      "answer": 3,
-      "explanation": "The operands of a requires-clause must be primary expressions joined by `&&` or `||`. `sizeof(T)` is not a primary expression, so it cannot be the clause's operand and the declaration is ill-formed. Writing `requires (sizeof(T) > 4)` makes the whole comparison a parenthesized primary expression. Constraints are not limited to concept-ids; any constant `bool` expression works once it is parenthesized.",
+      "answer": 0,
+      "explanation": "The grammar of a requires-clause takes primary expressions, such as a concept-id, a literal, a name or a parenthesized expression, joined by `&&` and `||`. `sizeof(Msg)` is not a primary expression, so the clause is ill-formed, and parenthesizing the whole comparison fixes it. A trailing requires-clause has exactly the same grammar, which is what stops it from swallowing the declaration that follows. Any constant `bool` expression is allowed once parenthesized, so neither a concept nor `enable_if` is required.",
       "refs": [
         "[temp.pre]",
         "[temp.constr.decl]"
@@ -39,16 +39,16 @@
     {
       "id": "concepts-and-constraints-signed-integral-subsumes",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <concepts>\n#include <cstdio>\n\ntemplate <std::integral T> void f(T) { std::puts(\"integral\"); }\ntemplate <std::signed_integral T> void f(T) { std::puts(\"signed_integral\"); }\n\nint main() { f(1); f(1u); }",
+      "prompt": "A telemetry encoder writes unsigned values as plain varints and signed ones with zigzag encoding. A reviewer worries that `encode(-5)` is ambiguous because both overloads accept `int`. What does the program print?",
+      "code": "#include <concepts>\n#include <cstdio>\n\ntemplate <std::integral T> void encode(T) { std::puts(\"varint\"); }\ntemplate <std::signed_integral T> void encode(T) { std::puts(\"zigzag\"); }\n\nint main() {\n  encode(-5);  // temperature delta\n  encode(7u);  // sequence number\n}",
       "options": [
-        "`signed_integral` then `integral`",
-        "Nothing: the call `f(1)` is ambiguous",
-        "`integral` then `integral`",
-        "`signed_integral` then nothing: `f(1u)` is ill-formed"
+        "Nothing: the call `encode(-5)` is ambiguous",
+        "`varint` then `varint`",
+        "`zigzag`, then nothing: `encode(7u)` is ill-formed",
+        "`zigzag` then `varint`"
       ],
-      "answer": 0,
-      "explanation": "For `f(1)` both templates are viable with identical parameter types, so the more constrained one wins. `std::signed_integral<T>` is defined as `std::integral<T> && std::is_signed_v<T>`, which normalizes to a conjunction containing the very same atom as `std::integral`, so it subsumes it. For `f(1u)` only the first template is satisfied. Ambiguity would arise only if the two concepts were written independently.",
+      "answer": 3,
+      "explanation": "For `encode(-5)` both templates are viable with identical parameter types, so the more constrained one wins. `std::signed_integral<T>` is defined as `std::integral<T> && std::is_signed_v<T>`, which normalizes to a conjunction containing the very same atoms as `std::integral<T>`, so it subsumes it and the reviewer's worry does not apply. For `encode(7u)` only the first template is satisfied. Ambiguity would arise only if the two concepts had been written independently.",
       "refs": [
         "[temp.constr.order]",
         "[temp.func.order]",
@@ -58,16 +58,16 @@
     {
       "id": "concepts-and-constraints-identical-text-not-identical",
       "kind": "tricky",
-      "prompt": "Is the call `g(0)` well-formed?",
-      "code": "#include <type_traits>\n\ntemplate <class T> concept Integral = std::is_integral_v<T>;\ntemplate <class T> concept Int32 = std::is_integral_v<T> && sizeof(T) == 4;\n\ntemplate <Integral T> int g(T) { return 1; }\ntemplate <Int32 T> int g(T) { return 2; }\n\nint main() { return g(0); }",
+      "prompt": "In a protocol writer, `Word32` used to be defined as `Integral<T> && sizeof(T) == 4`. A cleanup \"inlined\" `Integral` to save a hop, producing the code below. What happens at the call in `main` now?",
+      "code": "#include <cstdint>\n#include <type_traits>\n\ntemplate <class T> concept Integral = std::is_integral_v<T>;\ntemplate <class T> concept Word32 = std::is_integral_v<T> && sizeof(T) == 4;\n\ntemplate <Integral T> int write_field(T) { return 1; }  // generic path\ntemplate <Word32 T> int write_field(T) { return 2; }    // fast 32-bit path\n\nint main() { return write_field(std::int32_t{42}); }",
       "options": [
-        "Well-formed: it calls the `Int32` overload, which has more requirements",
-        "Ill-formed: the call is ambiguous",
-        "Well-formed: it calls the `Integral` overload, which was declared first",
-        "Ill-formed, no diagnostic required"
+        "It still calls the fast path: `Word32` has strictly more requirements",
+        "Ill-formed: the call is now ambiguous",
+        "It calls the generic path, because it was declared first",
+        "Ill-formed, no diagnostic required: the two concepts contain the same expression"
       ],
       "answer": 1,
-      "explanation": "Subsumption compares atomic constraints by identity, and two atoms are identical only if they come from the same expression in the source. The `std::is_integral_v<T>` in `Int32` is a different atom from the one in `Integral`, so neither constraint subsumes the other and the call is ambiguous. Defining `Int32` as `Integral<T> && sizeof(T) == 4` makes the `Int32` overload win.",
+      "explanation": "Subsumption compares atomic constraints by identity, and two atoms are identical only when they come from the same expression in the source. The `std::is_integral_v<T>` written inside `Word32` is a different atom from the one inside `Integral`, so neither constraint subsumes the other and the call is ambiguous. Before the cleanup, `Integral<T>` expanded to the very same atom in both, which is why the fast path won. Reasoning about what the expressions mean, as the first option does, is exactly what the compiler does not do.",
       "refs": [
         "[temp.constr.order]",
         "[temp.constr.atomic]",
@@ -77,16 +77,16 @@
     {
       "id": "concepts-and-constraints-compound-decltype-paren",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <concepts>\n#include <cstdio>\n\ntemplate <class T>\nconcept HasIntX = requires(T t) { { t.x } -> std::same_as<int>; };\n\nstruct P { int x; };\n\nint main() { std::printf(\"%d\\n\", HasIntX<P>); }",
+      "prompt": "A config parser's concept check fails on a plain struct whose `port` member is obviously an `int`. A colleague asks why. Which explanation and fix are right?",
+      "code": "#include <concepts>\n\ntemplate <class C>\nconcept HasIntPort = requires(C c) { { c.port } -> std::same_as<int>; };\n\nstruct ServerConfig { const char* host; int port; };\n\nstatic_assert(HasIntPort<ServerConfig>);  // fails",
       "options": [
-        "`1`",
-        "Nothing: ill-formed, `t` cannot be used in a compound requirement",
-        "`0`",
-        "It depends on whether `P` is an aggregate"
+        "Requires-expression parameters are implicitly `const`, so the type is `const int`; use `std::same_as<const int>`",
+        "Compound requirements cannot name data members; use a nested `requires std::is_same_v<decltype(C::port), int>;`",
+        "The checked type is `decltype((c.port))`, which is `int&`; use `std::same_as<int&>` or `std::convertible_to<int>`",
+        "`ServerConfig` is an aggregate, so `c` cannot be declared as a parameter without an initializer"
       ],
       "answer": 2,
-      "explanation": "A return-type requirement `-> C` checks `C<decltype((e))>`, with the doubled parentheses. `t.x` is an lvalue, so `decltype((t.x))` is `int&`, and `std::same_as<int&, int>` is false. Reading it as `decltype(t.x)`, which would be `int`, is what makes `1` tempting. Use `std::same_as<int&>` or `std::convertible_to<int>` instead.",
+      "explanation": "A return-type requirement `-> C` checks `C<decltype((e))>`, with the doubled parentheses, so the value category of the expression is part of the type. `c.port` is an lvalue, so the type checked is `int&`, and `std::same_as<int&, int>` is false. Requires-expression parameters are declared exactly as written, so `c` is a non-const `ServerConfig` and nothing becomes `const int`. Compound requirements can name members; choose `std::same_as<int&>` for an exact match or `std::convertible_to<int>` for any readable `int`.",
       "refs": [
         "[expr.prim.req.compound]",
         "[dcl.type.decltype]"
@@ -95,16 +95,16 @@
     {
       "id": "concepts-and-constraints-atomic-not-bool",
       "kind": "tricky",
-      "prompt": "What happens when this program is compiled?",
-      "code": "template <class T> requires (T::value) int f() { return 0; }\ntemplate <class T> int f() { return 1; }\n\nstruct S { static constexpr int value = 1; };\n\nint main() { return f<S>(); }",
+      "prompt": "In an image library, a teammate changes the backend trait from `static constexpr bool simd = true;` to an `int` so it can carry the SIMD level. The build breaks at `blur<Avx2>`. What does the compiler do with the code below?",
+      "code": "#include <cstdio>\n\ntemplate <class Backend> requires (Backend::simd_level)\nvoid blur(float*, int) { std::puts(\"simd\"); }\n\ntemplate <class Backend>\nvoid blur(float*, int) { std::puts(\"scalar\"); }\n\nstruct Avx2 { static constexpr int simd_level = 2; };\n\nint main() { float px[16]{}; blur<Avx2>(px, 16); }",
       "options": [
-        "It compiles and `main` returns 0: `1` converts to `true`",
-        "It compiles and `main` returns 1: the constraint is not satisfied",
-        "Ill-formed: the call is ambiguous",
-        "Ill-formed: the atomic constraint `T::value` has type `int`, not `bool`"
+        "It rejects the program: the atomic constraint `Backend::simd_level` has type `int`, not `bool`",
+        "It calls the SIMD overload, because `2` converts to `true`",
+        "It quietly calls the scalar overload, because the constraint is not satisfied",
+        "It rejects the call as ambiguous, because both overloads have the same signature"
       ],
-      "answer": 3,
-      "explanation": "Substitution into the atom `T::value` succeeds, so the result must be a constant expression of type exactly `bool`; no conversion is applied, and an `int` makes the program ill-formed rather than leaving the constraint unsatisfied. The \"not satisfied\" reading applies only when substitution itself fails, for example if `S` had no `value` at all. Writing `requires (T::value != 0)` or `requires bool(T::value)` fixes it.",
+      "answer": 0,
+      "explanation": "Substitution into the atom `Backend::simd_level` succeeds, so the result must be a constant expression of type exactly `bool`. No conversion is applied, and an `int` makes the program ill-formed rather than leaving the constraint unsatisfied. The quiet fallback happens only when substitution itself fails, for example if `Avx2` had no `simd_level` at all. Writing `requires (Backend::simd_level > 0)` fixes it.",
       "refs": [
         "[temp.constr.atomic]"
       ]
@@ -112,16 +112,16 @@
     {
       "id": "concepts-and-constraints-satisfaction-changes",
       "kind": "standardese",
-      "prompt": "What does the C++23 standard say about this translation unit?",
-      "code": "template <class T> concept HasFoo = requires(T t) { foo(t); };\n\nstruct S {};\nstatic_assert(!HasFoo<S>);\n\nvoid foo(S);\nstatic_assert(HasFoo<S>);",
+      "prompt": "A serialization header checks `Serializable<Order>` once before `serialize(const Order&)` is declared and once after. GCC fails the second assertion, and a build engineer files a compiler bug saying it must pass because `serialize` is visible by then. What does the C++23 standard say?",
+      "code": "template <class T>\nconcept Serializable = requires(const T& t) { serialize(t); };\n\nstruct Order { long id; };\nstatic_assert(!Serializable<Order>);\n\nvoid serialize(const Order&);\nstatic_assert(Serializable<Order>);",
       "options": [
-        "Both assertions pass, since `foo` is found by the time of the second",
-        "Ill-formed, no diagnostic required",
-        "The second assertion must fail, because concept results are cached",
-        "Ill-formed: `foo` must be declared before the concept"
+        "The engineer is right: both assertions must pass, so GCC has a bug",
+        "GCC is required to fail the second assertion, because the standard caches concept results",
+        "The program is ill-formed because `serialize` is not declared before the concept",
+        "The program is ill-formed, no diagnostic required, so neither behaviour is a bug"
       ],
-      "answer": 1,
-      "explanation": "The atomic constraint `requires(T t) { foo(t); }` with `T = S` is false at the first assertion and would be true at the second. [temp.constr.atomic] makes a program ill-formed, no diagnostic required, when identical atomic constraints with identical arguments have different satisfaction results at different points. GCC and Clang both remember the first result and fail the second assertion, which is why the third option is tempting, but the standard does not require that.",
+      "answer": 3,
+      "explanation": "The atomic constraint `requires(const T& t) { serialize(t); }` with `T = Order` is false at the first assertion and would be true at the second. [temp.constr.atomic] makes a program ill-formed, no diagnostic required, when identical atomic constraints with identical arguments have different satisfaction results at different points in the program. GCC and Clang both fail the second assertion (GCC even notes that the satisfaction value changed), which makes the caching option tempting, but the standard requires neither result; it gives the program no meaning. A name in a requires-expression is looked up when the concept is checked, not when it is defined, so declaration order relative to the concept is not the issue.",
       "refs": [
         "[temp.constr.atomic]"
       ]
@@ -129,16 +129,16 @@
     {
       "id": "concepts-and-constraints-satisfied-not-modelled",
       "kind": "standardese",
-      "prompt": "What does the C++23 standard say about this program?",
-      "code": "#include <algorithm>\n#include <vector>\n\nstruct Odd {\n  int v;\n  bool operator==(const Odd&) const { return false; }\n};\n\nint main() {\n  std::vector<Odd> xs{{1}, {2}};\n  auto it = std::ranges::find(xs, Odd{1});\n  return it == xs.end();\n}",
+      "prompt": "In an order book, `Price` treats values within half a tick as equal. A reviewer says passing it to `std::ranges::find` breaks the standard's rules; the author replies that it compiles, so every concept is met. Who is right under C++23?",
+      "code": "#include <algorithm>\n#include <cmath>\n#include <vector>\n\nstruct Price {\n  double value;\n  bool operator==(const Price& o) const {\n    return std::abs(value - o.value) < 0.005;  // within half a tick\n  }\n};\n\nint main() {\n  std::vector<Price> levels{{101.25}, {101.26}, {101.27}};\n  auto it = std::ranges::find(levels, Price{101.254});\n  return it == levels.end();\n}",
       "options": [
-        "Well-formed: `main` returns 1",
-        "Ill-formed: `Odd` does not satisfy `std::equality_comparable`",
-        "Undefined behavior",
-        "Ill-formed, no diagnostic required"
+        "The author: compiling proves `Price` meets `std::equality_comparable`, so the program is well-formed",
+        "The reviewer: `Price` satisfies but does not model `std::equality_comparable`, so the program is ill-formed, no diagnostic required",
+        "Neither: the behavior is undefined only if `find` compares two elements that break transitivity",
+        "The reviewer: the compiler is required to reject a non-transitive `operator==`"
       ],
-      "answer": 3,
-      "explanation": "`Odd` satisfies the syntactic part of `std::equality_comparable`, so the call compiles, but it does not model the concept, whose semantic requirements make `==` an equivalence relation and `a == a` true. [res.on.requirements] says a program whose validity or meaning depends on a concept being modelled, when it is only satisfied, is ill-formed, no diagnostic required. Returning 1 is what you will probably observe, which is exactly why the rule is easy to miss.",
+      "answer": 1,
+      "explanation": "`std::equality_comparable` requires `==` to be an equivalence relation, and a tolerance comparison is not transitive: 101.25 equals 101.254, 101.254 equals 101.258, but 101.25 does not equal 101.258. The compiler can only check that `a == b` is a valid expression usable as a `bool`, so `Price` satisfies the concept without modelling it. [res.on.requirements] says that when a program's validity or meaning depends on a library concept being modelled and it is only satisfied, the program is ill-formed, no diagnostic required. That holds whatever values the call happens to compare, and no compiler is required to notice.",
       "refs": [
         "[res.on.requirements]",
         "[concept.equalitycomparable]"

@@ -59,6 +59,8 @@ A requires-clause has a deliberately narrow grammar: its operands must be primar
 template <class T> requires (sizeof(T) > 4) void f(T);    // OK
 ```
 
+::quiz concepts-and-constraints-requires-clause-parens
+
 ## Requires-expressions: four kinds of requirement
 
 A requires-expression is a `bool` prvalue that is true when every requirement in its body is valid for the given arguments. It can introduce parameters, which are never evaluated and exist only to write expressions with.
@@ -91,6 +93,10 @@ template <class T>
 T twice(T a) { return a + a; }
 ```
 
+::quiz concepts-and-constraints-simple-requirement-truth
+
+::quiz concepts-and-constraints-compound-decltype-paren
+
 ## Atomic constraints and normalization
 
 Normalization rewrites a constraint into conjunctions and disjunctions of atomic constraints. Only `&&` and `||` at the top level of a constraint expression, possibly inside parentheses, are logical operators here. A concept-id is replaced by its definition, with arguments substituted into it. Every other expression is an atom, and that includes `!C<T>`, `C<T> == true`, and `bool(A<T> && B<T>)`.
@@ -98,6 +104,8 @@ Normalization rewrites a constraint into conjunctions and disjunctions of atomic
 Each atom is checked by substituting the template arguments. If substitution produces an invalid type or expression, the atom is not satisfied, which is how a disjunction like `std::is_integral_v<T> || (T::value > 0)` works for `int`: the left side is true, so the right side is never substituted. If substitution succeeds, the expression must be a constant expression of type exactly `bool`. No conversion is applied, so `requires (T::value)` with an `int` member is not merely unsatisfied; the program is ill-formed.
 
 > **Standardese.** [temp.constr.atomic] says an atomic constraint whose substitution fails is not satisfied, that a successful substitution must yield a constant expression of type `bool`, and that if the satisfaction result for identical atomic constraints and arguments differs at different points in the program, the program is ill-formed, no diagnostic required. Declaring a function that a requires-expression looks for, after the concept was already checked, falls into that last trap.
+
+::quiz concepts-and-constraints-atomic-not-bool
 
 ## Subsumption and overload ordering
 
@@ -132,6 +140,8 @@ template <Int32 T> int g(T) { return 2; }
 ```
 
 The same reasoning explains why negation is awkward. `!Integral<T>` is a single opaque atom, not "the negation of `Integral`", so it never takes part in implication with `Integral<T>`. Mutually exclusive overloads written as `requires C<T>` and `requires (!C<T>)` work because only one is ever satisfied, not because either subsumes the other.
+
+::quiz concepts-and-constraints-signed-integral-subsumes
 
 ## Constrained auto and abbreviated templates
 

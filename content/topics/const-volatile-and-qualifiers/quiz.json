@@ -3,16 +3,16 @@
     {
       "id": "const-volatile-pointer-levels",
       "kind": "warmup",
-      "prompt": "Which two of the commented statements would be ill-formed if uncommented?",
-      "code": "void demo() {\n  int a = 0, b = 0;\n  const int* p = &a;\n  int* const q = &a;\n  // *p = 1;   // (1)\n  // p = &b;    // (2)\n  // *q = 1;    // (3)\n  // q = &b;    // (4)\n  (void)p; (void)q; (void)b;\n}",
+      "prompt": "An intern extending this CSV row scanner wants to uncomment the four marked statements. The build then fails on exactly two of them. Which two?",
+      "code": "void scan_csv_row(char* row, char* next_row) {\n  const char* cursor = row;   // walks the fields\n  char* const anchor = row;   // remembers where the row starts\n  // cursor = next_row;       // (1) jump to the next row\n  // *cursor = '\\0';          // (2) terminate the field in place\n  // *anchor = '#';           // (3) mark the row as consumed\n  // anchor = next_row;       // (4) move the anchor forward\n  (void)cursor; (void)anchor; (void)next_row;\n}",
       "options": [
         "(1) and (3)",
-        "(1) and (4)",
         "(2) and (3)",
-        "(2) and (4)"
+        "(2) and (4)",
+        "(1) and (4)"
       ],
-      "answer": 1,
-      "explanation": "In `const int* p` the `const` qualifies the `int`, so the pointee cannot be written through `p` but `p` itself can be reseated: (1) fails, (2) is fine. In `int* const q` the `const` qualifies the pointer, so `q` cannot be reseated but the `int` can be written: (3) is fine, (4) fails. Reading each declaration right to left from the name gives the answer directly.",
+      "answer": 2,
+      "explanation": "In `const char* cursor` the `const` qualifies the `char`, so the pointer can be reseated, (1), but the characters cannot be written through it, (2) fails. In `char* const anchor` the `const` qualifies the pointer itself, so writing the character it points to, (3), is fine, while reseating it, (4), fails. The tempting reading treats both declarations as \"a const pointer\"; reading right to left from the name shows which level each `const` guards.",
       "refs": [
         "[dcl.ptr]",
         "[basic.type.qualifier]"
@@ -21,16 +21,16 @@
     {
       "id": "const-volatile-mutable-counter",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nstruct Widget {\n  mutable int reads = 0;\n  int value = 42;\n  int get() const { ++reads; return value; }\n};\n\nint main() {\n  const Widget w;\n  w.get();\n  w.get();\n  std::printf(\"%d\\n\", w.reads);\n}",
+      "prompt": "A reviewer flags `++lookups_` in this route table: \"`table` is a const object, so incrementing a member is undefined behavior.\" What does the program actually do?",
+      "code": "#include <cstdio>\n#include <map>\n#include <string>\n\nclass RouteTable {\n  std::map<std::string, int> routes_{{\"/health\", 200}};\n  mutable int lookups_ = 0;\npublic:\n  int status_for(const std::string& path) const {\n    ++lookups_;\n    auto it = routes_.find(path);\n    return it == routes_.end() ? 404 : it->second;\n  }\n  int lookups() const { return lookups_; }\n};\n\nint main() {\n  const RouteTable table;\n  table.status_for(\"/health\");\n  table.status_for(\"/missing\");\n  std::printf(\"%d\\n\", table.lookups());\n}",
       "options": [
-        "Nothing: `get` modifies the object but is `const`, so the program is ill-formed",
-        "Undefined behavior: `w` is a const object",
-        "`0`",
-        "`2`"
+        "It prints `2`: a `mutable` member is not a const object, even inside a const `RouteTable`",
+        "Undefined behavior, as the reviewer says: `table` may live in read-only memory",
+        "It prints `0`: the compiler may assume a const object never changes and fold the read",
+        "It does not compile: `status_for` is `const` and modifies a member"
       ],
-      "answer": 3,
-      "explanation": "A `mutable` member is not part of the const object: [basic.type.qualifier] defines a const object's subobjects as const only when they are non-mutable. So `get` may increment `reads` even through `const Widget*`, and doing so on a const object is well-defined. The program prints `2`. Without `mutable`, the increment would be ill-formed, not undefined.",
+      "answer": 0,
+      "explanation": "[basic.type.qualifier] makes the subobjects of a const object const only when they are non-mutable, so `lookups_` is an ordinary modifiable `int` even inside `table`. Incrementing it is well-defined, and because the object has a mutable member the implementation cannot treat it as immutable; the program prints `2`. Without `mutable` the increment would be a compile error, not undefined behavior.",
       "refs": [
         "[dcl.stc]",
         "[basic.type.qualifier]",
@@ -40,16 +40,16 @@
     {
       "id": "const-volatile-parameter-top-level",
       "kind": "warmup",
-      "prompt": "How many distinct functions do these declarations declare?",
-      "code": "void f(int);\nvoid f(const int);\nvoid f(int*);\nvoid f(const int*);\nvoid f(int* const);",
+      "prompt": "In an audio mixer, the header declares two functions and the source file defines them with slightly different parameter types. A teammate expects both definitions to match the header. What happens?",
+      "code": "// mixer.h\nvoid set_volume(int level);\nvoid apply_gain(const float* samples);\n\n// mixer.cpp\nvoid set_volume(const int level) { (void)level; /* clamp and apply */ }\nvoid apply_gain(float* const samples) { (void)samples; /* scale in place */ }",
       "options": [
-        "3",
-        "5",
-        "4",
-        "2"
+        "Both definitions match: a `const` on a parameter never affects the function's type",
+        "Neither matches: any `const` difference in a parameter makes a new overload",
+        "Only `apply_gain` matches; `set_volume(const int)` is a separate overload",
+        "Only `set_volume` matches; `apply_gain(float*)` is a new overload, so callers of `apply_gain(const float*)` fail to link"
       ],
-      "answer": 0,
-      "explanation": "When the function type is formed, top-level cv-qualifiers on parameter types are removed, so `f(const int)` redeclares `f(int)` and `f(int* const)` redeclares `f(int*)`. The `const` in `f(const int*)` is low-level, part of the pointee type, so that one is a distinct overload. That leaves `f(int)`, `f(int*)` and `f(const int*)`.",
+      "answer": 3,
+      "explanation": "[dcl.fct] removes top-level cv-qualifiers when it forms the function type, so `set_volume(const int)` is `set_volume(int)`, and `apply_gain(float* const)` is `apply_gain(float*)`. The header's `const float*` has a low-level `const` on the pointee, which stays part of the type, so the source defines a different overload and the header's function is never defined. The first option is the tempting overgeneralization: only the outermost `const` is dropped.",
       "refs": [
         "[dcl.fct]",
         "[over.load]"
@@ -58,16 +58,16 @@
     {
       "id": "const-volatile-double-pointer-conversion",
       "kind": "tricky",
-      "prompt": "Which of these initializations are ill-formed?",
-      "code": "void demo() {\n  int* p = nullptr;\n  int** pp = &p;\n  const int** a = pp;        // (A)\n  const int* const* b = pp;  // (B)\n  int* const* c = pp;        // (C)\n  (void)a; (void)b; (void)c;\n}",
+      "prompt": "A device registry exposes a C-style lookup that returns a name through an out-parameter. The call below fails to compile in C++ with \"invalid conversion from `char**` to `const char**`\". Which fix is right?",
+      "code": "void lookup_device_name(int id, const char** out);  // stores a pointer to a string literal\n\nvoid print_device(int id) {\n  char* name = nullptr;\n  // lookup_device_name(id, &name);   // error\n  (void)id; (void)name;\n}",
       "options": [
-        "(B) only",
-        "(A) and (B)",
-        "(A) only",
-        "None of them"
+        "Write `const_cast<const char**>(&name)`: adding `const` can never cause harm, the compiler is just being strict",
+        "Declare `name` as `const char*`: through a `const char**` the function could store the address of a const string in `name`, and the caller could then write through it",
+        "Change the parameter to `const char* const* out`, since `char**` converts to that implicitly",
+        "Declare `lookup_device_name` as `extern \"C\"`: C allows this conversion, so C linkage makes the call compile"
       ],
-      "answer": 2,
-      "explanation": "Adding `const` two levels down is only allowed if every level in between, except the outermost, becomes `const` as well. (A) leaves the middle pointer writable, so through `a` you could store the address of a `const int` into `p` and then modify it through `p`; the conversion is banned and (A) is ill-formed. (B) makes the middle level const, closing that hole, and (C) adds `const` only one level down, which is always safe.",
+      "answer": 1,
+      "explanation": "[conv.qual] forbids `char**` to `const char**` because the middle level would stay writable: the callee may store a `const char*` (here, a string literal) into `name`, after which `*name = 'x'` modifies a const object with no cast in sight. Declaring `name` as `const char*` makes the types match exactly. Changing the parameter to `const char* const*` does compile, but then the function can no longer assign `*out`, which defeats the out-parameter; the `const_cast` merely silences the check that protects you. Language linkage changes only how the name is linked, not C++'s conversion rules.",
       "refs": [
         "[conv.qual]"
       ]
@@ -75,16 +75,16 @@
     {
       "id": "const-volatile-constexpr-pointer",
       "kind": "tricky",
-      "prompt": "What does the standard say about this code?",
-      "code": "int g = 0;\nconstexpr int* p = &g;\n\nvoid set() { *p = 5; }",
+      "prompt": "In a game loop, a colleague adds `constexpr` to a pointer to the global frame counter, saying it \"makes the counter read-only for everyone who uses the pointer\". What does the standard say about `reset_frames`?",
+      "code": "int g_frames = 0;\nconstexpr int* frame_counter = &g_frames;\n\nvoid reset_frames() { *frame_counter = 0; }",
       "options": [
-        "Well-formed: `p` has type `int* const`, so the pointee is modifiable",
-        "Ill-formed: `constexpr` makes `*p` const",
-        "Ill-formed: a constexpr pointer cannot point to a non-const object",
-        "Undefined behavior: it modifies an object that a constant expression refers to"
+        "Ill-formed: `constexpr` makes `*frame_counter` const",
+        "Ill-formed: a constexpr pointer may only point to a const object",
+        "Well-formed: `frame_counter` has type `int* const`, so the pointee is modifiable",
+        "Undefined behavior: it modifies an object referred to by a constant expression"
       ],
-      "answer": 0,
-      "explanation": "`constexpr` on a variable implies `const` on that variable only, which is top-level. `p` is a constant pointer to a modifiable `int`, and `&g` is a constant expression because `g` has static storage duration. Writing through `p` modifies `g`, which is not a const object. To protect the pointee as well you would write `constexpr const int* p`.",
+      "answer": 2,
+      "explanation": "`constexpr` on a variable implies `const` on that variable only, which is top-level: `frame_counter` is a constant pointer to a modifiable `int`. `&g_frames` is a constant expression because `g_frames` has static storage duration, and writing through the pointer modifies `g_frames`, which is not a const object. To make the counter read-only through this pointer, write `constexpr const int* frame_counter`.",
       "refs": [
         "[dcl.constexpr]",
         "[expr.const]"
@@ -93,34 +93,35 @@
     {
       "id": "const-volatile-shallow-const-member",
       "kind": "tricky",
-      "prompt": "What does the standard say about calling `clear` on a `const Buffer` whose `data` points to a non-const `int` array?",
-      "code": "struct Buffer {\n  int* data;\n  void clear() const { data[0] = 0; }\n};",
+      "prompt": "A reviewer is surprised that `silence()` is a `const` member function yet zeroes the samples, and asks whether `mute` is even legal when the caller passes a `const AudioBuffer`. What does the standard say?",
+      "code": "#include <cstddef>\n#include <memory>\n\nclass AudioBuffer {\n  std::unique_ptr<float[]> samples_;\n  std::size_t size_;\npublic:\n  explicit AudioBuffer(std::size_t n) : samples_(new float[n]{}), size_(n) {}\n  void silence() const {\n    for (std::size_t i = 0; i < size_; ++i) samples_[i] = 0.0f;\n  }\n};\n\nvoid mute(const AudioBuffer& buf) { buf.silence(); }",
       "options": [
-        "Ill-formed: inside a const member function `data[0]` is const",
-        "Ill-formed unless `data` is declared `mutable`",
-        "Undefined behavior whenever it is called on a const `Buffer`",
-        "Well-formed and well-defined: only the pointer `data` itself is const inside `clear`"
+        "Ill-formed: inside a const member function `samples_[i]` is a `const float&`",
+        "Ill-formed unless `samples_` is declared `mutable`",
+        "Undefined behavior when `buf` refers to an object declared `const`",
+        "Well-formed and well-defined: only the `unique_ptr` member is const, and its `operator[]` is a const function returning `float&`"
       ],
       "answer": 3,
-      "explanation": "In a const member function, `this` is `const Buffer*`, so the member `data` is accessed as `int* const`: the pointer is const, the pointee is not. Writing `data[0]` modifies an `int` that is not part of the `Buffer` object and not const, so there is no undefined behavior. This shallowness is the gap between bitwise const and logical const.",
+      "explanation": "In a const member function `samples_` is accessed as `const std::unique_ptr<float[]>`, and `unique_ptr::operator[]` is a const member returning `float&`, exactly like a raw `float* const`. The floats are separate heap objects, not subobjects of the `AudioBuffer`, so they are not const even when the buffer is, and writing them is not undefined. This shallowness is the gap between bitwise and logical const; `propagate_const` closes it.",
       "refs": [
         "[class.this]",
-        "[expr.ref]",
+        "[basic.type.qualifier]",
         "[dcl.type.cv]"
       ]
     },
     {
       "id": "const-volatile-cpp23-deprecations",
       "kind": "standardese",
-      "prompt": "Given `volatile int v;` at namespace scope, which statement inside a function is deprecated in C++23?",
+      "prompt": "After switching this firmware's timer interrupt handler to `-std=c++23`, the build prints a deprecation warning on exactly one line. Which line, and why?",
+      "code": "#include <cstdint>\n\nvolatile std::uint32_t uart_ctrl;\nvolatile std::uint32_t tick_count;\n\nvoid on_timer_irq() {\n  tick_count += 1;                      // (A)\n  uart_ctrl |= 0x1u;                    // (B)\n  ++tick_count;                         // (C)\n  std::uint32_t snapshot = tick_count;  // (D)\n  (void)snapshot;\n}",
       "options": [
-        "`v += 1;`",
-        "`++v;`",
-        "`v |= 1;`",
-        "`int x = v;`"
+        "(A): compound assignment to a volatile was deprecated in C++20 and remains so",
+        "(C): increment of a volatile object was deprecated in C++20 and remains so in C++23",
+        "(B): only the arithmetic compound assignments were restored, not the bitwise ones",
+        "(D): reading a volatile into a non-volatile variable discards the qualifier"
       ],
       "answer": 1,
-      "explanation": "C++20 (P1152) deprecated increment and decrement of volatile objects, and that deprecation remains in C++23. P1152 also deprecated compound assignment, but P2327 restored the bitwise forms and CWG 2654 restored the rest, so `v += 1` is not deprecated in C++23; GCC 16 and Clang 21 warn only about `++v`. Reading a volatile object is the plain, intended use.",
+      "explanation": "P1152 deprecated `++` and `--` on volatile objects in C++20, and C++23 keeps that deprecation, so (C) warns. P1152 also deprecated compound assignment, which tempts (A) and (B), but P2327 restored the bitwise forms and CWG 2654, a defect resolution applied to C++20 as well, restored the rest. Reading a volatile, (D), is the intended use; GCC 16 and Clang both warn only on (C).",
       "refs": [
         "[expr.pre.incr]",
         "[expr.ass]",
@@ -130,16 +131,16 @@
     {
       "id": "const-volatile-constexpr-member-not-const",
       "kind": "standardese",
-      "prompt": "In C++23, what does the standard say about this code?",
-      "code": "struct S {\n  int v;\n  constexpr int get() { return v; }\n};\n\nconstexpr S s{1};\nstatic_assert(s.get() == 1);",
+      "prompt": "A protocol library written for C++11 stops compiling when the team builds it as C++23. Which statement explains the error at the `static_assert`?",
+      "code": "struct Version {\n  int major, minor;\n  constexpr int packed() { return major * 100 + minor; }\n};\n\nconstexpr Version kProtocol{2, 3};\nstatic_assert(kProtocol.packed() == 203);",
       "options": [
-        "Well-formed: constexpr member functions are implicitly `const`",
-        "Well-formed: `s` is constexpr, so `get` is evaluated at compile time regardless",
-        "Ill-formed: `get` is not a const member function and `s` is const",
-        "Ill-formed: `S` needs a constexpr constructor to be used in a constexpr variable"
+        "Ill-formed: since C++14 a constexpr member function is not implicitly `const`, and `kProtocol` is a const object",
+        "Ill-formed: `Version` needs a constexpr constructor to initialize a constexpr variable",
+        "Ill-formed: `packed` reads members of a constexpr object, which is not a constant expression",
+        "It compiles; the error must come from somewhere else, because constexpr member functions are implicitly `const`"
       ],
-      "answer": 2,
-      "explanation": "A `constexpr` variable is implicitly `const`, so `s.get()` needs a const member function. In C++11 a constexpr non-static member function was implicitly const, which is the tempting first option, but C++14 removed that rule, so `get` here is a non-const function and cannot be called on `s`. `S` is an aggregate, so it needs no constructor for `s{1}`.",
+      "answer": 0,
+      "explanation": "A `constexpr` variable is implicitly `const`, so calling a member on it needs a const member function. C++11 made constexpr non-static member functions implicitly `const`, which is why the code once compiled, but C++14 removed that rule; the fix is `constexpr int packed() const`. `Version` is an aggregate, so `kProtocol{2, 3}` needs no constructor at all.",
       "refs": [
         "[dcl.constexpr]",
         "[class.mfct.non.static]",

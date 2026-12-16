@@ -3,16 +3,16 @@
     {
       "id": "fmt-default-align",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <format>\n#include <print>\n\nint main() {\n  std::println(\"[{:5}][{:5}]\", 42, \"ab\");\n}",
+      "prompt": "A trading console prints order-book levels in fixed columns. Its author, used to `printf(\"%6d|%6s\")`, expects both columns to be right-aligned. What does this line actually print?",
+      "code": "#include <print>\n\nint main() {\n  int quantity = 1500;\n  const char* side = \"BID\";\n  std::println(\"|{:6}|{:6}|\", quantity, side);\n}",
       "options": [
-        "`[42   ][ab   ]`",
-        "`[   42][   ab]`",
-        "`[42   ][   ab]`",
-        "`[   42][ab   ]`"
+        "`|  1500|   BID|`",
+        "`|  1500|BID   |`",
+        "`|1500  |BID   |`",
+        "`|1500  |   BID|`"
       ],
-      "answer": 3,
-      "explanation": "Without an explicit alignment, arithmetic types are right-aligned and strings are left-aligned. So the integer is padded on the left and the string on the right. The tempting `printf` habit of right-aligning everything does not apply.",
+      "answer": 1,
+      "explanation": "With a width but no alignment, `std::format` right-aligns arithmetic types and left-aligns strings, so the quantity is padded on the left and `BID` on the right. The `printf` habit of right-aligning `%6s` does not carry over. Write `{:>6}` for the side column if the console needs it right-aligned.",
       "refs": [
         "[format.string.std]"
       ]
@@ -20,34 +20,34 @@
     {
       "id": "fmt-mixed-indexing",
       "kind": "warmup",
-      "prompt": "Is this well-formed in C++23?",
-      "code": "#include <format>\n#include <string>\n\nint main() {\n  std::string s = std::format(\"{} {0}\", 1);\n}",
+      "prompt": "To let translators reorder arguments, a developer numbers one field in a risk-check log message and leaves the other as `{}`. What happens when this is built as C++23?",
+      "code": "#include <format>\n#include <string>\n\nstd::string reject_message(int order_id, const std::string& venue) {\n  return std::format(\"order {} rejected by {1}\", order_id, venue);\n}",
       "options": [
-        "Yes, it yields `\"1 1\"`",
-        "Yes, but it throws `std::format_error` at run time",
-        "No, ill-formed: manual and automatic indexing cannot be mixed",
-        "No, ill-formed only because the argument count is wrong"
+        "It compiles and returns `\"order 17 rejected by XNYS\"` for `(17, \"XNYS\")`",
+        "It compiles, but every call throws `std::format_error`",
+        "It fails to compile: automatic `{}` and manual `{1}` indexing cannot be mixed in one format string",
+        "It fails to compile because `{1}` names the second argument, which `{}` has already consumed"
       ],
       "answer": 2,
-      "explanation": "A format string must use either automatic indices (`{}`) or manual indices (`{0}`) throughout. The format string is checked by a `consteval` constructor, so the mistake is a compile error. It is not deferred to run time, which would only happen with `std::vformat`.",
+      "explanation": "A format string must use automatic indexing throughout or manual indexing throughout. Because the literal is checked by the `consteval` constructor of `std::format_string`, the mix is a compile error rather than a run-time `format_error`, which would only happen through `std::vformat`. The fix is `\"order {0} rejected by {1}\"`; reusing an argument index is allowed, so the last option names a rule that does not exist.",
       "refs": [
-        "[format.string]",
-        "[format.functions]"
+        "[format.string.general]",
+        "[format.fmt.string]"
       ]
     },
     {
       "id": "fmt-bool-and-d",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <format>\n#include <print>\n\nint main() {\n  std::println(\"{} {:d} {}\", true, true, 'a');\n}",
+      "prompt": "A config-dump helper is being ported from `printf`. Before approving, the reviewer wants to know what this line prints.",
+      "code": "#include <print>\n\nint main() {\n  bool verbose = true;\n  char separator = ',';\n  std::println(\"verbose={} level={:d} sep={}\", verbose, verbose, separator);\n}",
       "options": [
-        "`true 1 a`",
-        "`1 1 97`",
-        "`true true a`",
-        "`true 1 97`"
+        "`verbose=true level=1 sep=,`",
+        "`verbose=1 level=1 sep=44`",
+        "`verbose=true level=true sep=,`",
+        "`verbose=true level=1 sep=44`"
       ],
       "answer": 0,
-      "explanation": "`bool` formats as text by default and as an integer with the `d` type. A `char` formats as the character by default, unlike an integer promoted by `printf`, so it prints `a`. `true 1 97` would require `{:d}` for the char.",
+      "explanation": "`bool` formats as `true` or `false` by default and as an integer with the `d` type. A `char` formats as the character itself by default, not as its code, so `sep=,` is printed. Seeing `44` would need `{:d}` on the char, which is the `printf` promotion habit the tempting options assume.",
       "refs": [
         "[format.string.std]"
       ]
@@ -55,33 +55,35 @@
     {
       "id": "fmt-string-variable",
       "kind": "tricky",
-      "prompt": "Is this well-formed in C++23?",
-      "code": "#include <format>\n#include <string>\n\nint main() {\n  std::string f = \"{}\";\n  std::string s = std::format(f, 1);\n}",
+      "prompt": "The access logger now loads its line pattern from `logger.toml`, and this function stopped compiling with \"not a constant expression\". Which replacement for the `return` line compiles in C++23 and formats the runtime pattern?",
+      "code": "#include <format>\n#include <string>\n\nstd::string render_access_log(const std::string& pattern,  // from logger.toml\n                              const std::string& user, int status) {\n  return std::format(pattern, user, status);  // error\n}",
       "options": [
-        "Yes, it yields `\"1\"`",
-        "No, ill-formed: the format string must be a constant expression",
-        "Yes, but a bad `f` would be undefined behavior",
-        "Yes, but a bad `f` would throw `std::format_error`"
+        "`return std::format(pattern.c_str(), user, status);`",
+        "`return std::vformat(pattern, std::make_format_args(user, 200 + status % 100));`",
+        "`return std::format(std::string_view{pattern}, user, status);`",
+        "`return std::vformat(pattern, std::make_format_args(user, status));`"
       ],
-      "answer": 1,
-      "explanation": "The first parameter is `std::format_string<int>`, whose constructor is `consteval` and accepts only a string known at compile time. A non-constant `std::string` does not qualify, so this fails to compile. Use `std::vformat` for runtime strings, which then reports bad strings by throwing `std::format_error`.",
+      "answer": 3,
+      "explanation": "The first parameter of `std::format` is a `std::format_string`, whose constructor is `consteval`, so any string not known at compile time is rejected whether it is spelled as a `std::string`, a `const char*` or a `string_view`. `std::vformat` takes an ordinary string view and reports a bad pattern by throwing `std::format_error`. `std::make_format_args` takes its arguments by lvalue reference since C++23 (P2905, applied as a defect report), so the version that passes the temporary `200 + status % 100` does not compile.",
       "refs": [
-        "[format.functions]"
+        "[format.fmt.string]",
+        "[format.functions]",
+        "[format.arg.store]"
       ]
     },
     {
       "id": "fmt-format-to-n-size",
       "kind": "tricky",
-      "prompt": "What is `r.size` after this call?",
-      "code": "#include <format>\n#include <iostream>\n\nint main() {\n  char buf[16];\n  auto r = std::format_to_n(buf, 5, \"{}\", \"abcdefgh\");\n  std::cout << r.size << '\\n';\n}",
+      "prompt": "A bug report says the telemetry service corrupts its stack, but only when a sensor sends a long message. This is the function that writes each line. What is wrong?",
+      "code": "#include <cstdio>\n#include <format>\n#include <string_view>\n\nvoid log_line(std::string_view msg) {\n  char buf[32];\n  auto r = std::format_to_n(buf, sizeof buf - 1, \"[telemetry] {}\", msg);\n  buf[r.size] = '\\0';\n  std::fputs(buf, stdout);\n}",
       "options": [
-        "`5`",
-        "`4`",
-        "`8`",
-        "Undefined behavior, since the output does not fit"
+        "`format_to_n` has undefined behavior when the output is longer than `n`; call `std::formatted_size` first and skip long messages",
+        "The limit should be `sizeof buf`, not `sizeof buf - 1`; `r.size` never exceeds the limit, so the index is fine",
+        "`r.size` is the length the untruncated output would have had, so `buf[r.size]` writes past `buf`; terminate with `*r.out = '\\0';` instead",
+        "`r.size` counts a terminating null that `format_to_n` already wrote, so the extra `'\\0'` lands one byte too far"
       ],
       "answer": 2,
-      "explanation": "`format_to_n` writes at most `n` characters but reports in `size` how long the complete output would have been, like the return value of `snprintf`. That is 8 here, and only five characters were stored. It is not undefined, because truncation is the point of the function.",
+      "explanation": "Like the return value of `snprintf`, `format_to_n_result::size` is the length of the complete output, while `out` points just past the characters actually written, at most `n` of them. For a long message `r.size` exceeds 31 and the store goes out of bounds. Truncation itself is well defined, which is the point of the function, and nothing writes a null terminator for you.",
       "refs": [
         "[format.functions]"
       ]
@@ -89,16 +91,16 @@
     {
       "id": "fmt-zero-inf",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <format>\n#include <iostream>\n#include <limits>\n\nint main() {\n  double inf = std::numeric_limits<double>::infinity();\n  std::cout << std::format(\"[{:06}][{:06}]\", 42, inf) << '\\n';\n}",
+      "prompt": "A temperature dashboard pads readings with zeros so the columns line up. A failed sensor reports infinity. What does the loop print?",
+      "code": "#include <limits>\n#include <print>\n\nint main() {\n  double readings[] = {3.5, std::numeric_limits<double>::infinity()};\n  for (double celsius : readings)\n    std::println(\"[{:08.2f}]\", celsius);\n}",
       "options": [
-        "`[000042][000inf]`",
-        "`[000042][inf000]`",
-        "`[000042][   inf]`",
-        "`[   042][   inf]`"
+        "`[00003.50]` then `[00000inf]`",
+        "`[00003.50]` then `[     inf]`",
+        "`[00003.50]` then `[inf     ]`",
+        "`[    3.50]` then `[     inf]`"
       ],
-      "answer": 2,
-      "explanation": "The `0` option pads with zeros for finite numbers, but the standard says it does not apply to infinity and NaN, which are padded with spaces. Zero padding would otherwise turn `inf` into text that reads like a different value. The default alignment for numbers is right, so the spaces go on the left.",
+      "answer": 1,
+      "explanation": "The `0` option inserts zeros after any sign for finite values, so 3.5 becomes `00003.50`. The standard says `0` has no effect on infinity and NaN, which are padded with spaces instead, and the default alignment for numbers is right, so the spaces go on the left. Zero-padding `inf` would produce text that no longer reads as a number at all.",
       "refs": [
         "[format.string.std]"
       ]
@@ -106,25 +108,26 @@
     {
       "id": "fmt-vformat-bad-string",
       "kind": "standardese",
-      "prompt": "What does this program print?",
-      "code": "#include <format>\n#include <iostream>\n#include <string>\n\nint main() {\n  std::string f = \"{} {}\";\n  int a = 1;\n  try {\n    std::string s = std::vformat(f, std::make_format_args(a));\n    std::cout << s << '\\n';\n  } catch (const std::format_error&) {\n    std::cout << \"format_error\\n\";\n  }\n}",
+      "prompt": "A translator added a third placeholder to a German message in the catalog, but the code still passes two arguments. What does the standard say this program prints?",
+      "code": "#include <format>\n#include <iostream>\n#include <string>\n\nint main() {\n  std::string tmpl = \"{} Dateien in {} ({})\";  // loaded from de.po\n  int files = 3;\n  std::string dir = \"/srv/upload\";\n  try {\n    std::cout << std::vformat(tmpl, std::make_format_args(files, dir)) << '\\n';\n  } catch (const std::format_error&) {\n    std::cout << \"format_error\\n\";\n  }\n}",
       "options": [
-        "`format_error`",
-        "`1 ` with an empty second field",
-        "Nothing: the program is ill-formed",
-        "Nothing: undefined behavior, since an argument is missing"
+        "`3 Dateien in /srv/upload ()`",
+        "Nothing: the program is ill-formed because the argument count does not match",
+        "Nothing guaranteed: a missing argument is undefined behavior, as with `printf`",
+        "`format_error`"
       ],
-      "answer": 0,
-      "explanation": "`std::vformat` is the unchecked entry point, and the standard requires it to report a format string that does not match the arguments by throwing `std::format_error`. The same mistake with `std::format` and a literal would be a compile error instead. The call itself is well-formed because `a` is an lvalue, which `make_format_args` requires.",
+      "answer": 3,
+      "explanation": "`std::vformat` is the unchecked entry point, and [format.functions] specifies that it throws `format_error` when the string is not a format string for the given arguments, so the bad catalog entry is caught. It cannot be ill-formed, because the string is not known at compile time; that check only applies to `std::format` with a constant string. Unlike `printf`, a missing argument is never undefined behavior and never silently formats as empty.",
       "refs": [
-        "[format.functions]"
+        "[format.functions]",
+        "[format.err.report]"
       ]
     },
     {
       "id": "fmt-alt-prefix-width",
       "kind": "standardese",
-      "prompt": "What does this program print?",
-      "code": "#include <format>\n#include <iostream>\n\nint main() {\n  std::cout << std::format(\"{:#010x}\", 255) << '\\n';\n}",
+      "prompt": "A device driver dumps 32-bit registers with `{:#010x}` so each value shows `0x` and eight hex digits. A reviewer objects that the width applies to the digits only and asks for `{:#08x}`. What does the existing code print for 255?",
+      "code": "#include <print>\n\nint main() {\n  unsigned status_reg = 255;\n  std::println(\"{:#010x}\", status_reg);\n}",
       "options": [
         "`0x000000ff`",
         "`0x00000000ff`",
@@ -132,7 +135,7 @@
         "`0000000xff`"
       ],
       "answer": 0,
-      "explanation": "The width of 10 counts the `0x` prefix, and the `0` option inserts the zeros after the prefix, so the result has ten characters and the digits `ff` at the end. The second option treats the width as applying only to the digits. Zeros before the prefix, as in the last two, are never produced.",
+      "explanation": "The width counts the whole field, including the `0x` prefix, and the `0` option inserts its zeros after the prefix. So `{:#010x}` gives ten characters, `0x` plus eight digits, and the original code is right; the reviewer's `{:#08x}` would give only six digits. Zeros before the prefix, as in the last two options, are never produced.",
       "refs": [
         "[format.string.std]"
       ]

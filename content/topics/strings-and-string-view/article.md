@@ -52,7 +52,7 @@ void demo() {
 
 The terminator is yours to read, not to change. For the non-const `operator[]`, writing anything other than `'\0'` to position `size()` is undefined behavior. Embedded null characters are fine, but then `c_str()` is only a C string up to the first one.
 
-> **Standardese.** [string.access] says `operator[]` with `pos == size()` returns a reference to an object with value `charT()`, and that modifying it to any other value is undefined behavior. [string.require] requires the range `[data(), data() + size()]` to be valid, with the terminator at the end.
+> **Standardese.** [string.access] says `operator[]` with `pos == size()` returns a reference to an object with value `charT()`, and that modifying it to any other value is undefined behavior. [string.accessors] specifies `data()` so that `data() + i` is the address of `operator[](i)` for every `i` up to and including `size()`, which puts the terminator right after the last character, and [string.require] makes the characters contiguous.
 
 ### Small string optimization is practice, not promise
 
@@ -63,6 +63,8 @@ The practical consequence is that "pointer into a short string" is a pointer int
 ### Invalidation
 
 Pointers, references and iterators into a `string` can be invalidated by any standard function that takes the string by non-const reference (`std::swap`, `std::getline`, `operator>>`) and by calling any non-const member function except `operator[]`, `at`, `data`, `front`, `back` and the `begin`/`end` family. In practice that means growth, `insert`, `erase`, `clear` and `reserve` should all be assumed to invalidate. This is close to the rule for `vector`, and the topic on iterator invalidation covers the machinery.
+
+::quiz strings-and-string-view-subscript-size
 
 ## `resize_and_overwrite`, `npos` and the new queries
 
@@ -98,6 +100,8 @@ void idioms(const std::string& s) {
 ```
 
 When you only need a yes or no, C++20 gave `starts_with` and `ends_with`, and C++23 gave `contains`, each taking a character, a `string_view` or a C string. They say what you mean without an `npos` comparison.
+
+::quiz strings-and-string-view-npos-wrap
 
 ## What `std::string_view` is
 
@@ -151,6 +155,10 @@ void dangling() {
 
 A view also dangles when its owner is modified: `s += "more"` may reallocate and leave `ok` pointing at freed memory, which is the same invalidation rule as for pointers.
 
+::quiz strings-and-string-view-shared-buffer
+
+::quiz strings-and-string-view-dangling-temp
+
 ## Conversions and parameters
 
 `std::string` converts to `std::string_view` implicitly, through a conversion operator on `string`. The other direction is explicit, through a constructor template on `string`. The asymmetry is about cost and honesty: the first conversion is free and cannot fail, while the second allocates and copies, and the language lets you hide neither.
@@ -178,6 +186,8 @@ That shapes how functions should take text. A parameter of type `const std::stri
 A view parameter is wrong when the callee needs a terminator, as C APIs do. A `const std::string&` or `const char*` is the honest type there. It is also a trap to store a view in a member, unless the owner's lifetime is guaranteed to cover it.
 
 There is no `operator+` between a view and a C string, so `sv + "c"` is ill-formed. C++26 adds overloads that accept one `string` and one `string_view` operand, but still nothing for two views.
+
+::quiz strings-and-string-view-view-to-string
 
 ## Literals and `char_traits`
 

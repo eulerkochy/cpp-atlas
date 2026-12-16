@@ -46,6 +46,8 @@ Just as important is *when* the compiler is required to evaluate one. The standa
 
 Outside those contexts, calling a `constexpr` function with literal arguments might evaluate at compile time as an optimization—or might run at runtime under `-O0`.
 
+::quiz constant-expressions-runtime-call
+
 ## constexpr vs. consteval vs. constinit
 
 Mixing up these three specifiers is easy because they share a prefix, yet each solves a distinct problem.
@@ -81,6 +83,10 @@ int runtime_demo(int user_input) {
     return square_anytime(user_input);       // Legal: runs at runtime
 }
 ```
+
+::quiz constant-expressions-q1
+
+::quiz constant-expressions-q2
 
 ## Transient allocation and C++20/23 expansions
 
@@ -123,6 +129,8 @@ static_assert(squares[3] == 16);
 
 C++23 further widened what can sit inside a `constexpr` function: `static constexpr` variables are now permitted locally, `goto` restrictions eased, and a `constexpr` function no longer causes an error just because *no* valid constant-expression instantiation exists yet (P2448R2).
 
+::quiz constant-expressions-q4
+
 ## Dual-path code with if consteval (C++23)
 
 Sometimes a function needs two implementations: a portable pure-C++ algorithm for compile-time evaluation and a SIMD intrinsic or assembly path at runtime. C++20 introduced `std::is_constant_evaluated()` in `<type_traits>` for that split, and C++23 added a dedicated statement syntax: `if consteval { ... } else { ... }` (notice: **no parentheses** around a condition).
@@ -153,11 +161,15 @@ int runtime_tag(int dynamic_x) {
 }
 ```
 
+::quiz constant-expressions-q3
+
 ## Undefined behavior is forbidden at compile time
 
 One underappreciated gift of `constexpr` and `consteval` is that the constant evaluator acts as a built-in undefined-behavior detector. Outside constant evaluation, signed integer overflow, shifting by a negative count, dereferencing a null pointer, reading past the end of an array, or reading an inactive union member can slip silently into compiled machine code. Inside constant evaluation, `[expr.const]/5` rejects *every* core-language undefined behavior with a compile-time diagnostic explaining which rule failed.
 
 > **Standardese.** "An expression `E` is a core constant expression unless the evaluation of `E`, following the rules of the abstract machine, would evaluate one of the following: ... an operation that would have undefined behavior as specified in [intro] through [cpp]." — `[expr.const]`
+
+::quiz constant-expressions-q6
 
 ## What to remember
 

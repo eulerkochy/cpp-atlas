@@ -54,6 +54,8 @@ bool always(int x) {
 
 The same comparison on `unsigned` has to handle wraparound and is not folded. Signed overflow is undefined, while unsigned arithmetic is defined to wrap modulo two to the power of the bit width.
 
+::quiz ub-signed-overflow-fold
+
 ## Four kinds of "not portable"
 
 The standard distinguishes several categories, and confusing them leads to wrong conclusions.
@@ -68,6 +70,8 @@ The standard distinguishes several categories, and confusing them leads to wrong
 Unspecified behavior is constrained. In `f(g(), h())`, either `g` or `h` runs first, but they do not interleave and nothing else can happen. C++17 also made several famous expressions well-defined by sequencing them. One example is `i = i++ + 2`, because since C++17 the right operand of an assignment is sequenced before the left.
 
 Reading an uninitialized automatic variable is undefined in C++23, except for the narrow case of `unsigned char` and `std::byte` copies. C++26 changes this. Under P2795 such a read becomes erroneous behavior: the variable holds an implementation-chosen value, the implementation is encouraged to diagnose the read, and the optimizer may no longer treat the read as impossible. The attribute `[[indeterminate]]` restores the old semantics where the cost matters. That change is C++26 only.
+
+::quiz ub-sequenced-assignment
 
 ## The type-accessibility rule
 
@@ -99,6 +103,8 @@ int store_bad() {
 
 The reason for the rule is performance. If a store through an `int*` cannot modify a `float`, the compiler can keep `float` values in registers across that store without reloading them. GCC enables this assumption from `-O2`, and Clang whenever it optimizes. The flag `-fno-strict-aliasing` turns it off for code that cannot be fixed.
 
+::quiz ub-signed-char-not-exempt
+
 ## Why punning through a union fails in C++
 
 In C, writing one union member and reading another reinterprets the bytes. C99 and C11 say so in a footnote. In C++, a union has at most one active member, and reading any other member reads an object outside its lifetime. That is undefined, and constant evaluation rejects it.
@@ -115,6 +121,8 @@ constexpr std::uint32_t pun(float v) {
 ```
 
 GCC documents union punning as supported at run time, and Clang behaves the same way. That is a promise from the vendor, not from the language, and it does not hold inside `constexpr` code. One narrow exception is in the standard. If the union holds standard-layout structs that share a common initial sequence of members, you may read those shared members through the inactive alternative. This is the "tagged header" pattern.
+
+::quiz ub-union-punning
 
 ## The sanctioned tools
 
@@ -142,6 +150,8 @@ std::uint32_t bits_memcpy(float f) {
 ```
 
 > **Pitfall.** `std::launder` is not a punning tool. It only finds an object that already exists at an address, with the type you ask for. Using it to read a `float` as an `int` is exactly as undefined as the `reinterpret_cast` it wraps.
+
+::quiz ub-bit-cast-requirements
 
 ## Provenance and pointer arithmetic
 
@@ -171,6 +181,8 @@ int b = inc(INT_MAX);             // compiles; dynamic initialization, UB at run
 ```
 
 There are two limits. Undefined behavior that the library specifies, such as violating a precondition of a standard function, need not be diagnosed. Compilers also have gaps. In testing for this page, Clang 21 rejected forming `a - 1` inside a constant expression, while GCC 16 accepted it without a diagnostic. Treat constant evaluation as a strong test, not a proof.
+
+::quiz ub-constexpr-diagnoses-overflow
 
 ## What to remember
 

@@ -1,91 +1,147 @@
 {
   "questions": [
     {
+      "id": "object-lifetime-and-storage-thread-scratch",
+      "kind": "warmup",
+      "prompt": "After the logger moved onto a thread pool, ThreadSanitizer reports a data race on `scratch`. The author wants each worker thread to keep reusing its own buffer's capacity across calls. Which declaration does that?",
+      "code": "#include <string>\n#include <string_view>\n\nstd::string_view format_line(std::string_view level, std::string_view msg) {\n    static std::string scratch;  // TSan: data race\n    scratch.clear();\n    scratch.append(level).append(\": \").append(msg);\n    return scratch;\n}",
+      "options": [
+        "`thread_local std::string scratch;`, which gives each thread its own object that keeps its capacity across calls and is destroyed when the thread exits",
+        "`std::string scratch;`, because automatic storage is private to each call",
+        "`inline static std::string scratch;`, because `inline` gives each thread its own definition",
+        "`static const std::string scratch;`, because a const object can be shared safely"
+      ],
+      "answer": 0,
+      "explanation": "Static storage duration means one object for the whole program, shared by every thread, so concurrent `append` calls race. `thread_local` gives the variable thread storage duration: each thread gets its own `scratch`, which keeps its capacity between calls on that thread. A plain automatic local also removes the race, but it would allocate on every call, and the returned `string_view` would dangle as soon as the function returned. `inline` is not allowed on a block-scope variable, and a const buffer cannot be appended to.",
+      "refs": [
+        "[basic.stc.thread]",
+        "[basic.stc.static]"
+      ]
+    },
+    {
       "id": "object-lifetime-and-storage-q1",
       "kind": "warmup",
-      "prompt": "When does the lifetime of an object with a non-trivial destructor end according to [basic.life]?",
+      "prompt": "A connection pool's `release` destroys the object in its slot but keeps the slot's memory for reuse. A reviewer flags the log line after the destructor call. What does the standard say about reading `conn->id_` there?",
+      "code": "#include <cstdio>\n#include <string>\n\nstruct Connection {\n    int id_;\n    std::string peer_;\n    ~Connection() { /* close socket */ }\n};\n\nvoid release(Connection* conn) {\n    conn->~Connection();\n    std::printf(\"released connection %d\\n\", conn->id_);  // flagged\n    // the slot's storage stays allocated until the pool reuses it\n}",
       "options": [
-        "Only after free() or operator delete returns the storage to the OS",
-        "Once all pointers to the object go out of scope",
-        "The moment the destructor call starts, before its body finishes",
-        "When the last statement inside the destructor body finishes executing"
+        "Well-defined: the storage is still allocated, so the object is still there",
+        "Undefined behavior: the Connection's lifetime ended when the destructor call started, so its members can no longer be accessed",
+        "Well-defined: `id_` is an `int`, and an `int` member stays alive until the storage is reused",
+        "Well-defined until the pool constructs a new Connection in the slot"
       ],
-      "answer": 2,
-      "explanation": "Under [basic.life]/1, for an object of a class type with a non-trivial destructor, lifetime ends when the destructor call starts (or when storage is reused/released without running the destructor).",
-      "refs": ["[basic.life]"]
+      "answer": 1,
+      "explanation": "For an object of class type, lifetime ends when its destructor call starts; the storage outliving it changes nothing. After that, [basic.life] allows using the pointer only in limited ways (as a `void*`, for example), and accessing a non-static data member through it is undefined behavior. The `int` member is a subobject and ends with the Connection, so the tempting \"it is just an int\" argument does not help. Log the id before calling the destructor.",
+      "refs": [
+        "[basic.life]"
+      ]
     },
     {
       "id": "object-lifetime-and-storage-q2",
       "kind": "warmup",
-      "prompt": "Which C++23 standard library function starts the lifetime of an implicit-lifetime type T in existing raw bytes without copying or overwriting their contents?",
+      "prompt": "A trade-capture tool maps a binary file and wants to read its header in place, without copying the bytes, in C++23. `reinterpret_cast<const FileHeader*>(bytes)` has no object behind it, so a colleague asks which library call to use. Which one is right?",
+      "code": "#include <cstddef>\n#include <cstdint>\n\nstruct FileHeader {\n    std::uint32_t magic;\n    std::uint32_t version;\n    std::uint64_t record_count;\n};\n\n// `bytes` points into a read-only mapping, suitably aligned for FileHeader\nstd::uint64_t record_count(const std::byte* bytes);",
       "options": [
-        "std::start_lifetime_as<T>",
-        "std::launder<T>",
-        "std::construct_at<T>",
-        "std::assume_aligned<T>"
+        "`std::launder(reinterpret_cast<const FileHeader*>(bytes))`",
+        "`std::construct_at(reinterpret_cast<FileHeader*>(...), ...)` at that address",
+        "`std::bit_cast<FileHeader>(...)` on the bytes",
+        "`std::start_lifetime_as<FileHeader>(bytes)`"
       ],
-      "answer": 0,
-      "explanation": "C++23 std::start_lifetime_as<T>(ptr) implicitly creates an object of implicit-lifetime type T whose value corresponds to the existing byte representation at ptr, avoiding a redundant std::memcpy.",
-      "refs": ["[obj.lifetime]", "[intro.object]"]
+      "answer": 3,
+      "explanation": "`std::start_lifetime_as<T>` (C++23, `<memory>`) creates a T of implicit-lifetime type whose value is taken from the bytes already at that address, and returns a pointer to it; nothing is copied or overwritten. `std::launder` is the tempting choice, but it requires a FileHeader to already be alive there and never creates one. `construct_at` would initialize a new object and overwrite the mapped bytes (and the mapping is read-only), and `bit_cast` needs a source object and produces a copy.",
+      "refs": [
+        "[obj.lifetime]",
+        "[intro.object]"
+      ]
+    },
+    {
+      "id": "object-lifetime-and-storage-malloc-port",
+      "kind": "tricky",
+      "prompt": "While porting a C network library to C++20, a reviewer says both writes below are undefined behavior because `malloc` never runs constructors. Which assessment is right?",
+      "code": "#include <cstdint>\n#include <cstdlib>\n#include <string>\n#include <utility>\n\nstruct WireHeader {\n    std::uint32_t seq;\n    std::uint16_t length;\n};\n\nclass Session {\npublic:\n    Session() : user_(\"anonymous\") {}\n    void set_user(std::string u) { user_ = std::move(u); }\nprivate:\n    std::string user_;\n};\n\nvoid setup() {\n    auto* hdr = static_cast<WireHeader*>(std::malloc(sizeof(WireHeader)));\n    hdr->seq = 1;  // (A)\n\n    auto* s = static_cast<Session*>(std::malloc(sizeof(Session)));\n    s->set_user(\"ops\");  // (B)\n}",
+      "options": [
+        "Both are undefined behavior: an object exists only after a constructor or placement new runs",
+        "(A) is well-defined because `malloc` implicitly creates a WireHeader; (B) is undefined behavior because Session is not an implicit-lifetime type",
+        "Both are well-defined: `malloc` returns suitably aligned storage for any object that fits",
+        "(A) is well-defined only if the pointer is first passed through `std::launder`"
+      ],
+      "answer": 1,
+      "explanation": "Since C++20 (P0593R6), `malloc` implicitly creates objects of implicit-lifetime types when that gives the program defined behavior. WireHeader is an aggregate of scalars, so (A) assigns to a live member. Session has a user-provided constructor and a non-trivial destructor, so it is not implicit-lifetime: nothing is created, `user_` was never constructed, and (B) is undefined behavior. The reviewer's rule was the pre-C++20 reading; `std::launder` is not needed because `malloc`'s returned pointer already points to the implicitly created object.",
+      "refs": [
+        "[intro.object]",
+        "[c.malloc]",
+        "[class.prop]"
+      ]
     },
     {
       "id": "object-lifetime-and-storage-q3",
       "kind": "tricky",
-      "prompt": "In C++17 and C++20 (before C++23 P2718R0), what happens in this range-based for loop?",
-      "code": "struct Holder {\n    std::vector<int> items{1, 2, 3};\n    const std::vector<int>& get_items() const { return items; }\n};\nHolder make_holder();\nfor (int x : make_holder().get_items()) {\n    use(x);\n}",
+      "prompt": "Bug report: in a C++20 build, AddressSanitizer reports stack-use-after-scope inside this loop over a freshly loaded order book. Which diagnosis is right?",
+      "code": "#include <vector>\n\nstruct Order { long price; long qty; };\n\nclass OrderBook {\npublic:\n    const std::vector<Order>& bids() const { return bids_; }\nprivate:\n    std::vector<Order> bids_{{101, 5}, {100, 7}};\n};\n\nOrderBook load_book();\n\nlong total_bid_qty() {\n    long total = 0;\n    for (const Order& o : load_book().bids()) {\n        total += o.qty;\n    }\n    return total;\n}",
       "options": [
-        "Well-defined because range-for always extends the entire initializer expression",
-        "Ill-formed because make_holder() returns a prvalue",
-        "Well-defined only if int x is replaced with auto&& x",
-        "Undefined behavior because the Holder temporary is destroyed before the loop body begins"
+        "The range is bound as `auto&& __range = load_book().bids();`, which binds to the returned reference, so the OrderBook temporary dies before the first iteration; C++23 (P2718R0) keeps it alive for the whole loop",
+        "The loop variable should be `auto&&`; `const Order&` binds to a copy that dies each iteration",
+        "Range-for has always extended every temporary in the range expression, so the bug must be elsewhere",
+        "The bug would remain with a public member, as in `load_book().bids_`, because member access does not extend the temporary either"
       ],
-      "answer": 3,
-      "explanation": "Before C++23, range-for desugared to auto&& __range = make_holder().get_items();. __range binds to the reference that get_items() returns, not to the Holder temporary itself, so nothing extends Holder: it dies at the end of that declaration, before iteration starts. (Writing make_holder().items instead would be fine even before C++23, because binding a reference to a member subobject of a temporary extends the whole temporary.) C++23 P2718R0 extends every temporary in the range initializer.",
-      "refs": ["[stmt.ranged]", "[class.temporary]"]
+      "answer": 0,
+      "explanation": "Before C++23 the range expression initializes `auto&& __range`, and lifetime extension applies only to a temporary that reference binds to directly. Here it binds to the result of `bids()`, a reference into the OrderBook, so the OrderBook is destroyed at the end of that declaration and the loop reads a dead vector. The last option is wrong: binding a reference to a member subobject of a temporary does extend the whole temporary, so `load_book().bids_` was always safe. C++23's P2718R0 extends every temporary in the range initializer to the end of the loop.",
+      "refs": [
+        "[stmt.ranged]",
+        "[class.temporary]"
+      ]
     },
     {
       "id": "object-lifetime-and-storage-q4",
       "kind": "tricky",
-      "prompt": "Why does std::string_view sv = std::string(\"hello\") + \" world\"; produce a dangling view despite const reference extension rules?",
-      "code": "std::string_view sv = std::string(\"hello\") + \" world\";",
+      "prompt": "Clang warns that the object backing `prefix` \"will be destroyed at the end of the full-expression\" in this config loader. A colleague replies that a temporary bound to a reference lives as long as the reference, so it must be a false positive. Who is right, and what fixes it?",
+      "code": "#include <string>\n#include <string_view>\n\nstd::string lookup(std::string_view key);\n\nstd::string load_setting(const std::string& service) {\n    std::string_view prefix = service + \"_\";  // clang: -Wdangling-gsl\n    return lookup(prefix);\n}",
       "options": [
-        "std::string_view allocates on the heap and leaks",
-        "Temporary lifetime extension applies to direct reference bindings, not user-defined class values like std::string_view",
-        "std::string literals are destroyed at block entry",
-        "String concatenation yields an lvalue rather than a prvalue"
+        "The colleague: the `std::string` temporary is extended to the lifetime of `prefix`",
+        "The colleague is right only in C++23, which extends temporaries used to initialize views",
+        "Clang is right: `prefix` is not a reference, the string temporary dies at the semicolon; store it as `std::string prefix`",
+        "Clang is right, and declaring `const std::string_view& prefix` fixes it by extending the temporary"
       ],
-      "answer": 1,
-      "explanation": "Lifetime extension under [class.temporary] extends a temporary ONLY when bound directly to a reference (const T& or T&&). std::string_view is a class type holding a pointer and length; the temporary std::string dies at the semicolon, leaving sv dangling.",
-      "refs": ["[class.temporary]"]
+      "answer": 2,
+      "explanation": "Lifetime extension happens only when a reference binds directly to the temporary. Here the `std::string` temporary is only the operand of its conversion to `string_view`; `prefix` is a separate object holding a pointer and a length, and the string is destroyed at the end of the full-expression, leaving `prefix` dangling. Making it `const std::string_view&` extends the temporary `string_view`, not the string it points into, so it still dangles. C++23 changed this only for range-for initializers.",
+      "refs": [
+        "[class.temporary]"
+      ]
     },
     {
       "id": "object-lifetime-and-storage-q5",
       "kind": "standardese",
-      "prompt": "Since C++20, after destroying a Node with a const int member and constructing a new Node in the same storage via ::new (p) Node{2}, can you read the new value through the old pointer as p->id?",
-      "code": "struct Node { const int id; };\nNode* p = new Node{1};\np->~Node();\n::new (p) Node{2};",
+      "prompt": "A ticket pool recycles slots by destroying a Ticket and constructing a new one at the same address. A reviewer, citing a C++17-era blog post, says reading `slot->id` afterwards is undefined behavior because Ticket has a `const` member, and asks for `std::launder(slot)->id`. In C++20 and later, is the reviewer right?",
+      "code": "#include <new>\n\nstruct Ticket {\n    const int id;\n    int priority;\n};\n\nint recycle(Ticket* slot, int next_id) {\n    slot->~Ticket();\n    ::new (slot) Ticket{next_id, 0};\n    return slot->id;  // reviewer: needs std::launder\n}\n\nint main() {\n    Ticket* t = new Ticket{1, 5};\n    int id = recycle(t, 2);\n    delete t;\n    return id == 2 ? 0 : 1;\n}",
       "options": [
-        "Yes: since C++20 a const non-static data member no longer prevents transparent replacement, so p refers to the new Node",
-        "No: a const non-static data member always requires std::launder(p)->id",
-        "No: placement new changes the address that p points to",
-        "Only if Node has a user-declared move constructor"
+        "Yes: a `const` non-static data member always prevents old pointers from referring to the new object",
+        "No: since C++20 a `const` member no longer blocks transparent replacement, so `slot` refers to the new Ticket and `slot->id` reads `next_id`",
+        "Yes, and `std::launder` would not help either, because a `const` member can never be replaced",
+        "No, but only because placement new is given `slot` itself rather than a `void*`"
       ],
-      "answer": 0,
-      "explanation": "C++20 (P1971R0, resolving NB comment US 041) removed the 'no const or reference non-static data members' condition from transparent replaceability in [basic.life]/8. The new Node transparently replaces the old one, so p->id reads 2. std::launder is still needed when the replaced object was a const complete object or a potentially-overlapping subobject such as a base class subobject. Before C++20 this read was undefined behavior.",
-      "refs": ["[basic.life]", "[ptr.launder]"]
+      "answer": 1,
+      "explanation": "C++20 removed the \"no const or reference non-static data members\" condition from [basic.life]/8. The new Ticket has the same type, occupies exactly the same storage, the old one was not a const complete object, and neither is a potentially-overlapping subobject, so it transparently replaces the old one and `slot->id` is fine. The reviewer's rule is the C++17 one. `std::launder` is still needed when those conditions fail, for example when the old object was a const complete object or a base class subobject.",
+      "refs": [
+        "[basic.life]",
+        "[ptr.launder]"
+      ]
     },
     {
       "id": "object-lifetime-and-storage-q6",
       "kind": "standardese",
-      "prompt": "Which of the following is true of std::launder(p) when p points to raw bytes where no object of type T has ever been constructed?",
+      "prompt": "A hand-written connection pool hands out slots of raw storage. To \"get the pointer right\", the author wraps the cast in `std::launder`. What does the standard say about `checkout`?",
+      "code": "#include <cstddef>\n#include <new>\n#include <string>\n\nclass Connection {\npublic:\n    explicit Connection(int fd) : fd_(fd), peer_(\"unknown\") {}\n    int fd() const { return fd_; }\nprivate:\n    int fd_;\n    std::string peer_;\n};\n\nstruct Slot {\n    alignas(Connection) std::byte storage[sizeof(Connection)];\n};\n\nint checkout(Slot& slot) {\n    // nothing has been constructed in slot.storage yet\n    Connection* c = std::launder(reinterpret_cast<Connection*>(slot.storage));\n    return c->fd();\n}",
       "options": [
-        "std::launder(p) implicitly begins the lifetime of a T at p",
-        "std::launder(p) disables strict aliasing rules for T",
-        "Calling std::launder(p) violates its precondition because no live object of type T exists at that address",
-        "std::launder(p) converts any void* into a valid T* safely"
+        "Well-defined: `std::launder` produces a usable pointer to a Connection at that address",
+        "Ill-formed: `std::launder` cannot be applied to the result of `reinterpret_cast`",
+        "Undefined behavior: `std::launder` requires a Connection already within its lifetime at that address, and none was ever created",
+        "Well-defined, because a `std::byte` array implicitly creates any object the program needs"
       ],
       "answer": 2,
-      "explanation": "Per [ptr.launder], std::launder(p) requires that an object of type T is ALREADY within its lifetime at the address represented by p. It never creates an object (use placement new, std::construct_at, or std::start_lifetime_as for that).",
-      "refs": ["[ptr.launder]"]
+      "explanation": "[ptr.launder] has a precondition: an object of the pointed-to type must be within its lifetime at the address. `std::launder` never creates an object, so calling it here is undefined behavior. A `std::byte` array does implicitly create objects, but only of implicit-lifetime types, and Connection has a user-provided constructor and a std::string member, so it is not one. The pool must construct first, with `::new (slot.storage) Connection(fd)` or `std::construct_at`, and use the returned pointer.",
+      "refs": [
+        "[ptr.launder]",
+        "[intro.object]"
+      ]
     }
   ]
 }

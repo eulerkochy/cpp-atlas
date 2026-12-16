@@ -78,6 +78,8 @@ static_assert(std::is_same_v<std::remove_const_t<const int&>, const int&>);
 static_assert(std::is_same_v<std::remove_cvref_t<const int&>, int>);
 ```
 
+::quiz type-traits-and-metaprogramming-const-ref
+
 ## The families and the surprising members
 
 The standard groups traits into primary type categories such as `is_class` and `is_pointer`, composite categories such as `is_arithmetic` and `is_object`, type properties such as `is_trivially_copyable` and `is_constructible`, relationships such as `is_same`, `is_base_of` and `is_convertible`, and transformations such as `decay` and `common_type`. Exactly one primary category is true for any type. The trouble lives in the properties and relationships.
@@ -93,6 +95,8 @@ struct Init { Init() {} int x; };  // user-provided default constructor
 static_assert(std::is_trivially_copyable_v<Init>);  // memcpy is fine
 static_assert(!std::is_trivial_v<Init>);
 ```
+
+::quiz type-traits-and-metaprogramming-trivially-copyable
 
 ### Constructible versus convertible
 
@@ -112,6 +116,8 @@ static_assert(std::is_constructible_v<const int&, long>); // binds to a temporar
 static_assert(!std::is_constructible_v<int&, long>);
 ```
 
+::quiz type-traits-and-metaprogramming-explicit-ctor
+
 ### decay, remove_cvref and common_type
 
 `decay_t<T>` applies what passing by value does: it removes the reference, then turns arrays into pointers to their element type, functions into function pointers, and strips top-level cv from everything else. `remove_cvref_t<T>`, added in C++20, only removes the reference and the cv-qualifiers, so arrays stay arrays. Reach for `remove_cvref_t` when you want the "plain" type, and `decay_t` only when you are modelling a by-value copy.
@@ -127,6 +133,8 @@ static_assert(std::is_same_v<std::remove_cvref_t<const int (&)[3]>, int[3]>);
 static_assert(std::is_same_v<std::common_type_t<const int&, int&>, int>);
 static_assert(std::is_same_v<std::common_type_t<int, unsigned>, unsigned>);
 ```
+
+::quiz type-traits-and-metaprogramming-decay-array
 
 ## Traits the compiler must answer
 
@@ -164,6 +172,8 @@ static_assert(std::is_same_v<R, double>);
 
 // int bad = std::declval<int>();  // ill-formed: odr-use of declval
 ```
+
+::quiz type-traits-and-metaprogramming-declval-odr
 
 ## if constexpr and discarded statements
 

@@ -3,16 +3,16 @@
     {
       "id": "template-instantiation-and-specialization-lazy-member",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "template<class T> struct Box {\n  T value;\n  void bad() { value.frobnicate(); }\n};\n\nint main() {\n  Box<int> b{42};\n  return b.value - 42;\n}",
+      "prompt": "A metrics library has a `Gauge` template whose `merge` member only makes sense for histogram types. A reviewer blocks the PR that adds `Gauge<int>` for a connection counter: \"`int` has no `merge`, this cannot compile.\" Is the reviewer right?",
+      "code": "template<class T> struct Gauge {\n  T value;\n  void merge(const Gauge& other) { value.merge(other.value); }  // for histogram types\n  void set(T v) { value = v; }\n};\n\nint main() {\n  Gauge<int> active_connections{0};\n  active_connections.set(42);\n  return active_connections.value - 42;\n}",
       "options": [
-        "Ill-formed: `int` has no member `frobnicate`",
-        "Ill-formed, no diagnostic required",
-        "Well-formed: the body of `bad` is never instantiated",
-        "Ill-formed: a class with member functions cannot be initialized with `{42}`"
+        "Yes: instantiating `Gauge<int>` checks every member body, and `int` has no member `merge`",
+        "Partly: the program is ill-formed, no diagnostic required, so it may or may not compile",
+        "No: the program is well-formed, because the body of `merge` is never instantiated",
+        "Yes, but for another reason: a class with member functions cannot be initialized with `{0}`"
       ],
       "answer": 2,
-      "explanation": "Implicitly instantiating `Box<int>` instantiates the declarations of its members, so `void bad();` exists, but not the definitions of its member functions. The body of `bad` would be instantiated only if `bad` were used, and it is not. The first option is the error you would get from `b.bad();` or from an explicit instantiation definition of `Box<int>`. `Box<int>` is still an aggregate, because member functions do not affect that, so `{42}` initializes `value`.",
+      "explanation": "Implicitly instantiating `Gauge<int>` instantiates the declarations of its members, so `void merge(const Gauge&);` exists, but not the definitions of its member functions. The body of `merge` is instantiated only if `merge` is used, and nothing calls it. The reviewer's error would appear from `active_connections.merge(...)` or from an explicit instantiation definition of `Gauge<int>`. Member functions do not stop `Gauge<int>` from being an aggregate, so `{0}` initializes `value`.",
       "refs": [
         "[temp.inst]"
       ]
@@ -20,7 +20,7 @@
     {
       "id": "template-instantiation-and-specialization-what-partial",
       "kind": "warmup",
-      "prompt": "In C++23, which kinds of templates can be partially specialized?",
+      "prompt": "A serialization library needs special handling for pointer arguments. In design review, three proposals each add a partial specialization for `T*`: one to the class template `Serializer<T>`, one to the variable template `is_handle<T>`, and one to the function template `serialize<T>`. In C++23, which kinds of templates can be partially specialized?",
       "options": [
         "Class templates only",
         "Class templates and variable templates",
@@ -29,7 +29,7 @@
         "Class templates, variable templates and alias templates"
       ],
       "answer": 1,
-      "explanation": "Class templates have always allowed partial specialization, and variable templates allow it since they were added in C++14. Function templates cannot be partially specialized: the language expects you to overload them instead, and partial ordering picks the more specialized overload. Alias templates cannot be specialized at all, neither fully nor partially.",
+      "explanation": "Class templates have always allowed partial specialization, and variable templates allow it since they arrived in C++14, so the first two proposals are fine. The function-template proposal is an error: function templates cannot be partially specialized, and the language expects an overload `serialize(T*)` instead, with partial ordering picking the more specialized one. Alias templates cannot be specialized at all, neither fully nor partially.",
       "refs": [
         "[temp.spec.partial]",
         "[temp.fct]",
@@ -39,16 +39,16 @@
     {
       "id": "template-instantiation-and-specialization-which-spec",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\ntemplate<class T> struct S       { static const char* name() { return \"primary\"; } };\ntemplate<class T> struct S<T*>   { static const char* name() { return \"pointer\"; } };\ntemplate<>        struct S<int*> { static const char* name() { return \"int*\"; } };\n\nint main() {\n  std::puts(S<int*>::name());\n  std::puts(S<const int*>::name());\n  std::puts(S<int* const>::name());\n}",
+      "prompt": "A logger prints type names through a `TypeName` trait. A bug report says one of these three lines prints the generic fallback. What does the program print?",
+      "code": "#include <cstdio>\n\ntemplate<class T> struct TypeName       { static const char* get() { return \"unknown\"; } };\ntemplate<class T> struct TypeName<T*>   { static const char* get() { return \"pointer\"; } };\ntemplate<>        struct TypeName<int*> { static const char* get() { return \"int*\"; } };\n\nint main() {\n  std::puts(TypeName<int*>::get());\n  std::puts(TypeName<const int*>::get());\n  std::puts(TypeName<int* const>::get());\n}",
       "options": [
         "`int*`, `pointer`, `pointer`",
-        "`pointer`, `pointer`, `primary`",
+        "`pointer`, `pointer`, `unknown`",
         "`int*`, `int*`, `pointer`",
-        "`int*`, `pointer`, `primary`"
+        "`int*`, `pointer`, `unknown`"
       ],
       "answer": 3,
-      "explanation": "`S<int*>` uses the explicit specialization, which is an exact match for those arguments. `S<const int*>` matches the partial specialization `S<T*>` with `T` deduced as `const int`. `S<int* const>` is a const pointer: the top-level `const` is part of the argument type, and `int* const` does not have the form `T*`, so the primary template is used. The tempting first option forgets that matching is on the exact type, cv-qualifiers included.",
+      "explanation": "`TypeName<int*>` uses the explicit specialization, an exact match for those arguments. `TypeName<const int*>` matches the partial specialization `TypeName<T*>` with `T` deduced as `const int`. `TypeName<int* const>` is a const pointer: the top-level `const` is part of the argument type, and `int* const` does not have the form `T*`, so the primary template is used. The tempting first option forgets that matching is on the exact type, cv-qualifiers included; the fix is another partial specialization for `T* const` or stripping cv first.",
       "refs": [
         "[temp.spec.partial.match]",
         "[temp.expl.spec]"
@@ -57,16 +57,16 @@
     {
       "id": "template-instantiation-and-specialization-dimov-abrahams",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\ntemplate<class T> void f(T)    { std::puts(\"f(T)\"); }\ntemplate<>        void f(int*) { std::puts(\"f<int*>\"); }\ntemplate<class T> void f(T*)   { std::puts(\"f(T*)\"); }\n\nint main() {\n  int* p = nullptr;\n  f(p);\n}",
+      "prompt": "In an audit log, someone wrote an explicit specialization of `log_value` so that `int*` values print as `int-ptr`. Later a teammate added a generic pointer overload further down the file, and the special output vanished. What does this program print?",
+      "code": "#include <cstdio>\n\ntemplate<class T> void log_value(T)    { std::puts(\"value\"); }\ntemplate<>        void log_value(int*) { std::puts(\"int-ptr\"); }\ntemplate<class T> void log_value(T*)   { std::puts(\"pointer\"); }\n\nint main() {\n  int* account_id = nullptr;\n  log_value(account_id);\n}",
       "options": [
-        "`f<int*>`",
-        "`f(T*)`",
-        "`f(T)`",
-        "Ill-formed: the call is ambiguous"
+        "`pointer`",
+        "`int-ptr`",
+        "`value`",
+        "Nothing: the call is ambiguous and the program is ill-formed"
       ],
-      "answer": 1,
-      "explanation": "When the explicit specialization is declared, only `f(T)` exists, so it is a specialization of that template with `T = int*`. Overload resolution then considers only the two primary templates; `f(T*)` is more specialized and wins, and it has no explicit specialization for `int`, so `f(T*)` runs. The tempting answer `f<int*>` is what you get if the specialization is declared after `f(T*)`, because it would then specialize the better template. Explicit specializations never take part in overload resolution themselves.",
+      "answer": 0,
+      "explanation": "When the explicit specialization is declared, only `log_value(T)` exists, so it specializes that template with `T = int*`. Overload resolution considers only the two primary templates; `log_value(T*)` is more specialized and wins, and it has no explicit specialization for `T = int`, so `pointer` is printed. `int-ptr` is what you get if the specialization is declared after the pointer overload, because it would then specialize the better template. A plain non-template overload `void log_value(int*)` would have kept working, since it takes part in overload resolution and beats both templates.",
       "refs": [
         "[temp.over]",
         "[temp.expl.spec]",
@@ -76,16 +76,16 @@
     {
       "id": "template-instantiation-and-specialization-explicit-inst-all",
       "kind": "tricky",
-      "prompt": "Is this translation unit well-formed?",
-      "code": "template<class T> struct Box {\n  T value;\n  void bad() { value.frobnicate(); }\n};\n\ntemplate struct Box<int>;",
+      "prompt": "To cut build times, an engineer adds an explicit instantiation of `Cache<int>` to `cache.cpp`. The code base has used `Cache<int>` everywhere for years without trouble, but `cache.cpp` now fails to compile. Why?",
+      "code": "#include <string>\n\ntemplate<class T> struct Cache {\n  T value;\n  std::string describe() const { return value.to_string(); }  // for record types\n};\n\ntemplate struct Cache<int>;  // added in cache.cpp",
       "options": [
-        "Well-formed: `bad` is never called",
-        "Ill-formed: the explicit instantiation instantiates `bad`, and `int` has no member `frobnicate`",
-        "Ill-formed, no diagnostic required",
-        "Well-formed, but calling `Box<int>::bad` anywhere would fail to link"
+        "It should compile: `describe` is never called, so its body is never instantiated",
+        "An explicit instantiation definition instantiates every member defined so far, including `describe`, and `int` has no member `to_string`",
+        "The program is ill-formed, no diagnostic required, because `Cache<int>` was already implicitly instantiated in other files",
+        "An explicit instantiation must name each member, as in `template std::string Cache<int>::describe() const;`"
       ],
       "answer": 1,
-      "explanation": "An explicit instantiation definition of a class template specialization is also an explicit instantiation definition of every member defined at that point, so the body of `bad` is instantiated with `T = int` and fails. Implicit instantiation is the lazy one; explicit instantiation deliberately is not, which is why it is unsuitable for arguments that support only some members. GCC and Clang reject this translation unit.",
+      "explanation": "An explicit instantiation definition of a class template specialization is also an explicit instantiation definition of each member defined at that point, so the body of `describe` is instantiated with `T = int` and fails. Implicit instantiation is the lazy one, which is why years of ordinary use never touched `describe`. Mixing implicit instantiations in other files with one explicit instantiation definition is allowed. GCC and Clang both reject this file.",
       "refs": [
         "[temp.explicit]",
         "[temp.inst]"
@@ -94,16 +94,16 @@
     {
       "id": "template-instantiation-and-specialization-poi-end",
       "kind": "tricky",
-      "prompt": "According to the C++23 standard, what is the status of this program?",
-      "code": "namespace n {\n  struct A {};\n  int score(const A&) { return 1; }\n}\ntemplate<class T> int pick(T t) { return score(t); }\n\nint first = pick(n::A{});\n\nnamespace n { int score(A&) { return 2; } }\n\nint main() { return first; }",
+      "prompt": "A search module ranks queries through an ADL call. Its test passes on GCC and Clang (`main` returns 2), but a reviewer says the code is broken anyway. According to the C++23 standard, what is the status of this program?",
+      "code": "namespace search {\n  struct Query {};\n  int score(const Query&) { return 1; }\n}\ntemplate<class T> int rank(T t) { return score(t); }\n\nint first = rank(search::Query{});\n\nnamespace search { int score(Query&) { return 2; } }\n\nint main() { return first; }",
       "options": [
-        "Well-formed; `main` returns 1, because only `score(const A&)` is visible where `pick` is called",
+        "Well-formed; `main` returns 1, because only `score(const Query&)` is visible where `rank` is called",
         "Well-formed; `main` returns 2, because instantiation happens at the end of the file",
         "Ill-formed, no diagnostic required",
-        "Ill-formed: `score` is not declared when `pick` is defined"
+        "Ill-formed: `score` is not declared where `rank` is defined"
       ],
       "answer": 2,
-      "explanation": "`pick<n::A>` has a point of instantiation right after the declaration of `first`, and the end of the translation unit is also a point of instantiation. At the first, argument-dependent lookup finds only `score(const A&)`; at the second it also finds `score(A&)`, a better match for the lvalue `t`. Two points of instantiation that give different meanings make the program ill-formed, no diagnostic required. GCC 16 and Clang 21 both return 2, which is why the second option is tempting, but that is what the implementations happen to do, not a guarantee.",
+      "explanation": "`rank<search::Query>` has a point of instantiation right after the declaration of `first`, and the end of the translation unit is also a point of instantiation. At the first, argument-dependent lookup finds only `score(const Query&)`; at the second it also finds `score(Query&)`, a better match for the lvalue `t`. Two points of instantiation that give different meanings make the program ill-formed, no diagnostic required. GCC and Clang return 2 because they instantiate function bodies at the end of the file, which makes the second option tempting, but that is implementation behaviour, not a guarantee. The dependent call `score(t)` is fine to leave unresolved at definition time.",
       "refs": [
         "[temp.point]"
       ]
@@ -111,16 +111,16 @@
     {
       "id": "template-instantiation-and-specialization-spec-after-use",
       "kind": "standardese",
-      "prompt": "What does the C++23 standard say about this translation unit?",
-      "code": "template<class T> struct Traits { static constexpr int id = 0; };\n\nint f() { return Traits<int>::id; }\n\ntemplate<> struct Traits<int> { static constexpr int id = 1; };",
+      "prompt": "In `wire.cpp`, a teammate appends a specialization of the `WireTag` trait for `int` at the bottom of the file, below a function that already reads the tag. What does the C++23 standard say about this translation unit?",
+      "code": "template<class T> struct WireTag { static constexpr int id = 0; };\n\nint encode_header() { return WireTag<int>::id; }\n\ntemplate<> struct WireTag<int> { static constexpr int id = 1; };",
       "options": [
-        "Well-formed; `f` returns 0",
-        "Well-formed; `f` returns 1, since the specialization is found at the end of the file",
-        "Undefined behavior when `f` is called",
-        "Ill-formed, no diagnostic required, because the specialization is declared after a use that instantiates `Traits<int>`"
+        "Well-formed; `encode_header` returns 0",
+        "Well-formed; `encode_header` returns 1, since the specialization is found at the end of the file",
+        "Undefined behavior when `encode_header` is called",
+        "Ill-formed, no diagnostic required, because the specialization is declared after a use that instantiates `WireTag<int>`"
       ],
       "answer": 3,
-      "explanation": "An explicit specialization must be declared before the first use that would cause an implicit instantiation, in every translation unit with such a use; otherwise the program is ill-formed and no diagnostic is required. Here `Traits<int>::id` instantiates the primary template first. GCC and Clang do diagnose this case within one file, with \"specialization of 'Traits<int>' after instantiation\", but the standard does not require it, and across translation units the same mistake goes unnoticed.",
+      "explanation": "An explicit specialization must be declared before the first use that would cause an implicit instantiation, in every translation unit with such a use; otherwise the program is ill-formed and no diagnostic is required. Here `WireTag<int>::id` instantiates the primary template first. GCC and Clang do diagnose this case within one file (\"specialization of 'WireTag<int>' after instantiation\"), but the standard does not require it, and across translation units the same mistake goes unnoticed. Class template specializations have no end-of-file point of instantiation that could rescue it.",
       "refs": [
         "[temp.expl.spec]"
       ]
@@ -128,16 +128,16 @@
     {
       "id": "template-instantiation-and-specialization-extern-template",
       "kind": "standardese",
-      "prompt": "Several translation units include this header and call `Widget<int>{}.run()`. No translation unit contains `template struct Widget<int>;`. What does the standard say?",
+      "prompt": "A build-time PR adds `extern template struct Widget<int>;` to `widget.h`, but forgets to add `template struct Widget<int>;` to any source file. Several translation units call `Widget<int>{}.run()`. What does the standard say?",
       "code": "// widget.h\ntemplate<class T> struct Widget { int run(); };\ntemplate<class T> int Widget<T>::run() { return 7; }\n\nextern template struct Widget<int>;",
       "options": [
         "Well-formed: `extern template` is only a hint, and each translation unit may still instantiate `run`",
         "Ill-formed, no diagnostic required; in practice a link error for `Widget<int>::run()`",
         "Ill-formed: the compiler must diagnose the missing explicit instantiation definition",
-        "Well-formed: one of the translation units is chosen to instantiate `run`"
+        "Well-formed: the linker picks one translation unit to instantiate `run`"
       ],
       "answer": 1,
-      "explanation": "An explicit instantiation declaration suppresses implicit instantiation of the definitions of non-inline members such as `run`. If an entity named by an explicit instantiation declaration is used in a way that would otherwise instantiate it, an explicit instantiation definition must appear somewhere in the program, or the program is ill-formed with no diagnostic required. With GCC 16 this program fails to link with an undefined `Widget<int>::run()`. The hint reading is true only for inline functions, which `run` is not, because it is defined outside the class without `inline`.",
+      "explanation": "An explicit instantiation declaration suppresses implicit instantiation of the definitions of non-inline members such as `run`. If an entity named by an explicit instantiation declaration is used in a way that would otherwise instantiate it, an explicit instantiation definition must appear somewhere in the program, or the program is ill-formed with no diagnostic required. With GCC this program fails to link with an undefined `Widget<int>::run()`. The hint reading holds only for inline functions, and `run` is not inline, because it is defined outside the class without `inline`.",
       "refs": [
         "[temp.explicit]"
       ]

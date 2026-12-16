@@ -63,6 +63,8 @@ static_assert(sizeof(FileP) == 2 * sizeof(std::FILE*));  // the function pointer
 
 `unique_ptr<T[]>` is a separate partial specialization. Its default deleter calls `delete[]`, it provides `operator[]` instead of `operator*` and `operator->`, and it refuses conversions from pointers to derived types, because deleting an array through a base pointer is undefined. `std::make_unique<T[]>(n)` value-initializes the elements; C++20's `std::make_unique_for_overwrite` default-initializes them, which skips zeroing for trivial types.
 
+::quiz smart-pointers-copy-unique
+
 ### Incomplete types and the out-of-line destructor
 
 `unique_ptr<T>` may be declared with an incomplete `T`, which is what makes it the standard pimpl member. But `default_delete<T>::operator()` requires a complete type, and the implicitly defined destructor of the enclosing class calls it wherever that destructor is defined. If the class's destructor is implicit, it is defined inline in every translation unit that destroys one, where `Impl` is incomplete, and the program is ill-formed.
@@ -107,6 +109,8 @@ int main() {
 }
 ```
 
+::quiz smart-pointers-nonvirtual-base
+
 ### make_shared trade-offs
 
 `std::make_shared<T>(args...)` is recommended to perform a single allocation holding both the control block and the object. That halves the allocations and improves locality, and it was also the fix for exception-unsafe argument lists before C++17. The costs are real, though.
@@ -145,6 +149,8 @@ That leaves two things unprotected. The pointee is an ordinary object, so concur
 
 > **Pitfall.** "shared_ptr is thread-safe" is true of the reference count and false of everything else. Sharing one global `shared_ptr` that some thread reassigns needs a mutex or `std::atomic<std::shared_ptr<T>>`. The atomic specialization arrived in C++20 and deprecated the old `std::atomic_load` free functions, which C++26 removes. The topic on atomics and memory ordering covers the orderings.
 
+::quiz smart-pointers-race-on-object
+
 ## weak_ptr, cycles and enable_shared_from_this
 
 Two objects that hold `shared_ptr`s to each other never reach a strong count of zero, so neither is destroyed. Break the cycle by making the back edge, typically child to parent or observer to subject, a `weak_ptr`. To use it, call `lock()`, which atomically returns either an owning `shared_ptr` or an empty one. `expired()` is only a hint in multithreaded code, since the answer can change before you act on it.
@@ -167,6 +173,8 @@ int main() {
 ```
 
 Before C++17 calling `shared_from_this()` on an object that no `shared_ptr` owned was undefined; since C++17 it throws `std::bad_weak_ptr`. It also fails inside the constructor, because no `shared_ptr` owns the object yet. C++17 added `weak_from_this()`, which returns an empty `weak_ptr` in that case instead of throwing.
+
+::quiz smart-pointers-shared-from-this-unowned
 
 ## Smart pointers in interfaces
 

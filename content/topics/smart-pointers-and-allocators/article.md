@@ -63,6 +63,8 @@ static_assert(sizeof(std::unique_ptr<int, void(*)(int*)>) == 2 * sizeof(int*));
 auto scratch = std::make_unique_for_overwrite<std::byte[]>(4096);
 ```
 
+::quiz smart-pointers-and-allocators-q1
+
 ## Shared ownership and the control block
 
 Unlike `unique_ptr`, `std::shared_ptr<T>` is always two pointers wide (`sizeof == 2 * sizeof(void*)`): the **stored pointer** returned by `get()` and a pointer to a heap-allocated **control block**. That control block holds four ingredients: an atomic strong reference count (`use_count`), an atomic weak reference count (`weak_count`), a type-erased deleter, and a copy of the allocator used to create the control block itself.
@@ -92,6 +94,10 @@ void ownership_demo() {
 }
 ```
 
+::quiz smart-pointers-and-allocators-double-control-block
+
+::quiz smart-pointers-and-allocators-q3
+
 ## Weak observers and shared_from_this
 
 `std::weak_ptr<T>` points to the control block without incrementing the strong count, breaking parent-child ownership cycles. Because another thread can drop the last `shared_ptr` immediately after `wp.expired()` returns `false`, never gate access on `expired()`. Always call `wp.lock()`, which atomically checks `use_count > 0` and increments it in one indivisible step, returning either an owning `shared_ptr<T>` or null.
@@ -99,6 +105,8 @@ void ownership_demo() {
 Remember the thread-safety boundary of `shared_ptr`: control-block reference counts are atomic, so copying or destroying **distinct** `shared_ptr` instances sharing one control block across threads is race-free. Reading and writing the **same** `shared_ptr` object concurrently from two threads is still a data race; wrap shared handles in `std::atomic<std::shared_ptr<T>>` (C++20) rather than the deprecated `std::atomic_load` free functions.
 
 When a managed object must hand out `shared_ptr` handles to `*this`, inherit publicly from `std::enable_shared_from_this<T>`. Its hidden `weak_this` member is populated by `shared_ptr` constructors *after* `T` finishes constructing. Calling `shared_from_this()` inside a constructor or on an object owned by the stack or `unique_ptr` throws `std::bad_weak_ptr` (well-defined since C++17).
+
+::quiz smart-pointers-and-allocators-q2
 
 ## Allocator traits and propagation contracts
 
@@ -117,7 +125,7 @@ If `POCMA` is `std::false_type` and two containers hold unequal allocators (`a.g
 
 ## Type-erased allocators with std::pmr
 
-Template allocators bake allocation strategy into the container's static type: `std::vector<int, ArenaAlloc>` cannot be passed to a function expecting `std::vector<int>`. The `<memory_resource>` library erases the allocator type behind a virtual interface, `std::pmr::memory_resource` (`do_allocate`, `do_deallocate`, `do_is_equal`). Every `std::pmr::vector<int>` uses `std::pmr::polymorphic_allocator<int>`, which stores a single `memory_resource*` pointer, keeping the container's ABI uniform whether backed by a stack buffer (`monotonic_buffer_resource`), a thread-local pool (`unsynchronized_pool_resource`), or a mutex-protected pool (`synchronized_pool_resource`).
+Template allocators bake allocation strategy into the container's static type: `std::vector<int, ArenaAlloc>` cannot be passed to a function expecting `std::vector<int>`. The `<memory_resource>` library erases the allocator type behind a virtual interface, `std::pmr::memory_resource` (`do_allocate`, `do_deallocate`, `do_is_equal`). Every `std::pmr::vector<int>` uses `std::pmr::polymorphic_allocator<int>`, which stores a single `memory_resource*` pointer, keeping the container's ABI uniform whether backed by a stack buffer (`monotonic_buffer_resource`), a single-threaded pool (`unsynchronized_pool_resource`), or a mutex-protected pool (`synchronized_pool_resource`).
 
 > **Pitfall.** `std::pmr::polymorphic_allocator` sets `POCCA`, `POCMA`, and `POCS` to `std::false_type`, and `select_on_container_copy_construction()` returns a handle to `std::pmr::get_default_resource()`. Move-assigning a `pmr::vector` backed by a stack arena into a `pmr::vector` bound to a different resource silently relocates elements one by one into the target's resource instead of stealing the buffer pointer.
 
@@ -151,6 +159,8 @@ The memory-management choices summarize cleanly across footprint, allocation cou
 | `weak_ptr<T>` | 2 pointers | Observes control block | Yes | Always promote via `lock()`, never `expired()` |
 | Custom `Allocator` | Zero or state | None | No (infects container type) | Check `POCMA` and `POCS` on stateful arenas |
 | `pmr::polymorphic_allocator` | 1 pointer | None | Yes (`memory_resource*`) | Never propagates on copy, move-assign, or swap |
+
+::quiz smart-pointers-and-allocators-q4
 
 ## What to remember
 

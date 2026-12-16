@@ -3,16 +3,16 @@
     {
       "id": "sc-erase-if",
       "kind": "warmup",
-      "prompt": "In C++23, what does this program print?",
-      "code": "#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2, 3, 4, 5, 6};\n  auto n = std::erase_if(v, [](int x) { return x % 2 == 0; });\n  std::cout << n << ' ' << v.size() << '\\n';\n}",
+      "prompt": "A colleague replaces the erase-remove idiom in the session reaper with C++20 `std::erase_if` and logs the result. What does the log line say for this session table?",
+      "code": "#include <cstdio>\n#include <vector>\n\nstruct Session {\n  int user_id;\n  bool expired;\n};\n\nint main() {\n  std::vector<Session> sessions{{1, false}, {2, true}, {3, false},\n                                {4, true},  {5, true}, {6, false}};\n  auto reaped = std::erase_if(sessions, [](const Session& s) { return s.expired; });\n  std::printf(\"reaped=%zu live=%zu\\n\", reaped, sessions.size());\n}",
       "options": [
-        "3 3",
-        "3 6",
-        "6 3",
-        "Undefined behavior"
+        "reaped=3 live=6",
+        "reaped=3 live=3",
+        "reaped=6 live=3",
+        "Undefined behavior: the vector is modified while the predicate runs"
       ],
-      "answer": 0,
-      "explanation": "Since C++20, `std::erase_if` on a `vector` performs the erase-remove idiom for you and returns the number of elements it removed. Three even numbers go, so `n` is 3 and the size drops from 6 to 3. The tempting `3 6` imagines `std::remove_if` alone, which shuffles elements but leaves the size unchanged.",
+      "answer": 1,
+      "explanation": "Since C++20, `std::erase_if` on a `vector` runs the erase-remove idiom itself: it calls `remove_if` and then erases the leftover tail, and it returns how many elements it removed. Three sessions are expired, so `reaped` is 3 and the size drops from 6 to 3. `reaped=3 live=6` is what you get from calling `std::remove_if` alone, which moves survivors forward but never changes the size.",
       "refs": [
         "[vector.erasure]",
         "[alg.remove]"
@@ -21,16 +21,16 @@
     {
       "id": "sc-explicit-ctor",
       "kind": "warmup",
-      "prompt": "Which of the three calls is ill-formed?",
-      "code": "#include <vector>\n\nstruct P {\n  explicit P(int);\n};\n\nvoid f(std::vector<P>& v) {\n  v.emplace_back(1);  // (1)\n  v.push_back(P(2));  // (2)\n  v.push_back(3);     // (3)\n}",
+      "prompt": "To stop raw integers being mixed up with order ids, a refactor makes the `OrderId` constructor `explicit`. The next build of the order-book loader fails. Which of the three marked lines does the compiler reject?",
+      "code": "#include <cstdint>\n#include <vector>\n\nstruct OrderId {\n  explicit OrderId(std::uint64_t raw) : value(raw) {}\n  std::uint64_t value;\n};\n\nvoid load_ids(std::vector<OrderId>& ids, std::uint64_t raw) {\n  ids.emplace_back(raw);           // (1)\n  ids.push_back(OrderId(raw + 1)); // (2)\n  ids.push_back(raw + 2);          // (3)\n}",
       "options": [
-        "None of them",
-        "Only (2)",
-        "Only (3)",
-        "(2) and (3)"
+        "None of them: all three end up calling the same constructor",
+        "(1) and (3): containers never call explicit constructors",
+        "(2) and (3)",
+        "Only (3)"
       ],
-      "answer": 2,
-      "explanation": "`emplace_back` forwards its arguments to a constructor call, so an explicit constructor is fine. `push_back(P(2))` passes an actual `P`. `push_back(3)` needs an implicit conversion from `int` to `P` to bind the `value_type` parameter, and an explicit constructor forbids that, so only (3) is rejected.",
+      "answer": 3,
+      "explanation": "`emplace_back` forwards its arguments to a direct constructor call inside the vector, so an explicit constructor is fine; this is exactly why `emplace_back` can quietly construct things `push_back` would refuse. `push_back(OrderId(raw + 1))` passes a finished `OrderId`. `push_back(raw + 2)` needs an implicit conversion from `std::uint64_t` to `OrderId` to bind its `const OrderId&` or `OrderId&&` parameter, and `explicit` forbids that, so only (3) is rejected.",
       "refs": [
         "[vector.modifiers]",
         "[class.conv.ctor]"
@@ -39,16 +39,16 @@
     {
       "id": "sc-reserve-is-not-resize",
       "kind": "warmup",
-      "prompt": "What is the behavior of this program?",
-      "code": "#include <vector>\n\nint main() {\n  std::vector<int> v;\n  v.reserve(10);\n  v[0] = 1;\n}",
+      "prompt": "Bug report: the audio capture always writes empty WAV files, and nothing crashes. What is wrong with this code, and what is the fix?",
+      "code": "#include <cstddef>\n#include <vector>\n\nfloat read_sample(std::size_t i);\n\nstd::vector<float> capture(std::size_t frames) {\n  std::vector<float> samples;\n  samples.reserve(frames);\n  for (std::size_t i = 0; i < frames; ++i)\n    samples[i] = read_sample(i);\n  return samples;  // the writer saves samples.size() floats\n}",
       "options": [
-        "Well-formed; `v` now holds one element",
-        "Undefined behavior",
-        "Throws `std::out_of_range`",
-        "Well-formed; element 0 is written but `size()` stays 0"
+        "Undefined behavior: `reserve` creates no elements, so `samples[i]` indexes past `size()`; use `resize(frames)` or `push_back`",
+        "The writes are fine because the storage exists; the only bug is that `size()` stays 0, so set it with `shrink_to_fit`",
+        "`operator[]` throws `std::out_of_range` on the first iteration, which is swallowed somewhere above",
+        "`reserve` may allocate less than `frames`, so some writes overflow; check `capacity()` after it"
       ],
-      "answer": 1,
-      "explanation": "`reserve` only allocates capacity; it creates no elements and leaves `size()` at 0. `operator[]` does no bounds check, and indexing at or past `size()` is undefined behavior, even though the storage exists. `at` would throw `std::out_of_range`, which is the tempting but wrong description of `operator[]`.",
+      "answer": 0,
+      "explanation": "`reserve` only raises capacity; `size()` stays 0 and no `float` objects exist yet. `operator[]` has a precondition that the index is less than `size()`, so every write is undefined behavior even though the memory is allocated, which is why the bug looks like 'nothing was written' instead of a crash. `resize(frames)` creates the elements (or keep `reserve` and use `push_back`). The second option is the tempting folk belief; `at` would throw, but `operator[]` does not check.",
       "refs": [
         "[vector.capacity]",
         "[sequence.reqmts]"
@@ -57,16 +57,16 @@
     {
       "id": "sc-deque-reference",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <deque>\n#include <iostream>\n\nint main() {\n  std::deque<int> d{1, 2, 3};\n  int& r = d[1];\n  for (int i = 0; i < 1000; ++i) {\n    d.push_back(i);\n    d.push_front(-i);\n  }\n  r = 99;\n  std::cout << d[1001] << '\\n';\n}",
+      "prompt": "A job scheduler keeps a reference to the job it is about to run while new work arrives at both ends of its `std::deque`. A reviewer flags `current` as dangling. What does the program print?",
+      "code": "#include <deque>\n#include <iostream>\n\nstruct Job {\n  int priority;\n};\n\nint main() {\n  std::deque<Job> jobs{{1}, {2}, {3}};\n  Job& current = jobs[1];\n  for (int i = 0; i < 1000; ++i) {\n    jobs.push_back({i});        // background work\n    jobs.push_front({-i});      // urgent work\n  }\n  current.priority = 99;\n  std::cout << jobs[1001].priority << '\\n';\n}",
       "options": [
         "2",
-        "Undefined behavior: the reference was invalidated",
+        "Undefined behavior: the pushes reallocated the deque, so `current` dangles",
         "99",
-        "Implementation-defined"
+        "Implementation-defined: it depends on the deque's block size"
       ],
       "answer": 2,
-      "explanation": "Insertion at either end of a `deque` invalidates iterators but never references or pointers to existing elements. The original element 2 sits at index 1001 after 1000 `push_front` calls, and `r` still names it, so the write is well-defined and the program prints 99. The same program using an iterator instead of `r` would be undefined behavior, which is what makes the first option tempting.",
+      "explanation": "Inserting at either end of a `deque` invalidates all iterators but never references or pointers to existing elements, because elements stay in their blocks and only the index of blocks is rebuilt. After 1000 `push_front` calls the original second job sits at index 1001, and `current` still names it, so the program prints 99. The reviewer's concern would be right for an iterator, or for a `vector`, which is what makes the second option tempting.",
       "refs": [
         "[deque.modifiers]"
       ]
@@ -74,16 +74,16 @@
     {
       "id": "sc-list-splice",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <iostream>\n#include <iterator>\n#include <list>\n\nint main() {\n  std::list<int> a{1, 2, 3}, b{4, 5};\n  auto it = a.begin();\n  b.splice(b.end(), a, it);\n  std::cout << *it << ' ' << std::boolalpha\n            << (std::next(it) == b.end()) << ' ' << a.size() << '\\n';\n}",
+      "prompt": "A connection pool keeps idle and busy connections in two `std::list`s and hands callers an iterator as a handle. Checking out a connection splices it from `idle` to `busy`. A reviewer worries the handle is invalidated by the splice. What does this print?",
+      "code": "#include <iostream>\n#include <iterator>\n#include <list>\n\nint main() {\n  std::list<int> idle{101, 102, 103};   // connection ids\n  std::list<int> busy{201, 202};\n  auto handle = idle.begin();\n  busy.splice(busy.end(), idle, handle);   // check out connection 101\n  std::cout << *handle << ' ' << std::boolalpha\n            << (std::next(handle) == busy.end()) << ' ' << idle.size() << '\\n';\n}",
       "options": [
-        "Undefined behavior: `it` is invalidated by the splice",
-        "1 true 2",
-        "1 false 2",
-        "4 true 2"
+        "Undefined behavior: `handle` was invalidated by the splice",
+        "101 true 2",
+        "101 false 2",
+        "201 true 2"
       ],
       "answer": 1,
-      "explanation": "`splice` relinks nodes without copying or destroying anything. Iterators to the moved element stay valid, keep referring to the same element, and now behave as iterators into `b`. The element 1 is the new last element of `b`, so `std::next(it)` equals `b.end()`, and `a` is left with two elements. The third option imagines `it` still belonging to `a`.",
+      "explanation": "`splice` relinks the node without copying or destroying the element, and [list.ops] says iterators to the moved element keep referring to it and now behave as iterators into the destination. Connection 101 is the new last element of `busy`, so `std::next(handle)` is `busy.end()`, and `idle` keeps two elements. `101 false 2` imagines the handle still walking `idle`, where its successor would be 102.",
       "refs": [
         "[list.ops]"
       ]
@@ -91,33 +91,34 @@
     {
       "id": "sc-vector-growth-copies",
       "kind": "tricky",
-      "prompt": "With libstdc++ or libc++, what does this program print after `grow`? (The standard only demands the strong exception guarantee; this is what both implementations do for a copyable type.)",
-      "code": "#include <cstdio>\n#include <vector>\n\nstruct S {\n  S() = default;\n  S(const S&) { std::puts(\"copy\"); }\n  S(S&&) { std::puts(\"move\"); }  // not noexcept\n};\n\nint main() {\n  std::vector<S> v;\n  v.reserve(4);\n  while (v.size() < v.capacity()) v.emplace_back();\n  std::puts(\"grow\");\n  v.emplace_back();\n}",
+      "prompt": "A profile of a market-data feed shows `Tick` copy constructors firing when the tick buffer grows, although `Tick` has a move constructor. The type is instrumented below. With libstdc++ or libc++, what is printed after `grow`?",
+      "code": "#include <cstdio>\n#include <string>\n#include <utility>\n#include <vector>\n\nstruct Tick {\n  std::string symbol = \"ESZ6\";\n  Tick() = default;\n  Tick(const Tick& o) : symbol(o.symbol) { std::puts(\"copy\"); }\n  Tick(Tick&& o) : symbol(std::move(o.symbol)) { std::puts(\"move\"); }  // no noexcept\n};\n\nint main() {\n  std::vector<Tick> buffer;\n  buffer.reserve(4);\n  while (buffer.size() < buffer.capacity()) buffer.emplace_back();\n  std::puts(\"grow\");\n  buffer.emplace_back();\n}",
       "options": [
         "One `move` line for each old element",
-        "One `copy` line for each old element",
-        "Nothing; growth never touches the old elements",
-        "One `move` line, then the old elements are copied"
+        "Nothing: the new element is default-constructed and the old ones are relocated bitwise",
+        "One `move` line, then one `copy` line for each old element",
+        "One `copy` line for each old element"
       ],
-      "answer": 1,
-      "explanation": "To keep the strong guarantee, `vector` relocates with `std::move_if_noexcept`: elements are moved only if the move constructor is `noexcept` or the type cannot be copied. Here the move constructor may throw and a copy constructor exists, so every old element is copied, and the originals stay intact if a copy throws. Marking the move constructor `noexcept` would flip the output to `move`.",
+      "answer": 3,
+      "explanation": "`emplace_back` at the end must give the strong exception guarantee for a copyable type, so growth relocates with `std::move_if_noexcept`: elements are moved only if the move constructor is `noexcept` or the type cannot be copied. `Tick`'s move constructor may throw and a copy constructor exists, so every old element is copied, and the originals stay intact if a copy throws. Adding `noexcept` to the move constructor turns every line into `move`. The new element is built by the default constructor, which prints nothing.",
       "refs": [
-        "[vector.modifiers]"
+        "[vector.modifiers]",
+        "[forward]"
       ]
     },
     {
       "id": "sc-forward-list-size",
       "kind": "standardese",
-      "prompt": "Is this program well-formed in C++23?",
-      "code": "#include <forward_list>\n\nint main() {\n  std::forward_list<int> f{1, 2, 3};\n  return static_cast<int>(f.size());\n}",
+      "prompt": "To save a pointer per node, a colleague changes a path planner's `std::list<Waypoint>` to `std::forward_list<Waypoint>`. Which statement about the unchanged line `route.size()` is right in C++23?",
+      "code": "#include <cstddef>\n#include <forward_list>\n\nstruct Waypoint {\n  double x, y;\n};\n\nstd::size_t count_waypoints(const std::forward_list<Waypoint>& route) {\n  return route.size();\n}",
       "options": [
-        "Well-formed; `size()` is linear time",
-        "Well-formed; `size()` is constant time",
-        "Ill-formed: `forward_list` has no `size()` member",
-        "Unspecified"
+        "It compiles, but `size()` becomes linear time because the list has to be walked",
+        "It compiles and stays constant time, because the list caches its length",
+        "It is ill-formed: `forward_list` deliberately has no `size()` member",
+        "Whether `forward_list` provides `size()` is implementation-defined"
       ],
       "answer": 2,
-      "explanation": "`forward_list` is specified as a container that omits `size()`, so that it can keep the same space overhead as a hand-written singly linked list. Use `std::distance(f.begin(), f.end())` and accept the linear cost. `list`, by contrast, has a constant-time `size()` since C++11.",
+      "explanation": "[forward.list] specifies `forward_list` as a container without `size()`, so that it costs no more than a hand-written singly linked list: storing a count would add space, and computing one would hide a linear cost behind a name that is constant time everywhere else. The fix is `std::distance(route.begin(), route.end())`, which makes the linear walk visible. `std::list`, by contrast, has a constant-time `size()` since C++11.",
       "refs": [
         "[forward.list]",
         "[container.reqmts]"
@@ -126,19 +127,19 @@
     {
       "id": "sc-insert-range",
       "kind": "standardese",
-      "prompt": "In C++23, what does this program print?",
-      "code": "#include <array>\n#include <iostream>\n#include <vector>\n\nint main() {\n  std::vector<int> v{1, 2};\n  std::array<int, 2> a{8, 9};\n  auto it = v.insert_range(v.begin(), a);\n  std::cout << *it << ' ';\n  v.append_range(a);\n  std::cout << v.size() << '\\n';\n}",
+      "prompt": "A packet assembler is ported to the C++23 range members: the header is inserted at the front with `insert_range` and the trailer appended with `append_range`. A reviewer claims `insert_range` returns `void` like `append_range`. What does this print?",
+      "code": "#include <array>\n#include <cstdio>\n#include <vector>\n\nint main() {\n  std::vector<int> packet{1, 2};             // payload\n  std::array<int, 2> header{8, 9};\n  std::array<int, 2> trailer{7, 7};\n  auto first = packet.insert_range(packet.begin(), header);\n  std::printf(\"%d \", *first);\n  packet.append_range(trailer);\n  std::printf(\"%zu\\n\", packet.size());\n}",
       "options": [
-        "1 6",
+        "8 6",
         "Ill-formed: `insert_range` returns `void`",
         "9 6",
-        "8 6"
+        "1 6"
       ],
-      "answer": 3,
-      "explanation": "C++23 added range-aware members. `insert_range` returns an iterator to the first inserted element (the 8), and `append_range` returns `void`. The vector goes from 2 to 4 to 6 elements. Dereferencing `it` before the append matters, because a reallocation in `append_range` would invalidate it.",
+      "answer": 0,
+      "explanation": "Like `insert`, `insert_range(pos, rg)` returns an iterator to the first inserted element, here the 8 at the front; only `append_range` and `prepend_range` return `void`. The vector grows from 2 to 4 to 6 elements. Dereferencing `first` before the append matters, because a reallocation in `append_range` would invalidate it. `1 6` imagines an iterator to the old first element.",
       "refs": [
-        "[vector.modifiers]",
-        "[sequence.reqmts]"
+        "[sequence.reqmts]",
+        "[vector.modifiers]"
       ]
     }
   ]

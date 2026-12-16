@@ -74,6 +74,10 @@ Details that surprise people:
 
 > **Standardese.** [format.string.std] defines the grammar for the standard specifiers, and says the padding width is measured in estimated display columns, not bytes. For a Unicode string, wide East Asian characters count as two columns.
 
+::quiz fmt-default-align
+
+::quiz fmt-bool-and-d
+
 ## Compile-time checking, `vformat`, and runtime strings
 
 The first parameter of `std::format` is a `std::format_string<Args...>`, whose converting constructor is `consteval`. It runs each `formatter::parse` at compile time against the real argument types. A dangling brace, a bad index, `{:d}` on a string, or `{:>6}` on a type whose formatter accepts no specification all fail to compile.
@@ -105,6 +109,8 @@ std::string run(const std::string& fmt, int a, int b) {
 ```
 
 C++26 adds `std::runtime_format(str)`, which wraps a string in an object that the `format_string` constructor accepts without checking, so `std::format(std::runtime_format(f), 1)` works and still throws on bad input. The C++26 feature was not yet available in GCC 16.2 on the machine used for these examples, so treat it as the future spelling of `vformat` and prefer `vformat` today.
+
+::quiz fmt-mixed-indexing
 
 ## Writing your own formatter
 
@@ -166,6 +172,8 @@ The other functions differ in where the text goes:
 - `std::format_to_n(out, n, fmt, args...)` writes at most `n` characters and returns the end iterator and `size`, which is the length the full output would have had, not the truncated length. This is the same idea as `snprintf`'s return value.
 - `std::formatted_size(fmt, args...)` returns the length without writing anything, so you can size a buffer first.
 
+::quiz fmt-format-to-n-size
+
 ## `std::print`, Unicode, and locale
 
 `std::print` and `std::println` (C++23, header `<print>`) format and write in one step, to `stdout` or to a `FILE*`. They are not just `std::cout << std::format(...)`. The stream is locked for the write, and if it refers to a terminal that can display Unicode only through a native API, the text is sent through that API instead of as raw bytes, so it arrives intact whatever the console code page is. This path is used when the ordinary literal encoding is UTF-8; otherwise the text is written unmodified. Invalid UTF-8 sent to such a terminal is undefined behavior, so do not print arbitrary bytes through it.
@@ -185,6 +193,8 @@ There are two failure channels. A malformed format string with a compile-time-ch
 | `std::format` | Yes, at compile time | `formatter` | Only with `L` | Type-erased arguments, no stream state |
 
 The practical consequences: no sticky flags such as `std::hex` leak into later output, argument order can be changed by a translator with `{1}` and `{0}`, and the same formatter works for strings, buffers, and streams. What you lose is the ability to stream to an arbitrary `std::ostream` through `<<`. A type with `operator<<` is not automatically formattable; you need a `formatter`, and C++23 offers `std::ostream` overloads of `std::print` to send formatted text into one.
+
+::quiz fmt-vformat-bad-string
 
 ## What to remember
 

@@ -3,16 +3,16 @@
     {
       "id": "sfinae-no-survivor",
       "kind": "warmup",
-      "prompt": "What happens when this program is compiled?",
-      "code": "template <class T>\ntypename T::value_type first(const T& c) { return *c.begin(); }\n\nint main() { return first(42); }",
+      "prompt": "A teammate passes a single latency reading to `first_sample`, a helper written for containers. They expect SFINAE to \"just skip\" the template and leave `b` value-initialized. What does the compiler actually do?",
+      "code": "#include <vector>\n\ntemplate <class Series>\ntypename Series::value_type first_sample(const Series& s) { return *s.begin(); }\n\nint main() {\n    std::vector<double> latencies_ms{1.5, 2.0};\n    double a = first_sample(latencies_ms);\n    double b = first_sample(3.7);  // a single reading\n    return static_cast<int>(a + b);\n}",
       "options": [
-        "It compiles; SFINAE makes `first` return a default `int`",
-        "Ill-formed: there is no matching function for `first(42)`",
-        "Ill-formed: a hard error inside the body of `first`",
-        "Undefined behavior"
+        "Compiles; SFINAE discards the template and `first_sample(3.7)` yields `0.0`",
+        "Rejects the call `first_sample(3.7)` with \"no matching function\"",
+        "Rejects the program with an error inside the body, at `*s.begin()` on a `double`",
+        "Compiles, but the call has undefined behavior"
       ],
       "answer": 1,
-      "explanation": "Substituting `T = int` into the return type forms `int::value_type`, which is a substitution failure, so `first` is removed from the candidate set. SFINAE only removes candidates; with nothing left, the call is ill-formed with the ordinary \"no matching function\" diagnostic. The body is never instantiated, so there is no error inside it.",
+      "explanation": "Substituting `Series = double` into the return type forms `double::value_type`, which is a substitution failure, so the template leaves the candidate set. SFINAE only removes candidates; it never invents a result, and with nothing left the call fails with the ordinary \"no matching function\" error. The body is never instantiated, so there is no error at `*s.begin()`.",
       "refs": [
         "[temp.deduct.general]",
         "[temp.over]"
@@ -21,16 +21,16 @@
     {
       "id": "sfinae-default-arg-redeclaration",
       "kind": "warmup",
-      "prompt": "Is this program well-formed?",
-      "code": "#include <type_traits>\n\ntemplate <class T, class = std::enable_if_t<std::is_integral_v<T>>>\nvoid f(T) {}\n\ntemplate <class T, class = std::enable_if_t<std::is_floating_point_v<T>>>\nvoid f(T) {}\n\nint main() { f(1); }",
+      "prompt": "A pull request adds integer and floating-point overloads of `write_field` to a binary serializer, and CI fails to compile it. Which diagnosis and fix is right?",
+      "code": "#include <cstring>\n#include <type_traits>\n#include <vector>\n\nusing Buffer = std::vector<unsigned char>;\n\ntemplate <class T, class = std::enable_if_t<std::is_integral_v<T>>>\nvoid write_field(Buffer& out, T value) {  // little-endian varint, say\n    out.push_back(static_cast<unsigned char>(value));\n}\n\ntemplate <class T, class = std::enable_if_t<std::is_floating_point_v<T>>>\nvoid write_field(Buffer& out, T value) {  // raw IEEE bytes\n    unsigned char bytes[sizeof value];\n    std::memcpy(bytes, &value, sizeof value);\n    out.insert(out.end(), bytes, bytes + sizeof value);\n}\n\nint main() {\n    Buffer buf;\n    write_field(buf, 42);\n    write_field(buf, 0.5);\n}",
       "options": [
-        "Well-formed: the second template is removed for `int`, the first is called",
-        "Ill-formed: the call `f(1)` is ambiguous",
-        "Ill-formed: the second definition redefines the same function template",
-        "Well-formed, but which overload runs is unspecified"
+        "The call `write_field(buf, 42)` is ambiguous; add a tag-dispatch parameter to rank the overloads",
+        "Nothing is wrong with the templates; the integral one is chosen for `42` and the build failure is elsewhere",
+        "The second template redefines the first, because default template arguments are not part of the signature; write `std::enable_if_t<cond, int> = 0` instead",
+        "Both templates are viable for `0.5` through the integral conversion; add `std::is_same_v<T, double>` to the first condition"
       ],
       "answer": 2,
-      "explanation": "Default template arguments are not part of a function template's signature, so both declarations are `template <class, class> void f(T)`, and the second is a redefinition of the first. The error is reported at the declaration, before any call is considered. Writing the condition as a non-type parameter, `std::enable_if_t<cond, int> = 0`, makes the template parameter types differ and gives two distinct templates.",
+      "explanation": "Default template arguments do not take part in a function template's signature, so both declarations are `template <class T, class> void write_field(Buffer&, T)` and the second is a redefinition, diagnosed before any call is considered. Moving the condition into the type of a non-type parameter, `std::enable_if_t<cond, int> = 0`, makes the template parameter lists differ and gives two distinct templates. Ambiguity never arises for `42`, since the floating-point template would remove itself by substitution failure if it existed separately.",
       "refs": [
         "[temp.over.link]",
         "[temp.param]",
@@ -40,34 +40,34 @@
     {
       "id": "sfinae-private-member-detection",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <type_traits>\n#include <utility>\n\ntemplate <class, class = void>\nstruct has_size : std::false_type {};\ntemplate <class T>\nstruct has_size<T, std::void_t<decltype(std::declval<T&>().size())>> : std::true_type {};\n\nclass Hidden { int size() const { return 0; } };\nstruct Open { int size() const { return 0; } };\n\nint main() { std::printf(\"%d %d\\n\", has_size<Hidden>::value, has_size<Open>::value); }",
+      "prompt": "A generic logger prints \"n items\" only for types where `has_size` is true. `Session` has a private `size()` used for internal bookkeeping, and a reviewer warns the trait will fail to compile on it with \"size is private\". What does this program print?",
+      "code": "#include <cstdio>\n#include <type_traits>\n#include <utility>\n#include <vector>\n\ntemplate <class, class = void>\nstruct has_size : std::false_type {};\ntemplate <class T>\nstruct has_size<T, std::void_t<decltype(std::declval<T&>().size())>> : std::true_type {};\n\nclass Session {\n    int size() const { return 0; }  // internal bookkeeping only\n};\n\nint main() {\n    std::printf(\"%d %d\\n\", has_size<Session>::value, has_size<std::vector<int>>::value);\n}",
       "options": [
-        "`0 1`",
         "`1 1`",
-        "Nothing: ill-formed because `Hidden::size` is private",
-        "`0 0`"
+        "Nothing: it is ill-formed because `Session::size` is private",
+        "`0 0`",
+        "`0 1`"
       ],
-      "answer": 0,
-      "explanation": "Access checking is done as part of substitution, so naming the private `Hidden::size` from the partial specialization is an invalid expression in the immediate context, and the specialization simply does not match. `has_size<Hidden>` falls back to the primary template and is false. The tempting \"ill-formed\" answer was how some pre-C++11 compilers behaved; C++11 made access failures soft.",
+      "answer": 3,
+      "explanation": "Access checking is part of substitution, so naming the private `Session::size` in the partial specialization's argument is an invalid expression in the immediate context, and the specialization simply does not match. `has_size<Session>` falls back to the primary template and is false, while `std::vector<int>` has a public `size()` and matches. The reviewer's \"ill-formed\" worry reflects pre-C++11 compilers; C++11 made access failures soft.",
       "refs": [
         "[temp.deduct.general]",
-        "[meta.trans.other]"
+        "[temp.spec.partial.match]"
       ]
     },
     {
       "id": "sfinae-static-assert-in-instantiation",
       "kind": "tricky",
-      "prompt": "What happens when this program is compiled?",
-      "code": "template <class T>\nstruct Checked {\n  static_assert(sizeof(T) > 1, \"too small\");\n  using type = int;\n};\n\ntemplate <class T> typename Checked<T>::type h(T) { return 0; }\nlong h(...) { return 1; }\n\nint main() { return h('c'); }",
+      "prompt": "Bug report on a packet library: \"`checksum` on a `char` buffer should hit the `(...)` fallback and return -1, but the build fails instead.\" What is going on?",
+      "code": "template <class Word>\nstruct WideWord {\n    static_assert(sizeof(Word) > 1, \"checksum words must be wider than a byte\");\n    using type = unsigned;\n};\n\ntemplate <class Word>\ntypename WideWord<Word>::type checksum(const Word* data, int n) {\n    unsigned sum = 0;\n    for (int i = 0; i < n; ++i) sum += static_cast<unsigned>(data[i]);\n    return sum;\n}\n\nlong checksum(...) { return -1; }  // fallback: \"unsupported word type\"\n\nint main() {\n    const char packet[] = \"HELLO\";\n    return static_cast<int>(checksum(packet, 5));\n}",
       "options": [
-        "Ill-formed: the `static_assert` fires while instantiating `Checked<char>`",
-        "It compiles and `main` returns 1, because the template is removed",
-        "It compiles and `main` returns 0",
-        "Ill-formed: the call is ambiguous"
+        "The template is removed for `char`, so the build failure must come from the call to the C-style variadic fallback",
+        "The call is ambiguous between the template and the fallback",
+        "Forming `WideWord<char>::type` instantiates `WideWord<char>`, and its `static_assert` is a hard error outside the immediate context, so the fallback is never reached",
+        "It is ill-formed, no diagnostic required, so the build failure is compiler-specific"
       ],
-      "answer": 0,
-      "explanation": "To form `typename Checked<char>::type`, the compiler must instantiate `Checked<char>`, and the `static_assert` inside that class is not in the immediate context of `h`'s signature. Errors in side effects of substitution, such as instantiating a class template, are hard errors, so the fallback `h(...)` never gets a chance. The first option is what people expect when they think of SFINAE as \"any error during overload resolution\".",
+      "answer": 2,
+      "explanation": "To name `typename WideWord<char>::type` the compiler must instantiate `WideWord<char>`, and instantiating a class template is a side effect of substitution, not part of its immediate context. The failed `static_assert` inside that class is therefore a hard error, and overload resolution never gets to the fallback. The report's expectation treats SFINAE as \"any error during overload resolution\", which it is not.",
       "refs": [
         "[temp.deduct.general]",
         "[temp.inst]"
@@ -76,16 +76,16 @@
     {
       "id": "sfinae-auto-return-probe",
       "kind": "tricky",
-      "prompt": "What happens when this program is compiled?",
-      "code": "#include <cstdio>\n#include <utility>\n\ntemplate <class T> auto value_of(T t) { return t.value; }\n\ntemplate <class T>\nauto probe(int) -> decltype(value_of(std::declval<T>()), true) { return true; }\ntemplate <class T> bool probe(...) { return false; }\n\nint main() { std::printf(\"%d\\n\", probe<int>(0)); }",
+      "prompt": "A cleanup PR \"simplifies\" `value_of` by dropping its trailing `-> decltype(t.value)` in favour of a plain `auto` return. Before the change this program compiled and printed `1 0`. What happens now?",
+      "code": "#include <cstdio>\n#include <utility>\n\n// Before the refactor:\n// template <class T> auto value_of(T t) -> decltype(t.value) { return t.value; }\ntemplate <class T> auto value_of(T t) { return t.value; }  // after\n\ntemplate <class T>\nauto has_value_field(int) -> decltype(value_of(std::declval<T>()), true) { return true; }\ntemplate <class T> bool has_value_field(...) { return false; }\n\nstruct Reading { double value; };\n\nint main() {\n    std::printf(\"%d %d\\n\", has_value_field<Reading>(0), has_value_field<int>(0));\n}",
       "options": [
-        "It prints `0`",
-        "It prints `1`",
-        "Ill-formed: `value_of<int>` must be instantiated to deduce its return type, and `t.value` is invalid there",
-        "Ill-formed, no diagnostic required"
+        "It still prints `1 0`; the return type is all that changed",
+        "It is ill-formed: deducing `value_of<int>`'s return type instantiates its body, and `t.value` on an `int` is a hard error there",
+        "It prints `1 1`, because `value_of<int>` is declared and the probe only checks declarations",
+        "It is ill-formed, no diagnostic required"
       ],
-      "answer": 2,
-      "explanation": "`value_of(std::declval<int>())` is a valid call as far as its declaration goes, but the type of the call is not known until the placeholder return type is deduced, which requires instantiating the body. Errors in that body are outside the immediate context of `probe`, so they are hard errors rather than a quiet `0`. A trailing `-> decltype(t.value)` on `value_of` would have moved the check into its signature and made `probe` print `0`.",
+      "answer": 1,
+      "explanation": "With `-> decltype(t.value)`, the invalid member access was in `value_of`'s own signature, so `value_of<int>` dropped out and the probe's `decltype` failed softly. With a deduced `auto` return, the type of the call is unknown until the body is instantiated, and errors in a body are never in the immediate context of `has_value_field`. The build now stops at `t.value`, which GCC and Clang both diagnose.",
       "refs": [
         "[temp.deduct.general]",
         "[dcl.spec.auto]"
@@ -94,16 +94,16 @@
     {
       "id": "sfinae-class-param-member",
       "kind": "tricky",
-      "prompt": "Which line, if any, makes this translation unit ill-formed?",
-      "code": "#include <type_traits>\n\ntemplate <class T>\nstruct W {\n  std::enable_if_t<std::is_integral_v<T>, int> get() { return 0; }\n};\n\nW<int> a;     // #1\nW<double> b;  // #2",
+      "prompt": "A metrics library wants `increment()` only on integer gauges, and its author expects `Gauge<double>` to simply lack the member. Which line, if any, makes this translation unit ill-formed?",
+      "code": "#include <type_traits>\n\ntemplate <class T>\nstruct Gauge {\n    T current{};\n    std::enable_if_t<std::is_integral_v<T>, T> increment() { return ++current; }\n    void set(T v) { current = v; }\n};\n\nGauge<long> requests_in_flight;  // #1\nGauge<double> cpu_load;          // #2",
       "options": [
-        "Neither: `get` is simply removed from `W<double>`",
         "Only #2",
-        "Only #1",
-        "Neither, as long as `b.get()` is never called"
+        "Neither: `increment` is removed from `Gauge<double>` by SFINAE",
+        "Neither, as long as nobody calls `cpu_load.increment()`",
+        "Both #1 and #2"
       ],
-      "answer": 1,
-      "explanation": "`get` is not a template, so nothing is deduced or substituted when it is used. Instantiating the class `W<double>` instantiates the declarations of its members, and the declaration of `get` names `std::enable_if<false, int>::type`, which does not exist: a hard error that makes the translation unit ill-formed at #2. Making `get` a template with its own defaulted parameter, such as `template <class U = T>`, moves the condition into a substitution and turns it into SFINAE.",
+      "answer": 0,
+      "explanation": "`increment` is not a template, so nothing is deduced or substituted when it is used. Instantiating `Gauge<double>` instantiates the declarations of its members, and this declaration names `std::enable_if<false, double>::type`, which does not exist: a hard error at #2, whether or not `increment` is ever called. Giving the member its own defaulted template parameter, `template <class U = T, std::enable_if_t<std::is_integral_v<U>, int> = 0>`, puts the condition into a substitution, or in C++20 a `requires std::integral<T>` clause does it directly.",
       "refs": [
         "[temp.inst]",
         "[temp.deduct.general]"
@@ -112,16 +112,16 @@
     {
       "id": "sfinae-lexical-order",
       "kind": "standardese",
-      "prompt": "Under the C++23 rules for the order of substitution, which of the two calls in `use` is ill-formed?",
-      "code": "template <class T> struct A { using X = typename T::X; };\n\ntemplate <class T> typename T::X f(typename A<T>::X);\ntemplate <class T> int f(...) { return 1; }\n\ntemplate <class T> auto g(typename A<T>::X) -> typename T::X;\ntemplate <class T> int g(...) { return 2; }\n\nvoid use() {\n  f<int>(0);\n  g<int>(0);\n}",
+      "prompt": "A style cleanup converts every function template in a hash-table header to trailing return types. Under the C++23 rules for the order of substitution, how does that change `probe_int_table`?",
+      "code": "template <class Table> struct KeyOf { using type = typename Table::key_type; };\n\n// Before the style cleanup:\n// template <class Table> typename Table::slot_type find_slot(typename KeyOf<Table>::type);\n// After:\ntemplate <class Table> auto find_slot(typename KeyOf<Table>::type) -> typename Table::slot_type;\ntemplate <class Table> int find_slot(...) { return -1; }\n\nint probe_int_table() { return find_slot<int>(0); }",
       "options": [
-        "Both",
-        "Only `f<int>(0)`",
-        "Neither: both fall back to the `(...)` overloads",
-        "Only `g<int>(0)`"
+        "No change: both versions pick the `(...)` overload and return -1",
+        "No change: both versions are ill-formed because `KeyOf<int>` is instantiated",
+        "Before: ill-formed; after: the `(...)` overload is chosen",
+        "Before: the `(...)` overload is chosen; after: ill-formed, because `KeyOf<int>` is now instantiated"
       ],
       "answer": 3,
-      "explanation": "Substitution proceeds in lexical order and stops when it hits a failure. For `f`, the return type `int::X` comes first and fails softly, so `A<int>` is never instantiated and the `(...)` overload is chosen. For `g`, the trailing return type comes after the parameter, so `A<int>::X` is substituted first, which instantiates `A<int>` and fails inside the class: a hard error, so `g<int>(0)` is ill-formed. The two declarations look equivalent, which is why \"both\" or \"neither\" is tempting.",
+      "explanation": "Substitution proceeds in lexical order and stops at the first failure. Before the cleanup, the return type `int::slot_type` comes first and fails softly, so `KeyOf<int>` is never instantiated and the fallback wins. After it, the parameter type is substituted before the trailing return type, which instantiates `KeyOf<int>`, and the invalid `int::key_type` inside that class is a hard error. The two declarations look equivalent, which is why \"no change\" is tempting.",
       "refs": [
         "[temp.deduct.general]"
       ]
@@ -129,15 +129,15 @@
     {
       "id": "sfinae-which-is-soft",
       "kind": "standardese",
-      "prompt": "Which of these, encountered while substituting into a function template's declaration in C++23, is a substitution failure rather than a hard error?",
+      "prompt": "Reviewing a C++23 trait library for a game engine, you find four function templates, each meant to drop out for unsuitable types so that a `(...)` fallback is chosen. Which signature check actually falls back instead of breaking the build?",
       "options": [
-        "A `static_assert` failing inside a class template that the return type instantiates",
-        "An invalid expression in the body of a lambda that appears inside a `decltype` in the return type",
-        "An invalid member access in the body of a function with a deduced `auto` return type that the signature calls",
-        "Naming a private member type of a class in the return type, from outside that class"
+        "A return type naming a private member type of the argument class, from outside that class",
+        "A return type that instantiates a class template whose `static_assert` fails for the argument",
+        "A `decltype` in the return type containing a lambda whose body uses an invalid member",
+        "A `decltype` in the return type calling a helper with a deduced `auto` return type whose body is invalid for the argument"
       ],
-      "answer": 3,
-      "explanation": "Access checking is part of the substitution process, so an inaccessible name in the signature is an invalid type in the immediate context and removes the candidate. The other three all happen outside the immediate context: instantiating a class template is a side effect, C++20 says a lambda body is not part of the immediate context, and deducing an `auto` return type instantiates the function's body.",
+      "answer": 0,
+      "explanation": "Access checking is part of substitution, so an inaccessible name in the signature is an invalid type in the immediate context and removes the candidate. The other three fail outside the immediate context: instantiating a class template is a side effect of substitution, a lambda expression in a signature is not part of the immediate context (C++20), and deducing an `auto` return type instantiates the helper's body.",
       "refs": [
         "[temp.deduct.general]",
         "[dcl.spec.auto]"

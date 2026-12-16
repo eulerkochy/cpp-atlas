@@ -58,6 +58,8 @@ The language part of coroutines, covered in the coroutines topic, decides *when*
 
 Resuming a coroutine from another thread is allowed; the handle is just an address. But two threads must never resume the same coroutine concurrently, and a resumer must not race with the owner's `destroy()`. Those are your synchronization problems, not the library's.
 
+::quiz coroutine-library-void-handle-promise
+
 ## noop_coroutine and the trivial awaitables
 
 `std::noop_coroutine()` returns a `std::noop_coroutine_handle`, a handle to a coroutine that does nothing. Its `resume()` and `destroy()` have no effect, `done()` always returns false, and it converts to `std::coroutine_handle<>`. Its main use is as the "nothing to resume" value in symmetric transfer: an `await_suspend` that returns `std::noop_coroutine()` hands control back to whoever resumed the current coroutine.
@@ -79,6 +81,8 @@ int main() {
 `std::suspend_always` and `std::suspend_never` are empty structs whose `await_ready` returns false and true respectively, with empty `await_suspend` and `await_resume`. All their members are `constexpr` and `noexcept`, which matters because `final_suspend` must not be potentially-throwing.
 
 > **Standardese.** [coroutine.noop] says handles returned by different calls to `noop_coroutine` may or may not compare equal. Do not use `h == std::noop_coroutine()` as a test for "is this the no-op handle"; keep a flag or compare against a stored copy.
+
+::quiz coroutine-library-noop-done
 
 ## A minimal generator, step by step
 
@@ -241,6 +245,8 @@ For allocation, a generator coroutine may take `std::allocator_arg_t` and an all
 
 > **Pitfall.** GCC 16's libstdc++ ships `std::generator`, but Clang 21's libc++ does not yet have the header, so portable code may still need a fallback such as the hand-written generator above.
 
+::quiz coroutine-library-generator-reference
+
 ## Lifetime pitfalls with range-for
 
 A generator taking a reference parameter keeps only the reference. When the generator object is stored in a variable, any temporary argument dies at the end of that declaration, before the body runs:
@@ -262,6 +268,8 @@ void demo() {
 The second loop is safe only because of P2718, adopted for C++23: temporaries created in a range-for initializer now live until the end of the loop. Before C++23 that loop dangled too. The rule covers only the initializer of the loop itself, not a generator object created earlier, and GCC 16 applies it in `-std=c++23` mode, where `-fno-range-for-ext-temps` turns it off and AddressSanitizer then reports the use after scope. The safe habit has not changed: take generator parameters by value, or make sure the referent outlives the generator object.
 
 > **Pitfall.** Range adaptors do not change any of this. Piping `chars(std::string("x")) | std::views::take(2)` into a loop is covered by the C++23 extension, but storing the pipeline in a variable first is not.
+
+::quiz coroutine-library-range-for-temporaries
 
 ## What to remember
 

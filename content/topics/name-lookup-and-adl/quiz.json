@@ -3,89 +3,122 @@
     {
       "id": "name-lookup-and-adl-q1",
       "kind": "warmup",
-      "prompt": "What is the role of `using Base::log;` inside a derived class that defines `void log(int)` when `Base` defines `void log(double)`?",
+      "prompt": "After a teammate adds `write(int)` to `AuditLogger`, the build breaks in `on_login` with \"no matching function for call to `AuditLogger::write(std::string)`\". Which change makes the call compile while keeping both overloads callable through an `AuditLogger&`?",
+      "code": "#include <string>\n\nstruct Logger {\n    void write(const std::string& msg) {}\n};\n\nstruct AuditLogger : Logger {\n    void write(int event_code) {}\n};\n\nvoid on_login(AuditLogger& log) {\n    log.write(std::string(\"user login\"));\n}",
       "options": [
-        "It marks Base::log as virtual so Derived can override it.",
-        "It prevents Derived::log(int) from hiding Base::log(double) during name lookup.",
-        "It enables Argument-Dependent Lookup across Base's namespace.",
-        "It suppresses access checking on private members of Base."
+        "Make `Logger::write` virtual so the derived class sees it",
+        "Add `using Logger::write;` inside `AuditLogger`",
+        "Pass a string literal instead: `log.write(\"user login\");`",
+        "Change the parameter to `Logger& log`; a hidden base overload can never be reached through an `AuditLogger&`"
       ],
       "answer": 1,
-      "explanation": "Without `using Base::log;`, unqualified lookup finds `log` in `Derived` and stops before inspecting `Base`, hiding `Base::log(double)`. A using-declaration introduces the base overloads into `Derived` scope so overload resolution can choose among all of them.",
-      "refs": ["[namespace.udecl]", "[basic.lookup.unqual]"]
+      "explanation": "Lookup for `write` in `AuditLogger` finds `write(int)` and stops, so `Logger::write` never reaches overload resolution and the string cannot convert to `int`. A using-declaration brings the base overload set into `AuditLogger`'s scope, so both overloads compete. Making the base function virtual changes nothing about hiding: lookup is by name, before signatures or virtuality matter. A string literal fails the same way, since `const char*` does not convert to `int` either. Calling through a `Logger&` (or `log.Logger::write(...)`) works, but it is not the only way.",
+      "refs": ["[namespace.udecl]", "[class.member.lookup]"]
     },
     {
       "id": "name-lookup-and-adl-q2",
       "kind": "warmup",
-      "prompt": "Which call disables Argument-Dependent Lookup when invoking a free function `process` on an object `v` of type `geom::Vec`?",
+      "prompt": "To sidestep a function-like macro named `serialize` from a C header, a developer wraps the call in parentheses. The code compiled before; now GCC says \"'serialize' was not declared in this scope\". Why?",
+      "code": "#include <string>\n\nnamespace trading {\nstruct Order { int id; double price; };\nstd::string serialize(const Order& o) { return std::to_string(o.id); }\n} // namespace trading\n\nnamespace persist {\nstd::string save(const trading::Order& o) {\n    return (serialize)(o);  // was: serialize(o)\n}\n} // namespace persist",
       "options": [
-        "process(v);",
-        "using geom::process; process(v);",
-        "(process)(v);",
-        "a + b; // where operator+ is a hidden friend"
+        "A parenthesized callee is evaluated as a function pointer, and a function must be `constexpr` to have its address taken there",
+        "ADL never applies to arguments passed by `const&`, so the old call only worked by accident",
+        "ADL found `trading::serialize`, but the parentheses make the call ambiguous with the macro",
+        "`(serialize)` is not an unqualified-id, so ADL does not run, and ordinary lookup from `persist` finds no `serialize`"
       ],
-      "answer": 2,
-      "explanation": "ADL only applies when the postfix expression of a function call is an unqualified-id. Wrapping `process` in parentheses `(process)(v)` or qualifying it (`geom::process(v)`) suppresses ADL.",
+      "answer": 3,
+      "explanation": "ADL applies only when the function in a call is named by a plain unqualified-id. With parentheses the callee is a parenthesized expression, so only ordinary unqualified lookup runs, and it searches `persist` and the global namespace, where nothing is named `serialize`. The original call worked because `Order`'s associated namespace is `trading`; references and cv-qualifiers do not affect that. Writing `(trading::serialize)(o)` both dodges the macro and names the function.",
       "refs": ["[basic.lookup.argdep]"]
     },
     {
       "id": "name-lookup-and-adl-q3",
       "kind": "tricky",
-      "prompt": "What happens when calling `w.emit(42)` on this class?",
-      "code": "struct Writer {\n    void emit(double) {}\nprivate:\n    void emit(int) {}\n};\nvoid test(Writer& w) { w.emit(42); }",
+      "prompt": "A bug report against a networking library says: \"`w.emit(42)` fails to compile, but there is a public `emit` that takes a number.\" What does the compiler actually do with this call?",
+      "code": "struct PacketWriter {\n    void emit(double value) {}\nprivate:\n    void emit(int raw_code) {}\n};\n\nvoid send_status(PacketWriter& w) {\n    w.emit(42);\n}",
       "options": [
-        "It calls public emit(double) because private overloads are hidden from callers.",
-        "It is ambiguous because both overloads accept 42.",
-        "It compiles with a warning and converts 42 to double.",
-        "It fails to compile with an access error because overload resolution selects private emit(int) before checking access."
+        "Overload resolution picks the exact match `emit(int)`, and access checking then rejects the call because it is private",
+        "It skips the private overload because it is not accessible, and calls `emit(double)`",
+        "It reports an ambiguity, since `42` converts to both `int` and `double`",
+        "It calls `emit(int)`: access is checked per class, and `send_status` uses an object of that class"
       ],
-      "answer": 3,
-      "explanation": "Name lookup collects all `emit` members regardless of access specifier, overload resolution selects `emit(int)` as an exact match over `emit(double)`, and access control runs last and rejects the call to private `emit(int)`.",
-      "refs": ["[class.access]", "[over.match]"]
+      "answer": 0,
+      "explanation": "Lookup finds both `emit` members regardless of access, overload resolution chooses `emit(int)` as an exact match over the int-to-double conversion, and only then is access checked, which fails. Accessibility never removes a candidate, so the compiler will not fall back to `emit(double)`. There is no ambiguity because an exact match beats a conversion. The fix is to call `w.emit(42.0)` or to rename the private helper.",
+      "refs": ["[class.access]", "[over.match.general]"]
     },
     {
       "id": "name-lookup-and-adl-q4",
       "kind": "tricky",
-      "prompt": "Why does `return value;` inside `Derived<T>::get()` fail to compile when `Base<T>` defines `int value = 1;`?",
-      "code": "template<class T> struct Base { int value = 1; };\ntemplate<class T> struct Derived : Base<T> {\n    int get() const { return value; }\n};",
+      "prompt": "Code that built with MSVC's permissive mode fails under GCC with \"'hits' was not declared in this scope\". Which is the right portable fix?",
+      "code": "template<class T>\nstruct Repository {\n    int hits = 0;\n};\n\ntemplate<class T>\nstruct CachedRepository : Repository<T> {\n    int cache_hits() const { return hits; }\n};",
       "options": [
-        "Because `value` is a non-dependent name, Phase 1 lookup runs at template definition time and does not inspect dependent base class Base<T>.",
-        "Because data members of template bases are always private unless marked protected.",
-        "Because `const` member functions cannot access inherited non-const fields.",
-        "Because ADL only finds functions, not data members."
+        "Make `hits` `protected` in `Repository`, because members of a template base are hidden from derived templates unless protected",
+        "Move `Repository` into its own header so it is complete before `CachedRepository` is defined",
+        "Write `this->hits`, which makes the name dependent so it is looked up in `Repository<T>` at instantiation",
+        "Remove `const` from `cache_hits`; a `const` member function cannot read a field inherited from a dependent base"
       ],
-      "answer": 0,
-      "explanation": "Under two-phase name lookup ([temp.res]), non-dependent unqualified names inside a template are looked up during Phase 1 without inspecting dependent base classes like `Base<T>`, since an explicit specialization could redefine `Base<T>`. Writing `this->value` or `Base<T>::value` makes it dependent.",
-      "refs": ["[temp.dep]", "[temp.res]"]
+      "answer": 2,
+      "explanation": "`hits` does not depend on `T`, so it is looked up when the template is defined, and that lookup does not search the dependent base `Repository<T>`: a later specialization of `Repository` might not have `hits` at all. `this->hits` (or `Repository<T>::hits`, or `using Repository<T>::hits;`) makes the lookup dependent, deferring it to instantiation, when the base is known. Access is not the problem: `hits` is already public, and the error is about lookup, not access.",
+      "refs": ["[temp.res]", "[temp.dep]"]
     },
     {
       "id": "name-lookup-and-adl-q5",
       "kind": "standardese",
-      "prompt": "Under [basic.lookup.argdep], which declaration found by ordinary unqualified lookup prevents ADL from running for `swap(a, b)`?",
-      "code": "namespace ns { struct Item {}; void swap(Item&, Item&); }\nvoid run(ns::Item& a, ns::Item& b) {\n    void swap(int&, int&);\n    swap(a, b);\n}",
+      "prompt": "A legacy function redeclares a helper at block scope, C style. After `Slot` gained its own `swap`, the call below fails to compile. Which rule explains it?",
+      "code": "namespace inventory {\nstruct Slot { int item_id; int count; };\nvoid swap(Slot& a, Slot& b) { Slot t = a; a = b; b = t; }\n} // namespace inventory\n\nvoid swap(int& a, int& b) { int t = a; a = b; b = t; }\n\nvoid compact(inventory::Slot& a, inventory::Slot& b) {\n    void swap(int&, int&);  // block-scope declaration\n    swap(a, b);\n}",
       "options": [
-        "Only if `swap(int&, int&)` is a better match than `ns::swap`.",
-        "A block-scope function declaration that is not a using-declaration suppresses ADL completely, making `swap(a, b)` ill-formed.",
-        "A `using std::swap;` declaration inside `run` suppresses ADL just like a function declaration.",
-        "ADL still runs and finds `ns::swap` because `int&` cannot bind to `ns::Item`."
+        "ADL runs and finds `inventory::swap`, but the call is ambiguous with the block-scope `swap(int&, int&)`",
+        "ADL is skipped only when the block-scope function is a better match; here it is not, so the real error is elsewhere",
+        "Ordinary lookup found a block-scope function declaration that is not a using-declaration, so ADL is not performed and only `swap(int&, int&)` is a candidate",
+        "Block-scope function declarations are ill-formed since C++11"
       ],
-      "answer": 1,
-      "explanation": "[basic.lookup.argdep] specifies that if ordinary unqualified lookup finds a block-scope function declaration (that is NOT a using-declaration), a class member, or a non-function, ADL is not performed. By contrast, `using std::swap;` is a using-declaration and intentionally allows ADL.",
+      "answer": 2,
+      "explanation": "[basic.lookup.argdep] says ADL is not performed when ordinary unqualified lookup finds a class member, a block-scope function declaration that is not a using-declaration, or a declaration that is not a function or function template. Here it finds the block-scope `swap`, so `inventory::swap` is never considered, and `Slot` cannot bind to `int&`. Whether that candidate is viable plays no part, since the rule is about what lookup finds, not about matching. A `using std::swap;` at block scope is a using-declaration and leaves ADL on, which is why the swap idiom works.",
       "refs": ["[basic.lookup.argdep]"]
     },
     {
       "id": "name-lookup-and-adl-q6",
       "kind": "standardese",
-      "prompt": "Why does `std::vector<geom::Vec>` allow ADL on `f(vec)` to search `namespace geom` in addition to `namespace std`?",
+      "prompt": "A colleague says the call `bounding_box(path)` in `render_route` \"only compiles because some header has a `using namespace geom;`\". There is none. What actually makes ADL search `geom`?",
+      "code": "#include <vector>\n\nnamespace geom {\nstruct Vec { int x, y; };\nint bounding_box(const std::vector<Vec>& pts) { return static_cast<int>(pts.size()); }\n} // namespace geom\n\nint render_route(const std::vector<geom::Vec>& path) {\n    return bounding_box(path);\n}",
       "options": [
-        "Because `std::vector` places a `using namespace geom;` directive inside `std`.",
-        "Because ADL always searches every namespace declared before the call site.",
-        "Because associated namespaces of a class template specialization include the associated namespaces of its template type arguments.",
-        "Because `geom::Vec` inherits from `std::vector` implicitly."
+        "Containers propagate their `value_type` member typedef into ADL, so any container of `Vec` searches `geom`",
+        "Nothing standard: GCC and Clang accept it as an extension and `-pedantic` rejects it",
+        "ADL searches every namespace that declares a function with a matching parameter type",
+        "The associated namespaces of a class template specialization include those of its template type arguments, and `geom::Vec` is one of them"
+      ],
+      "answer": 3,
+      "explanation": "For `std::vector<geom::Vec>`, the associated entities are those of the class itself (namespace `std`) plus those of the types used as template type arguments, so `geom` joins the search. It comes from the template arguments, not from member typedefs: a type that merely has a nested alias to `geom::Vec` would not associate `geom`. ADL never scans namespaces by parameter type; it starts from the arguments' types only. This is standard behavior, not an extension.",
+      "refs": ["[basic.lookup.argdep]"]
+    },
+    {
+      "id": "name-lookup-and-adl-hidden-friend",
+      "kind": "warmup",
+      "prompt": "A unit test calls the comparison operator by its full name and fails with \"'operator==' is not a member of 'finance'\". The production code `a == b` works. Why?",
+      "code": "namespace finance {\nclass Money {\npublic:\n    explicit Money(long cents) : cents_(cents) {}\n    friend bool operator==(const Money& a, const Money& b) {\n        return a.cents_ == b.cents_;\n    }\nprivate:\n    long cents_;\n};\n} // namespace finance\n\nbool same_amount(const finance::Money& a, const finance::Money& b) {\n    return finance::operator==(a, b);\n}",
+      "options": [
+        "A friend defined only inside the class is invisible to qualified lookup; `a == b` finds it through ADL on `Money`",
+        "A friend function is a member of the class, so the test must write `finance::Money::operator==(a, b)`",
+        "Since C++20, `operator==` may only be called with infix syntax because of rewritten candidates",
+        "The friend is declared after `explicit Money(long)`, so it is not visible until the class is complete"
+      ],
+      "answer": 0,
+      "explanation": "A friend function first declared inside a class belongs to the enclosing namespace, but it is not visible to ordinary qualified or unqualified lookup there until a matching namespace-scope declaration appears. Argument-dependent lookup does find it, which is why `a == b` works. It is not a class member, so `finance::Money::operator==` is also ill-formed. Explicit calls to operator functions remain valid in C++20; the test can simply write `a == b`.",
+      "refs": ["[namespace.memdef]", "[basic.lookup.argdep]"]
+    },
+    {
+      "id": "name-lookup-and-adl-swap-idiom",
+      "kind": "tricky",
+      "prompt": "In review, a generic sort helper gets changed from `std::swap(a, b);` to the two-step `using std::swap; swap(a, b);`. What does the program print before and after the change?",
+      "code": "#include <cstdio>\n#include <utility>\n\nnamespace gfx {\nstruct Texture { int handle = 0; };\nvoid swap(Texture& a, Texture& b) noexcept {\n    std::puts(\"gfx::swap\");\n    std::swap(a.handle, b.handle);\n}\n} // namespace gfx\n\ntemplate<class T>\nvoid swap_slots(T& a, T& b) {\n    std::swap(a, b);  // after review: using std::swap; swap(a, b);\n}\n\nint main() {\n    gfx::Texture front{1}, back{2};\n    swap_slots(front, back);\n}",
+      "options": [
+        "Both print `gfx::swap`: `std::swap` forwards to a user `swap` when one exists",
+        "Before: `gfx::swap`. After: nothing, because the using-declaration hides `gfx::swap`",
+        "Before: nothing. After: `gfx::swap`",
+        "Before: nothing. After: the call is ambiguous between `std::swap` and `gfx::swap` and does not compile"
       ],
       "answer": 2,
-      "explanation": "Under [basic.lookup.argdep], the set of associated namespaces and classes of a class template specialization includes not only its own enclosing namespace and bases, but also the associated namespaces and classes of its template type arguments (and template template arguments).",
-      "refs": ["[basic.lookup.argdep]"]
+      "explanation": "`std::swap(a, b)` is a qualified call, so ADL is off and only the generic `std::swap` template is considered; it moves the `Texture` values and prints nothing. In the two-step form the call is unqualified and dependent, so ADL on `gfx::Texture` adds `gfx::swap`. Both candidates are exact matches, and the tie-breaker prefers the non-template `gfx::swap` over the template, so there is no ambiguity. `std::swap` itself never dispatches to user overloads; that is the job of the call site (or of `std::ranges::swap`).",
+      "refs": ["[basic.lookup.argdep]", "[over.match.best]", "[temp.dep.candidate]"]
     }
   ]
 }

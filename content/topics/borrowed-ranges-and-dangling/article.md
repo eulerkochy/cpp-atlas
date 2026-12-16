@@ -69,6 +69,8 @@ static_assert(std::ranges::borrowed_range<IntSpan>);
 
 > **Standardese.** [range.range] defines `borrowed_range` and says a type models it only if the validity of iterators obtained from an object of that type is not tied to the lifetime of that object. A false specialization of `enable_borrowed_range` satisfies the concept without modeling it, and the program is then ill-formed, no diagnostic required.
 
+::quiz borrowed-ranges-and-dangling-lvalue-ref
+
 ## `ranges::dangling`: compile errors instead of crashes
 
 Every `std::ranges` algorithm that returns an iterator into its range argument uses `std::ranges::borrowed_iterator_t<R>` as the return type. That alias is `iterator_t<R>` when `R` is a borrowed range and `std::ranges::dangling` otherwise. Algorithms returning a subrange use `borrowed_subrange_t<R>` in the same way.
@@ -94,6 +96,8 @@ When you do get `dangling`, the fix is almost never to fight the type. Either gi
 
 The protection is only for iterators. Algorithms that return values are unaffected, so `std::ranges::min(get())` returns `1` by value and is perfectly safe. The algorithm also still runs: `dangling` only tells you the result is unusable, it does not skip the work.
 
+::quiz borrowed-ranges-and-dangling-find-temporary
+
 ## Which standard ranges are borrowed
 
 The standard specializes `enable_borrowed_range` to `true` for:
@@ -117,6 +121,10 @@ void demo() {
   std::printf("%c %d\n", *a, *b);                               // prints l 4
 }
 ```
+
+::quiz borrowed-ranges-and-dangling-which-borrowed
+
+::quiz borrowed-ranges-and-dangling-string-view-find
 
 ## Temporaries in views and pipelines
 
@@ -156,6 +164,8 @@ void demo() {
   (void)bad; (void)sv;
 }
 ```
+
+::quiz borrowed-ranges-and-dangling-pipe-temporary
 
 ## Range-based for and the C++23 lifetime fix
 

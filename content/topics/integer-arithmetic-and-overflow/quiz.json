@@ -3,34 +3,35 @@
     {
       "id": "ovf-mixed-sign-compare",
       "kind": "warmup",
-      "prompt": "In C++20 or later, what is printed?",
-      "code": "#include <cstdio>\n#include <utility>\n\nint main() {\n  std::printf(\"%d %d\\n\", -1 < 1u, std::cmp_less(-1, 1u));\n}",
+      "prompt": "A bug report on a risk check says orders with a negative position delta are rejected even though they are well under the cap. The fix under review switches to `std::cmp_less`. In C++20 or later, what does this test program print?",
+      "code": "#include <cstdio>\n#include <utility>\n\nbool under_cap_old(int delta, unsigned cap) { return delta < cap; }\nbool under_cap_new(int delta, unsigned cap) { return std::cmp_less(delta, cap); }\n\nint main() {\n  std::printf(\"%d %d\\n\", under_cap_old(-1, 100u), under_cap_new(-1, 100u));\n}",
       "options": [
         "1 1",
-        "0 1",
         "1 0",
+        "0 1",
         "0 0"
       ],
-      "answer": 1,
-      "explanation": "In `-1 < 1u` the signed operand is converted to `unsigned int`, so `-1` becomes `UINT_MAX` and the comparison is false. `std::cmp_less` compares the mathematical values, so it reports that -1 is less than 1. The option `1 1` assumes the built-in comparison behaves like `cmp_less`, which is the usual surprise.",
+      "answer": 2,
+      "explanation": "In `delta < cap` the `int` operand is converted to `unsigned int`, so -1 becomes `UINT_MAX` and the comparison is false, which is exactly the reported bug. `std::cmp_less` compares the mathematical values, so it says -1 is less than 100. The answer `1 1` assumes the built-in `<` already compares by value; compilers only hint at the problem with `-Wsign-compare`.",
       "refs": [
         "[utility.intcmp]",
-        "[expr.rel]"
+        "[expr.rel]",
+        "[expr.arith.conv]"
       ]
     },
     {
       "id": "ovf-division-signs",
       "kind": "warmup",
-      "prompt": "In C++11 or later, what is printed?",
-      "code": "#include <cstdio>\n\nint main() {\n  std::printf(\"%d %d %d %d\\n\", -7 / 2, -7 % 2, 7 / -2, 7 % -2);\n}",
+      "prompt": "A game's tile map is 2 world units per tile. A colleague converts the player's x coordinate with `/` and `%` and expects tile -4, offset 1 for x = -7. In C++11 or later, what does this print?",
+      "code": "#include <cstdio>\n\nint main() {\n  int x = -7;  // player's world x\n  std::printf(\"%d %d\\n\", x / 2, x % 2);  // tile, offset within tile\n}",
       "options": [
-        "-3 -1 -3 1",
-        "-4 1 -4 1",
-        "-3 1 -3 -1",
-        "-4 -1 -3 1"
+        "-4 1",
+        "-3 -1",
+        "-3 1",
+        "-4 -1"
       ],
-      "answer": 0,
-      "explanation": "Division truncates toward zero, so `-7 / 2` and `7 / -2` are both -3. The remainder takes the sign of the dividend, which makes `-7 % 2` equal to -1 and `7 % -2` equal to 1, so that `(a / b) * b + a % b == a` holds. Rounding toward negative infinity, as in the option with -4, is what `>>` does, not `/`.",
+      "answer": 1,
+      "explanation": "Integer division truncates toward zero, so `-7 / 2` is -3, and the remainder takes the sign of the dividend so that `(x / 2) * 2 + x % 2 == x`, making it -1. The colleague's `-4 1` is floor division, which `/` does not do; a tile map with negative coordinates needs an explicit floor adjustment. Since C++11 this is guaranteed, not implementation-defined.",
       "refs": [
         "[expr.mul]"
       ]
@@ -38,16 +39,16 @@
     {
       "id": "ovf-size-t-underflow",
       "kind": "warmup",
-      "prompt": "What is printed? `std::size_t` is an unsigned type.",
-      "code": "#include <cstddef>\n#include <cstdio>\n\nint main() {\n  std::size_t n = 0;\n  std::printf(\"%d\\n\", n - 1 > 5);\n}",
+      "prompt": "A logger's ring buffer flags itself as \"overfull\" right after construction, when it holds no entries. The check is below. What does this reduced test print?",
+      "code": "#include <cstddef>\n#include <cstdio>\n\nint main() {\n  std::size_t count = 0;            // entries currently buffered\n  const std::size_t max_index = 5;\n  std::printf(\"%d\\n\", count - 1 > max_index);\n}",
       "options": [
+        "1",
         "0",
         "Undefined behavior: the subtraction underflows",
-        "Ill-formed: a negative value cannot be `std::size_t`",
-        "1"
+        "Ill-formed: a negative value cannot be stored in `std::size_t`"
       ],
-      "answer": 3,
-      "explanation": "Unsigned arithmetic is modular, so `n - 1` with `n == 0` is `SIZE_MAX`, which is greater than 5, and the program prints 1. There is no undefined behavior here, because unsigned wraparound is defined. The wrapped value is the reason loops of the form `i >= 0` on an unsigned `i` never terminate.",
+      "answer": 0,
+      "explanation": "`std::size_t` is unsigned, and unsigned arithmetic is modular, so `count - 1` with `count == 0` is `SIZE_MAX`, which is greater than 5; the program prints 1, matching the bug report. There is no undefined behavior, because unsigned wraparound is defined, and nothing is ill-formed. The fix is to write the test without subtracting from a possibly zero size, for example `count > max_index + 1`.",
       "refs": [
         "[basic.fundamental]",
         "[expr.pre]"
@@ -56,35 +57,35 @@
     {
       "id": "ovf-promoted-product",
       "kind": "tricky",
-      "prompt": "Assume `int` is 32 bits. What is the status of this program?",
-      "code": "constexpr unsigned short a = 65535;\nconstexpr auto r = a * a;\n\nint main() { return 0; }",
+      "prompt": "UBSan reports `signed integer overflow: 65535 * 65535 cannot be represented in type 'int'` in this checksum helper, called with both arguments 65535. Assume `int` is 32 bits. Which change actually removes the undefined behavior?",
+      "code": "#include <cstdint>\n\nstd::uint32_t mix(std::uint16_t lo, std::uint16_t hi) {\n  return lo * hi;\n}",
       "options": [
-        "Ill-formed: the multiplication overflows `int`, so it is not a constant expression",
-        "Well-formed: unsigned arithmetic wraps, so `r` is 4294836225",
-        "Well-formed: the product is -131071",
-        "Ill-formed: narrowing conversion"
+        "Return `std::uint64_t` instead of `std::uint32_t`",
+        "Write `return static_cast<std::uint32_t>(lo * hi);`",
+        "Nothing: both operands are unsigned, so this is a sanitizer false positive",
+        "Write `return std::uint32_t{lo} * hi;`"
       ],
-      "answer": 0,
-      "explanation": "Both operands are promoted to `int` before the multiplication, so this is a signed multiplication, and 65535 times 65535 is 4294836225, which does not fit in a 32-bit `int`. Signed overflow is undefined, and undefined behavior is not allowed in a constant expression, so the initializer is rejected. Wraparound would only happen if an operand were first converted to `unsigned`.",
+      "answer": 3,
+      "explanation": "Both `std::uint16_t` operands are promoted to `int` before the multiplication, so `lo * hi` is a signed multiplication, and 4294836225 does not fit in a 32-bit `int`. Changing the return type or casting the result acts only after the overflowing multiplication has happened, so both leave the undefined behavior in place. Converting one operand to `std::uint32_t` first makes the usual arithmetic conversions pick unsigned arithmetic, which is modular.",
       "refs": [
         "[conv.prom]",
-        "[expr.pre]",
-        "[expr.const]"
+        "[expr.arith.conv]",
+        "[expr.pre]"
       ]
     },
     {
       "id": "ovf-int-min-remainder",
       "kind": "tricky",
-      "prompt": "Assume `int` is 32 bits two's complement. What is the status of this declaration?",
-      "code": "#include <climits>\n\nconstexpr int b = INT_MIN % -1;\n\nint main() { return 0; }",
+      "prompt": "A math utility's `safe_mod` guards only against a zero divisor. A reviewer adds a compile-time test for the extreme case. Assume 32-bit two's complement `int`. What happens when this translation unit is compiled?",
+      "code": "#include <climits>\n\nconstexpr int safe_mod(int a, int b) {\n  return b == 0 ? 0 : a % b;\n}\n\nstatic_assert(safe_mod(INT_MIN, -1) == 0);\n\nint main() { return 0; }",
       "options": [
-        "Well-formed: `b` is 0, since the remainder is mathematically 0",
-        "Well-formed: `b` is `INT_MIN`",
-        "Ill-formed: the initializer is not a constant expression",
-        "Well-formed with an unspecified value"
+        "It compiles: the remainder is mathematically 0, so the assertion holds",
+        "It is rejected: `safe_mod(INT_MIN, -1)` is not a constant expression",
+        "It is rejected: the assertion fails because the result is `INT_MIN`",
+        "It compiles with an unspecified value, so the assertion may hold or fail"
       ],
-      "answer": 2,
-      "explanation": "The quotient `INT_MIN / -1` is 2147483648, which is not representable in `int`. [expr.mul] says that in that case the behavior of both `a / b` and `a % b` is undefined, so the remainder shares the problem, and undefined behavior is not a constant expression. The mathematical value 0 is the tempting answer, but the standard does not give `%` a separate rule.",
+      "answer": 1,
+      "explanation": "[expr.mul] makes both `a / b` and `a % b` undefined when the quotient is not representable, and `INT_MIN / -1` would be 2147483648. Undefined behavior during constant evaluation disqualifies the call from being a constant expression, so the `static_assert` is ill-formed. The mathematical remainder 0 is the tempting answer, but the standard gives `%` no separate rule; the helper also needs to reject `b == -1` when `a == INT_MIN`.",
       "refs": [
         "[expr.mul]",
         "[expr.const]"
@@ -93,16 +94,16 @@
     {
       "id": "ovf-narrowing-modular",
       "kind": "tricky",
-      "prompt": "In C++20, assuming `std::int8_t` is an 8-bit two's complement type, what is printed?",
-      "code": "#include <cstdint>\n#include <cstdio>\n\nint main() {\n  int big = 200;\n  std::int8_t x = big;\n  std::printf(\"%d\\n\", x);\n}",
+      "prompt": "A telemetry packet stores a temperature reading in an `std::int8_t` field. A sensor reports 200, and the ground station shows a strange value. In C++20, what does this reduced program print?",
+      "code": "#include <cstdint>\n#include <cstdio>\n\nint main() {\n  int reading = 200;\n  std::int8_t field = reading;  // packet field\n  std::printf(\"%d\\n\", field);\n}",
       "options": [
         "200",
-        "-56",
         "127",
-        "Undefined behavior"
+        "-56",
+        "Undefined behavior: 200 is out of range for `std::int8_t`"
       ],
-      "answer": 1,
-      "explanation": "Since C++20, converting an integer that does not fit to a signed type is modular: 200 is congruent to -56 modulo 256 in the range of an 8-bit signed type. Before C++20 the result was implementation-defined, but it was never undefined. The option 127 describes saturation, which the language does not do.",
+      "answer": 2,
+      "explanation": "Since C++20, converting an integer to a signed type that cannot hold it is modular: the result is the value congruent to 200 modulo 256 that fits, which is -56. Before C++20 the result was implementation-defined, but out-of-range integer conversion was never undefined; only arithmetic overflow is. The answer 127 describes saturation, which the language never does implicitly.",
       "refs": [
         "[conv.integral]"
       ]
@@ -110,16 +111,16 @@
     {
       "id": "ovf-cmp-char",
       "kind": "standardese",
-      "prompt": "In C++20, what is the status of this program?",
-      "code": "#include <utility>\n\nint main() {\n  return std::cmp_less('a', 1) + std::cmp_less(true, 1);\n}",
+      "prompt": "After a team-wide push to replace raw signed/unsigned comparisons with `std::cmp_*`, the config tokenizer no longer builds. In C++20, why is this rejected?",
+      "code": "#include <utility>\n\nbool is_control(char c) {\n  return std::cmp_less(c, 0x20);\n}\n\nint main() { return is_control('\\t') ? 0 : 1; }",
       "options": [
-        "Well-formed: it returns 1",
-        "Well-formed: `char` is compared as if signed",
-        "Well-formed, but `bool` is converted to `int` first",
-        "Ill-formed: `char` and `bool` are not standard or extended integer types"
+        "It is not rejected; `char` is compared as if it were `int`",
+        "`0x20` is an `int` and `c` is a `char`, and the two arguments must have the same type",
+        "`char` may be signed or unsigned, so the comparison is implementation-defined and compilers refuse it",
+        "`char` is not a standard integer type, and the `cmp_*` functions accept only standard and extended integer types"
       ],
       "answer": 3,
-      "explanation": "The `std::cmp_*` functions and `std::in_range` require both operands to be standard or extended integer types. Neither `char` nor `bool` is one, so the call is ill-formed. Compilers diagnose it with a static assertion or a failed constraint rather than converting the arguments.",
+      "explanation": "The `std::cmp_*` functions and `std::in_range` are constrained to standard and extended integer types, and `char`, `bool` and the `charN_t` and `wchar_t` types are deliberately excluded, so the call is ill-formed. Mixed argument types are the whole point of the functions, so that is not the reason. A tokenizer should keep the plain `<` comparison or convert explicitly, for example through `unsigned char`.",
       "refs": [
         "[utility.intcmp]",
         "[basic.fundamental]"
@@ -128,15 +129,16 @@
     {
       "id": "ovf-abs-int-min",
       "kind": "standardese",
-      "prompt": "For a 32-bit two's complement `int`, what does the standard say about `std::abs(INT_MIN)`?",
+      "prompt": "In a latency monitor, a colleague writes `int spread = std::abs(delta);` and says \"in the worst case, `delta == INT_MIN` just gives back `INT_MIN`, and the alert code already handles negative spreads.\" For 32-bit two's complement `int`, which statement matches the standard?",
+      "code": "#include <cstdlib>\n\nint spread_of(int delta) {\n  return std::abs(delta);\n}",
       "options": [
-        "It has undefined behavior, because the absolute value is not representable in `int`",
-        "It returns `INT_MIN`, because the value wraps",
-        "It returns `INT_MAX`, because the result saturates",
-        "It returns 2147483648 as an `unsigned int`"
+        "`std::abs(INT_MIN)` has undefined behavior, because the result is not representable in `int`",
+        "The colleague is right: the value wraps to `INT_MIN`",
+        "It returns `INT_MAX`, because `std::abs` saturates",
+        "It returns 2147483648, because the overload for a negative `int` returns `unsigned int`"
       ],
       "answer": 0,
-      "explanation": "The integer overloads of `std::abs` return an `int` and leave the case where the result is not representable undefined, as the C function does. Wrapping to `INT_MIN` is what many implementations happen to do, which makes it tempting, but the standard does not promise it. The result type never changes to `unsigned`.",
+      "explanation": "The integer overloads of `std::abs` return `int`, and [c.math.abs] leaves the behavior undefined when the result cannot be represented, as C does. Getting `INT_MIN` back is what many implementations happen to produce, which is why the claim is tempting, but code cannot rely on it and an optimizer may assume the result is non-negative. Compute in a wider type or in `unsigned` instead.",
       "refs": [
         "[c.math.abs]",
         "[expr.pre]"

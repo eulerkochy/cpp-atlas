@@ -271,3 +271,33 @@ export function standardRefToUrl(ref: string): string {
   }
   return "https://eel.is/c++draft/";
 }
+
+/**
+ * A line of its own in article.md that places a question from the topic's quiz.json
+ * inside the reading: `::quiz <question-id>`. Keep in sync with scripts/check-content.mjs.
+ */
+export const QUIZ_DIRECTIVE_RE = /^::quiz\s+([A-Za-z0-9][A-Za-z0-9_-]*)\s*$/;
+
+/** Question ids placed in the article with `::quiz`, in reading order. */
+export function extractInlineQuizIds(body: string): string[] {
+  const ids: string[] = [];
+  let inFence = false;
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+    const t = line.trim();
+    if (/^(`{3,}|~{3,})/.test(t)) inFence = !inFence;
+    if (inFence) continue;
+    const m = t.match(QUIZ_DIRECTIVE_RE);
+    if (m && !ids.includes(m[1])) ids.push(m[1]);
+  }
+  return ids;
+}
+
+/** The article without its `::quiz` lines, for Markdown exports and text extraction. */
+export function stripQuizDirectives(body: string): string {
+  return body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => !QUIZ_DIRECTIVE_RE.test(line.trim()))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n");
+}

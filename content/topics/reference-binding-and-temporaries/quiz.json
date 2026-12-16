@@ -3,90 +3,143 @@
     {
       "id": "reference-binding-and-temporaries-q1",
       "kind": "warmup",
-      "prompt": "Which reference parameter type refuses to bind to `const Widget cw;` while accepting `Widget{}`?",
+      "prompt": "A market-data handler declares `publish(Quote&&)` because it takes ownership of each quote. In review, someone asks which call site would actually compile inside `on_tick`. Which single line, added at the comment, compiles?",
+      "code": "#include <utility>\n\nstruct Quote { long bid_ticks; long ask_ticks; };\n\nvoid publish(Quote&& q);   // takes ownership, may move from q\nQuote make_quote();\n\nvoid on_tick(const Quote& last, Quote scratch) {\n    // which one line, added here, compiles?\n}",
       "options": [
-        "const Widget&",
-        "Widget&&",
-        "const Widget&&",
-        "Widget&"
+        "publish(last);",
+        "publish(std::move(last));",
+        "publish(make_quote());",
+        "publish(scratch);"
       ],
-      "answer": 1,
-      "explanation": "Widget&& binds only non-const rvalues (xvalues and prvalues like Widget{}), rejecting lvalues such as cw. const Widget& and const Widget&& accept const rvalues (though const Widget& also accepts cw), while Widget& rejects both.",
-      "refs": ["[dcl.init.ref]"]
+      "answer": 2,
+      "explanation": "`Quote&&` binds only to non-const rvalues, and `make_quote()` is a prvalue that materializes a temporary for it. The tempting `std::move(last)` is an xvalue of type `const Quote`, and binding `Quote&&` to it would drop the `const`, so it is ill-formed. `scratch` is a by-value parameter but still a named lvalue, and `last` is a const lvalue.",
+      "refs": [
+        "[dcl.init.ref]"
+      ]
     },
     {
       "id": "reference-binding-and-temporaries-q2",
       "kind": "warmup",
-      "prompt": "What value does `r` observe after `d = 9.5;` runs in this snippet?",
-      "code": "double d = 3.75;\nconst int& r = d;\nd = 9.5;",
+      "prompt": "Bug report: the download progress bar never moves off 0. The widget was handed a `const int&` to the byte counter. What does this reduced program print?",
+      "code": "#include <cstddef>\n#include <iostream>\n\nint main() {\n    std::size_t bytes_done = 0;\n    const int& progress = bytes_done;   // the progress widget keeps this reference\n    bytes_done += 4096;\n    std::cout << progress << '\\n';\n}",
       "options": [
-        "3, because r bound to a temporary int{3} created by converting d rather than aliasing d",
-        "9, because r aliases d and truncates its updated value on read",
-        "Compilation error: const int& cannot bind to a double",
-        "Undefined behavior due to strict aliasing between int and double"
+        "4096",
+        "0",
+        "Nothing: it is ill-formed, because `const int&` cannot bind to a `std::size_t`",
+        "Undefined behavior: `progress` dangles once the converted value is destroyed"
       ],
-      "answer": 0,
-      "explanation": "Because int and double are not reference-related, binding const int& to double d implicitly converts d into a fresh temporary int{3} whose lifetime is extended to r. Subsequent writes to d never affect that hidden temporary.",
-      "refs": ["[dcl.init.ref]", "[class.temporary]"]
+      "answer": 1,
+      "explanation": "`int` and `std::size_t` are not reference-related, so `const int&` cannot alias `bytes_done`; the initializer is converted into a new `int` temporary holding 0, and the reference binds to that. The temporary is bound directly to a local reference, so its lifetime is extended and reading it is well-defined, not a dangling read. Later writes go to `bytes_done`, never to the hidden temporary, so it prints 0.",
+      "refs": [
+        "[dcl.init.ref]",
+        "[class.temporary]"
+      ]
+    },
+    {
+      "id": "reference-binding-and-temporaries-max-of-temporary",
+      "kind": "warmup",
+      "prompt": "GCC reports `possibly dangling reference to a temporary [-Wdangling-reference]` on this line in a batching service. Is the warning real, and what is the fix?",
+      "code": "#include <algorithm>\n\nint configured_limit();          // read from the service config, returns by value\n\nint batch_size(int requested) {\n    const int& cap = std::max(requested, configured_limit());\n    return cap * 2;\n}",
+      "options": [
+        "False positive: `cap` binds to the result of the call, so lifetime extension keeps the temporary alive until the function returns",
+        "False positive: `std::max` returns by value, so `cap` binds to a fresh temporary that is extended",
+        "Not a warning but an error in waiting: `std::max` cannot deduce `T` from an lvalue and a prvalue",
+        "Real: when `configured_limit()` is larger, `cap` refers to its temporary, which dies at the end of the full-expression, so `cap * 2` reads a dead object; declare `const int cap` instead"
+      ],
+      "answer": 3,
+      "explanation": "`std::max` takes and returns `const T&`, so it can return a reference to the temporary created for `configured_limit()`. A temporary bound to a function's reference parameter lives only until the end of the full-expression containing the call, and binding the returned reference to `cap` does not extend it, because `cap` is not bound to the temporary directly. Storing the result by value copies it before the temporary is destroyed. Both arguments have type `int`, so deduction succeeds.",
+      "refs": [
+        "[class.temporary]",
+        "[alg.min.max]"
+      ]
     },
     {
       "id": "reference-binding-and-temporaries-q3",
       "kind": "tricky",
-      "prompt": "In which snippet does `r` (or `h.ref`) remain valid rather than dangling immediately after the semicolon?",
-      "code": "struct Pair { int first; int second; };\nPair make_pair() { return {1, 2}; }\nconst int& id(const int& x) { return x; }\nstruct Holder {\n    const int& ref;\n    Holder(const int& x) : ref(x) {}\n};",
+      "prompt": "A service crashes inside `connect` with a use-after-free. The line was `const std::string& url = load_config(\"app.toml\").url();`. Four rewrites are proposed. Which one keeps `url` valid for the rest of the function without copying the string?",
+      "code": "#include <string>\n#include <string_view>\n#include <utility>\n\nstruct Config {\n    std::string db_url;\n    int port = 5432;\n    const std::string& url() const { return db_url; }\n};\n\nConfig load_config(const std::string& path);\nvoid connect(std::string_view url);",
       "options": [
-        "const int& r = id(10);",
-        "Holder h(10);",
-        "const int& r = make_pair().first;",
-        "std::string_view sv = std::string(\"abc\");"
+        "auto&& url = load_config(\"app.toml\").url();",
+        "const std::string& url = load_config(\"app.toml\").db_url;",
+        "std::string_view url = load_config(\"app.toml\").db_url;",
+        "const std::string& url = std::move(load_config(\"app.toml\")).db_url;"
       ],
-      "answer": 2,
-      "explanation": "Binding a reference directly to a non-static data member subobject of a temporary (make_pair().first) extends the entire temporary Pair object's lifetime to r. Passing through id(), storing via a non-aggregate constructor Holder, or constructing std::string_view stops lifetime extension.",
-      "refs": ["[class.temporary]"]
+      "answer": 1,
+      "explanation": "Binding a reference directly to a data member of a temporary extends the lifetime of the whole `Config` temporary to that of `url`. `auto&&` changes nothing, because `url()` is a function call and the reference binds to its result, not to the temporary. `std::move(...)` is also a function call, so the temporary dies at the semicolon, and `std::string_view` stores a pointer into a string that is destroyed at the end of the declaration.",
+      "refs": [
+        "[class.temporary]"
+      ]
+    },
+    {
+      "id": "reference-binding-and-temporaries-member-reference-fix",
+      "kind": "tricky",
+      "prompt": "AddressSanitizer reports heap-use-after-free inside `log_request`, called from `handle`. Which proposed fix actually removes the bug?",
+      "code": "#include <string>\n#include <string_view>\n\nvoid log_request(const std::string& tenant, std::string_view path);\n\nclass RequestContext {\npublic:\n    explicit RequestContext(const std::string& tenant) : tenant_(tenant) {}\n    const std::string& tenant() const { return tenant_; }\nprivate:\n    const std::string& tenant_;\n};\n\nvoid handle(std::string_view path) {\n    RequestContext ctx(std::string(\"acme-\") + std::string(path));\n    log_request(ctx.tenant(), path);   // ASan: heap-use-after-free\n}",
+      "options": [
+        "Make the member `std::string tenant_;` and have the constructor take `std::string tenant` and move it into the member",
+        "Construct with braces, `RequestContext ctx{...};`, so that aggregate lifetime extension applies to `tenant_`",
+        "Make the member a `std::string_view` so that `RequestContext` no longer holds a reference",
+        "Change the parameter to `std::string&& tenant`, so that `tenant_` binds to the caller's temporary and extends it"
+      ],
+      "answer": 0,
+      "explanation": "The concatenated `std::string` is a temporary bound to the constructor's parameter, and it is destroyed at the end of the declaration of `ctx`. A reference member initialized in a mem-initializer never extends anything, so `tenant_` dangles. Owning the string fixes the bug. `RequestContext` has a user-declared constructor and private members, so it is not an aggregate and braces still call the constructor. A `std::string_view` or a `std::string&&` parameter still refers to the same dead temporary.",
+      "refs": [
+        "[class.temporary]",
+        "[class.base.init]"
+      ]
     },
     {
       "id": "reference-binding-and-temporaries-q4",
       "kind": "tricky",
-      "prompt": "In C++17 and C++20 (before C++23 P2718R0), what happens in `for (int x : make_box().get_vec())` when `get_vec()` returns `const std::vector<int>&`?",
-      "code": "struct Box {\n    std::vector<int> vec{1, 2, 3};\n    const std::vector<int>& get_vec() const { return vec; }\n};\nBox make_box();",
+      "prompt": "This function crashes intermittently in a service built with `-std=c++20`. A colleague says that building with `-std=c++23` fixes it with no code change. Is the colleague right?",
+      "code": "#include <vector>\n\nstruct Order { long qty; };\n\nstruct OrderBook {\n    std::vector<Order> bids;\n    const std::vector<Order>& get_bids() const { return bids; }\n};\n\nOrderBook snapshot();   // returns a fresh copy of the book\n\nlong total_bid_qty() {\n    long total = 0;\n    for (const Order& o : snapshot().get_bids())\n        total += o.qty;\n    return total;\n}",
       "options": [
-        "Well-defined in all C++ versions because range-for extends every temporary in the header",
-        "Well-defined only if int x is changed to const auto& x",
-        "Compile error in C++17/C++20",
-        "Undefined behavior in C++17/C++20 because auto&& __range binds to get_vec()'s return reference, letting the Box temporary destruct before the loop starts"
+        "Yes: in C++20 the `OrderBook` temporary is destroyed before the first iteration, and C++23 (P2718R0) keeps every temporary in the range-initializer alive until the loop ends",
+        "No: C++23 extends only a temporary bound directly to the hidden range variable, and here that variable binds to the vector reference returned by `get_bids()`",
+        "No: the code is already well-defined in C++20, because the loop's `auto&&` range variable extends every temporary in the range expression",
+        "No: the real fix is to iterate by value, `for (Order o : ...)`, which copies each order before the book is destroyed"
       ],
-      "answer": 3,
-      "explanation": "In C++11 through C++20, range-for initializes auto&& __range = make_box().get_vec();. Because get_vec() is a member function call, __range does not extend the Box temporary, which is destroyed at the semicolon before iteration begins. C++23 P2718R0 fixed this in [stmt.ranged].",
-      "refs": ["[stmt.ranged]", "[class.temporary]"]
+      "answer": 0,
+      "explanation": "Through C++20 the loop is specified as `auto&& __range = snapshot().get_bids();`, and because `get_bids()` is a function call, the `OrderBook` temporary dies at the end of that declaration, before iteration begins. C++23 adopted P2718R0, which extends the lifetime of every temporary created in the range-initializer to the end of the loop, so the same code becomes well-defined (as long as the compiler implements it, for example GCC 15 or later). Iterating by value does not help, because the vector being read is already gone.",
+      "refs": [
+        "[stmt.ranged]",
+        "[class.temporary]"
+      ]
     },
     {
       "id": "reference-binding-and-temporaries-q5",
       "kind": "standardese",
-      "prompt": "What do `std::reference_converts_from_temporary_v<const std::string&, std::string>` and `std::reference_converts_from_temporary_v<const std::string&, std::string&>` evaluate to in C++23?",
+      "prompt": "You are constraining the constructor of `KeyRef`, a lookup handle that stores a `const std::string&`, so that `KeyRef{\"btc-usd\"}` is rejected at compile time. Before relying on the C++23 trait, you write four checks. Which `static_assert` fails?",
       "options": [
-        "false and false, because both have the same underlying type std::string",
-        "true and false, because std::string (unqualified) models a prvalue that materializes a temporary, whereas std::string& is an lvalue that binds directly",
-        "false and true",
-        "true and true"
+        "static_assert(std::reference_converts_from_temporary_v<const std::string&, const char*>);",
+        "static_assert(std::reference_converts_from_temporary_v<const long&, int>);",
+        "static_assert(std::reference_converts_from_temporary_v<const std::string&, std::string&>);",
+        "static_assert(std::reference_converts_from_temporary_v<const std::string&, std::string>);"
       ],
-      "answer": 1,
-      "explanation": "In <type_traits> ([meta.unary.prop]), the second template argument U models an expression of type declval<U>(). When U is std::string (non-reference), declval<std::string>() is an rvalue, so binding const std::string& creates/materializes a temporary (true). When U is std::string&, declval<std::string&>() is an lvalue and binds directly (false).",
-      "refs": ["[meta.unary.prop]", "[dcl.init.ref]"]
+      "answer": 2,
+      "explanation": "The trait asks whether `T t = VAL<U>;` binds `t` to a temporary, where `VAL<U>` is a prvalue of type `U` when `U` is not a reference and `std::declval<U>()` otherwise. With `U = std::string&` that is an lvalue of the same type, so the reference binds directly and the trait is false. The tempting case is `U = std::string`: it stands for a prvalue, which must be materialized into a temporary, so that trait is true, as are the `const char*` and `int` conversions.",
+      "refs": [
+        "[meta.unary.prop]",
+        "[dcl.init.ref]"
+      ]
     },
     {
       "id": "reference-binding-and-temporaries-q6",
       "kind": "standardese",
-      "prompt": "When an aggregate struct `struct Agg { const std::string& s; };` is aggregate-initialized via `Agg a{\"hello\"};`, what is the lifetime of the materialized `std::string` temporary?",
-      "code": "struct Agg { const std::string& s; };\nAgg a{\"hello\"};",
+      "prompt": "A clean-up commit in an audit logger changed `LogField f{current_user()};` to `LogField f(current_user());`, using C++20 parenthesized aggregate initialization. What did the change do?",
+      "code": "#include <string>\n\nstruct LogField {\n    const std::string& value;\n};\n\nstd::string current_user();\nvoid emit(const LogField& field);\n\nvoid audit() {\n    LogField before{current_user()};   // original\n    LogField after(current_user());    // after the refactor\n    emit(before);\n    emit(after);\n}",
       "options": [
-        "It is destroyed at the semicolon of Agg a{\"hello\"};, leaving a.s dangling",
-        "It is extended to match the lifetime of a (the enclosing aggregate object)",
-        "It lives in static storage until program exit",
-        "Aggregate initialization of a reference member from a string literal is ill-formed"
+        "Nothing: both forms are aggregate initialization, so both extend the `std::string` temporary to the lifetime of the `LogField`",
+        "With braces the temporary lives as long as the `LogField`; with parentheses it is destroyed at the end of the declaration, so `value` dangles",
+        "Nothing: both forms dangle, because a temporary bound to a reference member is never extended",
+        "The parenthesized form is ill-formed, because a reference member cannot be initialized from a prvalue in parentheses"
       ],
       "answer": 1,
-      "explanation": "A temporary bound to a reference member of an aggregate through brace aggregate initialization has its lifetime extended to that of the aggregate a ([class.temporary]). Binding a temporary to a reference member in a constructor's mem-initializer is ill-formed ([class.base.init]), and C++20 parenthesized aggregate initialization Agg a(\"hello\") does not extend the temporary's lifetime.",
-      "refs": ["[class.temporary]"]
+      "explanation": "Brace aggregate initialization binds the reference member directly to the temporary, and its lifetime is extended to that of the aggregate. C++20's parenthesized aggregate initialization (P0960) carries an explicit exception in [class.temporary]: a temporary bound to a reference member of an aggregate initialized from a parenthesized expression-list persists only until the end of the full-expression. So `after.value` dangles while `before.value` is fine. Clang warns about this with -Wdangling.",
+      "refs": [
+        "[class.temporary]",
+        "[dcl.init]"
+      ]
     }
   ]
 }

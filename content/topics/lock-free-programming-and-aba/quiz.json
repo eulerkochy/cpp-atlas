@@ -3,16 +3,16 @@
     {
       "id": "lock-free-failure-release",
       "kind": "warmup",
-      "prompt": "What is the behavior of calling `try_set`?",
-      "code": "#include <atomic>\n\nstd::atomic<int> a{0};\n\nbool try_set(int expected) {\n  return a.compare_exchange_strong(expected, 1,\n                                   std::memory_order_acq_rel,\n                                   std::memory_order_release);\n}",
+      "prompt": "In a connection pool, a teammate writes `try_claim` with failure order `release`, commenting that a failed claim should \"publish what we saw\" to the other workers. Reviewing it, what do you tell them?",
+      "code": "#include <atomic>\n\nenum Slot : int { Free = 0, Claimed = 1 };\n\nstd::atomic<int> slot_state{Free};\n\nbool try_claim() {\n  int expected = Free;\n  return slot_state.compare_exchange_strong(expected, Claimed,\n                                            std::memory_order_acq_rel,\n                                            std::memory_order_release);\n}",
       "options": [
-        "Well-defined: the failure order is silently strengthened to `acquire`",
-        "Ill-formed: the compiler must reject the failure order",
-        "Undefined behavior: the failure order may not be `release` or `acq_rel`",
-        "Well-defined: a failed CAS performs a release store of the old value"
+        "It is fine: a failed CAS does a release store of the value it read, which is what the comment wants",
+        "It is fine: the library quietly strengthens a `release` failure order to `acquire`",
+        "It does not compile: the standard requires the compiler to reject a `release` failure order",
+        "It is undefined behavior: a failed CAS is only a load, and the failure order must not be `release` or `acq_rel`"
       ],
-      "answer": 2,
-      "explanation": "A failed compare-exchange is just a load, so a release failure order makes no sense, and the standard makes `failure` being `release` or `acq_rel` a precondition violation, which is undefined behavior. It is not ill-formed: the orders are ordinary function arguments, and GCC only warns with `-Winvalid-memory-model`. Some implementations happen to strengthen the order, but nothing guarantees it.",
+      "answer": 3,
+      "explanation": "A failed compare-exchange writes nothing; it only loads the current value into `expected`. The standard makes a failure order of `release` or `acq_rel` a precondition violation, so the call has undefined behavior. It is not ill-formed, because the orders are ordinary function arguments: GCC warns with `-Winvalid-memory-model` and libc++ adds its own warning under Clang, but both compile it. Some implementations happen to treat it as `acquire` or `seq_cst`, but nothing guarantees that.",
       "refs": [
         "[atomics.types.operations]"
       ]
@@ -20,15 +20,15 @@
     {
       "id": "lock-free-guaranteed-type",
       "kind": "warmup",
-      "prompt": "Which of these types does the standard guarantee to be lock-free on every implementation?",
+      "prompt": "You are porting a game engine's job system to a new console whose toolchain you have never used. The spinlock guarding the job list must never fall back to a hidden mutex, and you want that guaranteed by the standard rather than by the vendor's documentation. Which type do you build it on?",
       "options": [
-        "`std::atomic<bool>`",
         "`std::atomic_flag`",
+        "`std::atomic<bool>`",
         "`std::atomic<int>`",
         "`std::atomic<void*>`"
       ],
-      "answer": 1,
-      "explanation": "`std::atomic_flag` is the only one of these guaranteed lock-free; it is the primitive from which an implementation can build locks for everything else. `std::atomic<int>`, `std::atomic<bool>` and `std::atomic<void*>` are lock-free on every mainstream platform, but the standard leaves it to the implementation, which is why `is_always_lock_free` and the `ATOMIC_..._LOCK_FREE` macros exist. C++20's `atomic_signed_lock_free` aliases are the other guaranteed option.",
+      "answer": 0,
+      "explanation": "`std::atomic_flag` is the only atomic type the standard guarantees to be lock-free; it is the primitive an implementation can use to build locks for everything else. `std::atomic<bool>` is the tempting choice, and it is lock-free on every mainstream platform, but the standard leaves that to the implementation, which is why `is_always_lock_free` and the `ATOMIC_BOOL_LOCK_FREE` macro exist. C++20's `std::atomic_signed_lock_free` and `std::atomic_unsigned_lock_free` aliases are the only other guaranteed option.",
       "refs": [
         "[atomics.flag]",
         "[atomics.lockfree]"
@@ -37,16 +37,16 @@
     {
       "id": "lock-free-aba-outcome",
       "kind": "warmup",
-      "prompt": "Nodes are recycled through a free list instead of deleted, and `next` is atomic so that reusing a node is not a data race. Thread T1 runs `pop` on the stack `A -> B -> C`, reads `old = A` and `old->next == B`, and is preempted before its CAS. Thread T2 pops A, pops B, then pushes the recycled A, so the stack is `A -> C`. What happens when T1 resumes and its CAS runs?",
-      "code": "#include <atomic>\n\nstruct Node { int value; std::atomic<Node*> next; };\nstd::atomic<Node*> head;\n\nNode* pop() {                              // assumes the stack is not empty\n  Node* old = head.load(std::memory_order_acquire);\n  Node* next = old->next.load();           // T1 is preempted here\n  head.compare_exchange_strong(old, next);\n  return old;\n}",
+      "prompt": "A bug report on a trading gateway says buffers occasionally vanish from its free list. Buffers are recycled, never deleted, and `next` is atomic so that reuse is not a data race. In the failing trace, thread T1 calls `acquire_buffer` on the list `A -> B -> C`, reads `old = A` and `next = B`, and is preempted before its CAS. Thread T2 then takes A, takes B, and returns A, so the list is `A -> C`. What does T1's CAS do when it resumes?",
+      "code": "#include <atomic>\n\nstruct Buffer { char bytes[4096]; std::atomic<Buffer*> next; };\nstd::atomic<Buffer*> free_list;\n\nBuffer* acquire_buffer() {                  // assumes the list is not empty\n  Buffer* old = free_list.load(std::memory_order_acquire);\n  Buffer* next = old->next.load();          // T1 is preempted here\n  free_list.compare_exchange_strong(old, next);\n  return old;\n}",
       "options": [
-        "The CAS fails because the stack changed, and T1 retries",
-        "The CAS succeeds and makes the removed node B the head, losing C",
-        "The CAS succeeds and correctly leaves `C` as the head",
-        "The CAS blocks until T2's operations are complete"
+        "It fails because the list changed, so `acquire_buffer` returns A without modifying the list",
+        "It succeeds and makes B, which T2 is still using, the head of the free list, and C is lost",
+        "It succeeds and leaves C at the head, so the list is consistent",
+        "It waits until T2's operations have finished, then succeeds"
       ],
       "answer": 1,
-      "explanation": "A compare-and-swap compares only the bits of the head pointer, and the head holds A again, so T1's CAS succeeds and installs its stale `next`, B, as the new head. B was popped and C is no longer reachable. This is the ABA problem: the value went from A to something else and back to A, and the CAS cannot tell. A version tag or a reclamation scheme that prevents reuse is needed to fix it.",
+      "explanation": "A compare-and-swap compares only the bits of the head pointer, and the head holds A again, so T1's CAS succeeds and installs its stale `next`, B, as the head. B is now handed out to T2 and also sits on the free list, so it will be given out twice, and C is unreachable. This is the ABA problem: the head went from A to something else and back to A, and a single-word CAS cannot tell. A version tag beside the pointer, or a reclamation scheme that stops A being reused while T1 holds it, fixes it.",
       "refs": [
         "[atomics.types.operations]"
       ]
@@ -54,16 +54,16 @@
     {
       "id": "lock-free-adjacent-ints",
       "kind": "tricky",
-      "prompt": "Two threads run at the same time, one calling `left()` and the other `right()`, with no synchronization. What does the standard say?",
-      "code": "struct Counters {\n  int a = 0;\n  int b = 0;    // almost certainly on the same cache line as a\n};\n\nCounters c;\n\nvoid left()  { for (int i = 0; i < 1000000; ++i) ++c.a; }\nvoid right() { for (int i = 0; i < 1000000; ++i) ++c.b; }",
+      "prompt": "In a packet-processing server, the receive thread increments `rx_packets` and the transmit thread increments `tx_packets`, with no synchronization between them; the totals are read only after both threads are joined. A reviewer comments: \"These share a cache line, so this is a data race. Make them atomic.\" Who is right?",
+      "code": "struct LinkStats {\n  long rx_packets = 0;\n  long tx_packets = 0;   // almost certainly on the same cache line\n};\n\nLinkStats stats;\n\nvoid rx_loop() { for (int i = 0; i < 1'000'000; ++i) ++stats.rx_packets; }\nvoid tx_loop() { for (int i = 0; i < 1'000'000; ++i) ++stats.tx_packets; }",
       "options": [
-        "It is a data race, so the behavior is undefined",
-        "It is not a data race, but each counter may lose increments to the other thread",
-        "It is not a data race; sharing a cache line can only affect performance",
-        "It is implementation-defined, depending on the cache line size"
+        "The reviewer: two threads writing one cache line without synchronization is a data race and undefined behavior",
+        "Neither: it is not a data race, but each counter can lose increments when the other thread writes back the line",
+        "Neither: whether it races is implementation-defined, depending on the cache line size",
+        "The author: the counters are separate memory locations, so there is no race; the shared line only costs performance"
       ],
-      "answer": 2,
-      "explanation": "`a` and `b` are separate memory locations, so the two threads never access the same location and there is no data race. Each thread's counter ends at exactly one million. Sharing a cache line causes false sharing, which can make both loops much slower, but the memory model is defined in terms of memory locations, not cache lines. Adjacent bit-fields would be different, because they share one memory location.",
+      "answer": 3,
+      "explanation": "The memory model is defined in terms of memory locations, not cache lines, and `rx_packets` and `tx_packets` are separate memory locations, so no two threads touch the same location and there is no data race. Each counter ends at exactly one million, because cache coherence never loses a write to a different location. The shared line does cause false sharing, which can make both loops much slower; the fix for that is padding, such as `alignas(std::hardware_destructive_interference_size)`, not atomics. Adjacent bit-fields would be different, because they can share one memory location.",
       "refs": [
         "[intro.memory]",
         "[intro.races]"
@@ -72,16 +72,16 @@
     {
       "id": "lock-free-failure-stronger",
       "kind": "tricky",
-      "prompt": "In C++17 and later, is this call well-defined?",
-      "code": "#include <atomic>\n\nstd::atomic<int> state{0};\n\nbool claim(int expected) {\n  return state.compare_exchange_strong(expected, 1,\n                                       std::memory_order_relaxed,\n                                       std::memory_order_acquire);\n}",
+      "prompt": "Building a lock-free job scheduler with `-Wall`, GCC warns about `claim_job` that the failure memory model \"cannot be stronger than success memory model\". The author wants `relaxed` on success (nothing is published) but `acquire` on failure (the loaded owner id is used to look up the owner's data). The project is C++23. What is the right reading of the warning?",
+      "code": "#include <atomic>\n\nstd::atomic<int> job_owner{0};\n\nbool claim_job(int worker_id, int& current_owner) {\n  current_owner = 0;\n  return job_owner.compare_exchange_strong(current_owner, worker_id,\n                                           std::memory_order_relaxed,\n                                           std::memory_order_acquire);\n}",
       "options": [
-        "Yes: since C++17 the failure order may be stronger than the success order",
-        "No: the failure order may never be stronger than the success order",
-        "No: `relaxed` is not allowed as a success order for compare-exchange",
-        "It is well-defined only for `compare_exchange_weak`"
+        "The code is valid: since C++17 the failure order may be stronger than the success order, and the warning reflects the older rule",
+        "The code has undefined behavior: the failure order must never be stronger than the success order",
+        "The code is valid, but the library silently weakens the failure order to `relaxed`, so the acquire is lost",
+        "The code has undefined behavior because `relaxed` is not allowed as a success order"
       ],
       "answer": 0,
-      "explanation": "Before C++17, the failure order could not be stronger than the success order. P0418, adopted for C++17, removed that rule, so the only remaining restriction is that failure is not `release` or `acq_rel`. GCC 16 still emits a `-Winvalid-memory-model` warning that reflects the old rule, which makes the second option tempting, but the call is valid.",
+      "explanation": "Before C++17 the failure order could not be stronger than the success order. P0418, applied to C++17, removed that rule, so the only remaining restriction is that failure is not `release` or `acq_rel`. GCC's `-Winvalid-memory-model` check still implements the old rule, which makes the second option tempting, but the call is valid and the failure path really does acquire. Clang accepts it without a warning.",
       "refs": [
         "[atomics.types.operations]"
       ]
@@ -89,16 +89,16 @@
     {
       "id": "lock-free-cas-progress",
       "kind": "tricky",
-      "prompt": "Assuming `std::atomic<Node*>` is lock-free and only `push` and `pop` operations that each succeed with one CAS touch `head`, which progress guarantee does this `push` provide?",
-      "code": "#include <atomic>\n\nstruct Node { int value; Node* next; };\nstd::atomic<Node*> head{nullptr};\n\nvoid push(Node* n) {\n  n->next = head.load(std::memory_order_relaxed);\n  while (!head.compare_exchange_strong(n->next, n,\n                                       std::memory_order_release,\n                                       std::memory_order_relaxed)) {\n  }\n}",
+      "prompt": "In a design review for a logging pipeline, a colleague says this `push` onto the pending-records stack is wait-free \"because there is no lock anywhere\". Assume `std::atomic<Record*>` is lock-free and every other operation on `pending` also succeeds with a single CAS. Which progress guarantee does `push` actually give?",
+      "code": "#include <atomic>\n\nstruct Record { const char* text; Record* next; };\nstd::atomic<Record*> pending{nullptr};\n\nvoid push(Record* r) {\n  r->next = pending.load(std::memory_order_relaxed);\n  while (!pending.compare_exchange_strong(r->next, r,\n                                          std::memory_order_release,\n                                          std::memory_order_relaxed)) {\n  }\n}",
       "options": [
-        "Wait-free: every call finishes in a bounded number of steps",
-        "Blocking: a preempted thread can stop all others",
-        "Lock-free but not wait-free: some thread always finishes, but one thread can keep losing",
-        "Not even obstruction-free"
+        "Wait-free, as the colleague says: every call finishes in a bounded number of steps",
+        "Blocking: a thread preempted inside the loop stops all other pushers",
+        "Obstruction-free only: under contention the threads can livelock with nobody finishing",
+        "Lock-free but not wait-free: some thread always finishes, but one unlucky thread can lose every race"
       ],
-      "answer": 2,
-      "explanation": "A strong CAS fails only because another thread changed `head`, which means another push or pop succeeded, so the system as a whole always makes progress. Nothing bounds how often one particular thread loses, so a thread can starve, which rules out wait-free. No thread ever waits for another to release anything, so it is not blocking. Whether the hardware CAS itself always lets someone win is the implementation's lock-free promise, which the standard only encourages.",
+      "answer": 3,
+      "explanation": "A strong CAS fails only because another thread changed `pending`, which means that thread's operation succeeded, so the system as a whole always progresses and livelock is impossible. Nothing bounds how many times one particular thread loses, so it can starve, which rules out wait-free; having no lock is not the same thing. No thread ever waits for another to release anything, so a preempted thread cannot block the rest.",
       "refs": [
         "[intro.progress]"
       ]
@@ -106,15 +106,15 @@
     {
       "id": "lock-free-standard-progress",
       "kind": "standardese",
-      "prompt": "What does [intro.progress] *require* of executions of lock-free atomic operations?",
+      "prompt": "A colleague argues that because `std::atomic<Order*>::is_always_lock_free` is true, the standard guarantees their order book's CAS loop can never livelock. Which statement describes what [intro.progress] actually *requires* of lock-free executions?",
       "options": [
         "Every lock-free execution completes in a bounded number of steps",
         "If only one thread is not blocked in a standard library function, its lock-free execution completes; that one of several concurrent executions completes is only encouraged",
-        "At least one of several concurrent lock-free executions must complete",
-        "Nothing: lock-freedom is a non-normative note"
+        "At least one of several concurrent lock-free executions must complete, so a CAS loop cannot livelock",
+        "Nothing: lock-freedom is described only in a non-normative note"
       ],
       "answer": 1,
-      "explanation": "The normative requirement is the obstruction-free property: a lock-free execution in the only thread that is not blocked shall complete. The stronger property that at least one of several concurrent lock-free executions completes is stated with *should*, because load-linked and store-conditional hardware can let threads repeatedly invalidate each other. The first option is wait-freedom, which the standard never promises.",
+      "explanation": "The normative requirement is the obstruction-free property: a lock-free execution in the only thread that is not blocked shall complete. That at least one of several concurrent lock-free executions completes is stated with *should*, because load-linked and store-conditional hardware can, in principle, let threads keep invalidating each other, so the colleague's guarantee is a strong expectation, not a promise. The first option is wait-freedom, which the standard never promises.",
       "refs": [
         "[intro.progress]"
       ]
@@ -122,16 +122,16 @@
     {
       "id": "lock-free-weak-failure",
       "kind": "standardese",
-      "prompt": "`ok` is `false` after this call. What does the standard guarantee about `e`?",
-      "code": "#include <atomic>\n\nstd::atomic<int> a{5};\n\nvoid f() {\n  int e = 5;\n  bool ok = a.compare_exchange_weak(e, 6);\n  (void)ok;\n}",
+      "prompt": "A rate limiter tries to take one token with a single `compare_exchange_weak`, without a loop, and on failure logs \"tokens changed under us\" with the value now in `expected`. A tester sees the log line report 5, the same value that was expected. Given that `ok` is false, what does the standard guarantee about `expected`?",
+      "code": "#include <atomic>\n#include <cstdio>\n\nstd::atomic<int> tokens{5};\n\nbool take_token() {\n  int expected = 5;\n  bool ok = tokens.compare_exchange_weak(expected, expected - 1);\n  if (!ok) std::printf(\"tokens changed under us: %d\\n\", expected);\n  return ok;\n}",
       "options": [
-        "`e` is unchanged, because a failed CAS writes nothing",
-        "`e` holds the value read from `a`, which may still be 5 if the failure was spurious",
-        "`e` holds a value different from 5",
-        "`e` is indeterminate"
+        "`expected` is unchanged, because a failed CAS writes nothing, so the log always prints 5",
+        "`expected` holds a value different from 5, so the tester's log line shows memory corruption",
+        "`expected` holds the value read from `tokens`, which can still be 5 because the weak form may fail spuriously",
+        "`expected` is indeterminate after a failed compare-exchange"
       ],
-      "answer": 1,
-      "explanation": "On failure, compare-exchange atomically loads the current value into `expected`. `compare_exchange_weak` may also fail spuriously even when the values were equal, so `e` can still be 5. Only `compare_exchange_strong` guarantees that a failure means the values really differed, which is what the third option assumes. That is why `weak` belongs inside a retry loop.",
+      "answer": 2,
+      "explanation": "On failure, compare-exchange atomically loads the current value into `expected`. `compare_exchange_weak` may also fail spuriously even when the values were equal, so `expected` can still be 5 and nothing else touched `tokens`. Only `compare_exchange_strong` guarantees that failure means the values really differed, which is what the second option assumes. That is why the weak form belongs inside a retry loop, and why this function should loop or use the strong form.",
       "refs": [
         "[atomics.types.operations]"
       ]

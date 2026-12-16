@@ -3,34 +3,35 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-address-of-array",
       "kind": "warmup",
-      "prompt": "What is the type of `p`?",
-      "code": "int a[4] = {};\nauto p = &a;",
+      "prompt": "In an audio mixer, a reviewer hovers over `cursor` and asks what `auto` deduced, because the next line computes `cursor + 1`. What is the type of `cursor`, and where does `cursor + 1` point?",
+      "code": "void mix_block() {\n  float samples[4] = {0.5f, 0.25f, 0.0f, -0.25f};\n  auto cursor = &samples;\n  auto next = cursor + 1;\n  (void)next;\n}",
       "options": [
-        "`int*`",
-        "`int**`",
-        "`int (*)[4]`",
-        "`int (&)[4]`"
+        "`float*`; `cursor + 1` points to `samples[1]`",
+        "`float (*)[4]`; `cursor + 1` points one past the end of the whole array",
+        "`float**`; `cursor + 1` is ill-formed",
+        "`float (&)[4]`; `cursor` is a reference to the array, so `cursor + 1` decays and points to `samples[1]`"
       ],
-      "answer": 2,
-      "explanation": "Array-to-pointer conversion is not applied to the operand of unary `&`, so `&a` takes the address of the whole array and has type pointer to array of four `int`. It usually holds the same address as `a` after decay, which is why `int*` is tempting, but `p + 1` steps over all four elements. `int**` would need an object of type `int*` to point to, and there is none.",
+      "answer": 1,
+      "explanation": "Array-to-pointer conversion is not applied to the operand of unary `&`, so `&samples` is a pointer to the whole array, of type `float (*)[4]`. It holds the same address as `samples` after decay, which is why `float*` is tempting, but arithmetic on it steps over all four elements, so `cursor + 1` is the past-the-end pointer of `samples` (the array counts as a single-element array of arrays). `auto` never deduces a reference without `&`, and `float**` would need a `float*` object to point to.",
       "refs": [
         "[conv.array]",
-        "[expr.unary.op]"
+        "[expr.unary.op]",
+        "[expr.add]"
       ]
     },
     {
       "id": "pointers-arrays-and-pointer-arithmetic-nullptr-overload",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nvoid f(int) { std::puts(\"int\"); }\nvoid f(char*) { std::puts(\"char*\"); }\n\nint main() {\n  f(nullptr);\n  f(0);\n}",
+      "prompt": "A logger has two overloads of `write_field`. During a cleanup a colleague replaces one `0` that meant \"no tag\" with `nullptr` and leaves the other call alone. What does this program print?",
+      "code": "#include <cstdio>\n\nvoid write_field(int code) { std::puts(\"int\"); (void)code; }\nvoid write_field(const char* tag) { std::puts(\"text\"); (void)tag; }\n\nint main() {\n  write_field(nullptr);\n  write_field(0);\n}",
       "options": [
-        "`char*` then `int`",
         "`int` then `int`",
-        "Ill-formed: `f(nullptr)` is ambiguous",
-        "`int` then `char*`"
+        "Ill-formed: `write_field(nullptr)` is ambiguous",
+        "`int` then `text`",
+        "`text` then `int`"
       ],
-      "answer": 0,
-      "explanation": "`nullptr` has type `std::nullptr_t`, which converts to any pointer type but not to `int`, so only `f(char*)` is viable. The literal `0` is an exact match for `f(int)`, while converting it to `char*` would be a null pointer conversion, which ranks lower. That asymmetry is why `nullptr` replaced `0` and `NULL` for null pointers.",
+      "answer": 3,
+      "explanation": "`nullptr` has type `std::nullptr_t`, which converts to every pointer type but not to `int`, so only the `const char*` overload is viable. The literal `0` is an exact match for `write_field(int)`, while turning it into `const char*` is a null pointer conversion, which ranks lower, so the second call still prints `int`. That asymmetry is exactly the bug `nullptr` was introduced to fix; `NULL` would behave like `0` or be ambiguous depending on how the implementation defines it.",
       "refs": [
         "[conv.ptr]",
         "[basic.fundamental]",
@@ -40,16 +41,16 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-array-parameter",
       "kind": "warmup",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n\nvoid f(int a[10]) {\n  std::printf(\"%d\\n\", sizeof(a) == sizeof(int*));\n}\n\nint main() {\n  int x[10] = {};\n  f(x);\n}",
+      "prompt": "A bug report says this packet checksum ignores most of each 64-byte frame, and GCC warns with `-Wsizeof-array-argument`. What is `sizeof(frame)` inside `checksum`?",
+      "code": "#include <cstddef>\n#include <cstdint>\n\nstd::uint32_t checksum(const unsigned char frame[64]) {\n  std::uint32_t sum = 0;\n  for (std::size_t i = 0; i < sizeof(frame); ++i)\n    sum += frame[i];\n  return sum;\n}",
       "options": [
-        "`0`, because `a` has type `int[10]`",
-        "`1`",
+        "`sizeof(const unsigned char*)`: the parameter is adjusted to a pointer and the bound 64 is ignored",
+        "64: the declared bound is kept for `sizeof`, it just is not checked at call sites",
         "Ill-formed: `sizeof` cannot be applied to an array parameter",
-        "It depends on the platform"
+        "64 when the caller passes an array of exactly 64 elements, otherwise the size of a pointer"
       ],
-      "answer": 1,
-      "explanation": "A parameter declared with an array type is adjusted to the corresponding pointer type, so `a` has type `int*` and the bound `10` is ignored. `sizeof(a)` is therefore exactly `sizeof(int*)` on every implementation, and compilers warn about it with `-Wsizeof-array-argument`. To keep the bound, take the array by reference, `int (&a)[10]`, or use `std::span`.",
+      "answer": 0,
+      "explanation": "A parameter declared with an array type is adjusted to the corresponding pointer type, so `frame` has type `const unsigned char*` and the `64` has no effect on the function's type. `sizeof(frame)` is therefore the size of a pointer on every implementation, whatever the caller passes, and the loop hashes only that many bytes. To keep the bound, take `const unsigned char (&frame)[64]` or a `std::span<const unsigned char, 64>`.",
       "refs": [
         "[dcl.fct]",
         "[expr.sizeof]"
@@ -58,16 +59,16 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-row-overrun",
       "kind": "tricky",
-      "prompt": "What does the standard say about `p[3]`?",
-      "code": "int read() {\n  int m[2][3] = {{1, 2, 3}, {4, 5, 6}};\n  int* p = &m[0][0];\n  return p[3];\n}",
+      "prompt": "A game's tile map stores a small level as a 2D array and reads it through a flat `int*`. A reviewer flags `tile_at(1, 0)`; the author replies that rows are guaranteed contiguous. Who is right about `p[row * 3 + col]` for that call?",
+      "code": "int tile_at(int row, int col) {\n  int tiles[2][3] = {{1, 2, 3}, {4, 5, 6}};\n  int* p = &tiles[0][0];\n  return p[row * 3 + col];\n}\n\nint main() { return tile_at(1, 0); }",
       "options": [
-        "It reads `m[1][0]` and returns 4, because rows are contiguous",
-        "Implementation-defined",
-        "Unspecified: it returns 4 or an indeterminate value",
-        "Undefined behavior"
+        "The author: rows are contiguous, so `p[3]` is `tiles[1][0]` and returns 4",
+        "Neither: the result is implementation-defined and depends on padding between rows",
+        "The reviewer: `p` points into `tiles[0]`, so `p + 3` is that row's past-the-end pointer and dereferencing it is undefined behavior",
+        "Neither: the read is unspecified and yields 4 or an indeterminate value"
       ],
-      "answer": 3,
-      "explanation": "`p` points to the first element of `m[0]`, which is an array of three `int`. [expr.add] defines `p + 3` as the past-the-end pointer of that array, and dereferencing a past-the-end pointer is undefined, even though `m[1][0]` occupies that address. The contiguity in the first option is real, which is why the code usually appears to work, but contiguity does not make two arrays into one. Both GCC 16 and Clang 21 reject this function in a constant expression.",
+      "answer": 2,
+      "explanation": "`p` points to the first element of `tiles[0]`, which is an array of three `int`. [expr.add] makes `p + 3` the past-the-end pointer of that array, and dereferencing it is undefined even though `tiles[1][0]` occupies that address. The contiguity the author cites is real (arrays have no padding between elements), which is why the code usually appears to work, but it does not make two arrays into one. GCC and Clang both reject this read in a constant expression; `std::mdspan` over a flat buffer is the sanctioned alternative.",
       "refs": [
         "[expr.add]",
         "[dcl.array]"
@@ -76,16 +77,16 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-deduction-decay",
       "kind": "tricky",
-      "prompt": "What does this program print?",
-      "code": "#include <cstdio>\n#include <type_traits>\n\ntemplate <class T> bool by_value(T) { return std::is_array_v<T>; }\ntemplate <class T> bool by_ref(const T&) { return std::is_array_v<T>; }\n\nint main() {\n  int a[3] = {1, 2, 3};\n  std::printf(\"%d%d\\n\", by_value(a), by_ref(a));\n}",
+      "prompt": "A serializer detects fixed-size blocks with a template predicate. A refactor changed its parameter from `const T&` to `T` \"because the argument is small\", and kept the old version for comparison. What does this test print?",
+      "code": "#include <cstdio>\n#include <type_traits>\n\ntemplate <class T> bool is_fixed_block_old(const T&) { return std::is_array_v<T>; }\ntemplate <class T> bool is_fixed_block_new(T) { return std::is_array_v<T>; }\n\nint main() {\n  int header[3] = {1, 2, 3};\n  std::printf(\"%d%d\\n\", is_fixed_block_old(header), is_fixed_block_new(header));\n}",
       "options": [
         "`11`",
         "`00`",
         "`01`",
         "`10`"
       ],
-      "answer": 2,
-      "explanation": "When the parameter is not a reference, template argument deduction applies the array-to-pointer conversion to the argument type, so `T` is `int*`. When the parameter is a reference, no decay happens and `T` is deduced as `int[3]`, binding `const int (&)[3]`. That is how `std::size` and `std::begin` recover an array's bound.",
+      "answer": 3,
+      "explanation": "When the function parameter is a reference, deduction does not decay the argument, so `T` is `int[3]` and the old predicate returns true. When the parameter is not a reference, deduction applies the array-to-pointer conversion to the argument type, so `T` is `int*` and the new predicate returns false. The refactor silently broke the detection; this is the same reason `std::size` and `std::begin` take arrays by reference.",
       "refs": [
         "[temp.deduct.call]",
         "[conv.array]"
@@ -94,16 +95,16 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-unrelated-less",
       "kind": "tricky",
-      "prompt": "In C++23, what does the standard say about the value `cmp()` returns?",
-      "code": "bool cmp() {\n  int a = 0, b = 0;\n  return &a < &b;\n}",
+      "prompt": "A bank-transfer routine avoids deadlock by always locking the account at the lower address first. A reviewer says `&from < &to` is undefined behavior because the two accounts are unrelated objects, and asks for `std::less`. Which statement is accurate in C++23?",
+      "code": "#include <mutex>\n\nstruct Account {\n  std::mutex m;\n  long cents = 0;\n};\n\n// precondition: &from != &to\nvoid lock_pair(Account& from, Account& to) {\n  if (&from < &to) { from.m.lock(); to.m.lock(); }\n  else             { to.m.lock(); from.m.lock(); }\n}",
       "options": [
-        "Undefined behavior, as in C",
-        "It is `true`, because `a` is declared first",
-        "Unspecified",
-        "Implementation-defined, and documented by the compiler"
+        "Built-in `<` on unrelated objects is not undefined but its result is unspecified, so no consistent order is guaranteed; `std::less<Account*>` is guaranteed to give a strict total order",
+        "Built-in `<` is undefined behavior here, exactly as in C, so the function is broken",
+        "Built-in `<` is fine: the standard orders separate objects by allocation order",
+        "Switching to `std::less` changes nothing, because it is specified to forward to the built-in `<`"
       ],
-      "answer": 2,
-      "explanation": "`a` and `b` are separate complete objects, not elements of one array or members of one object, so [expr.rel] requires neither pointer to compare greater than the other. The result is unspecified: the program is valid, but it may be `true` or `false`, and the implementation need not document which. In C the same comparison is undefined, which is the tempting first answer. Declaration order only orders members of the same class object; for an order over arbitrary pointers use `std::less<int*>`.",
+      "answer": 0,
+      "explanation": "[expr.rel] says that for pointers to unrelated complete objects neither compares greater than the other, which makes the result unspecified: the program is valid, but nothing promises the same answer every time, so the lock order is not guaranteed. [comparisons.general] separately requires `std::less` on pointers to yield an implementation-defined strict total order, so it is the right fix. The reviewer's reason comes from C, where the comparison really is undefined; `std::less` does not merely forward to `<`.",
       "refs": [
         "[expr.rel]",
         "[comparisons.general]"
@@ -112,16 +113,16 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-invalid-copy",
       "kind": "standardese",
-      "prompt": "In C++23, what does the standard say about the line that initializes `q`?",
-      "code": "int main() {\n  int* p = new int(1);\n  delete p;\n  int* q = p;\n  (void)q;\n}",
+      "prompt": "A cache stores the last evicted pointer for a debug dump. A colleague says the assignment after `delete` is undefined behavior, even though `last_freed` is never dereferenced. In C++23, what does the standard say about `last_freed = entry;`?",
+      "code": "struct CacheEntry {\n  int key;\n};\n\nCacheEntry* last_freed = nullptr;\n\nvoid evict(CacheEntry* entry) {\n  delete entry;\n  last_freed = entry;   // kept for a debug dump\n}",
       "options": [
         "Well-defined: only dereferencing a dangling pointer is restricted",
-        "Implementation-defined behavior",
         "Undefined behavior",
+        "Implementation-defined behavior",
         "Unspecified behavior"
       ],
-      "answer": 1,
-      "explanation": "After `delete p`, the value of `p` is an invalid pointer value, because the storage it pointed to has reached the end of its duration. [basic.stc.general] makes indirection through an invalid pointer and passing it to a deallocation function undefined, and every other use, including copying it, implementation-defined. The rule exists because some architectures can trap when an invalid address is loaded. Copying was undefined until CWG 1438, so older material gives the third answer.",
+      "answer": 2,
+      "explanation": "After `delete entry`, the value of `entry` is an invalid pointer value, because the storage it pointed to has reached the end of its duration. [basic.stc.general] makes indirection through an invalid pointer and passing it to a deallocation function undefined, and every other use, including copying it, implementation-defined. The rule exists because some architectures can trap when an invalid address is merely loaded. C++11 wording made any use undefined, which is where the colleague's claim comes from; CWG 1438 changed it.",
       "refs": [
         "[basic.stc.general]",
         "[basic.compound]"
@@ -130,15 +131,15 @@
     {
       "id": "pointers-arrays-and-pointer-arithmetic-guaranteed-size",
       "kind": "standardese",
-      "prompt": "Which of these does the C++23 standard guarantee on every conforming implementation?",
+      "prompt": "A plugin loader's portability header collects `static_assert`s about pointer sizes. Which one is guaranteed to pass on every conforming C++23 implementation?",
       "options": [
-        "`sizeof(int*) == sizeof(char*)`",
-        "`sizeof(void (*)()) == sizeof(void*)`",
-        "`sizeof(int&) == sizeof(int*)`",
-        "`sizeof(std::nullptr_t) == sizeof(void*)`"
+        "`static_assert(sizeof(int*) == sizeof(char*));`",
+        "`static_assert(sizeof(std::nullptr_t) == sizeof(void*));`",
+        "`static_assert(sizeof(void (*)()) == sizeof(void*));`",
+        "`static_assert(sizeof(int&) == sizeof(int*));`"
       ],
-      "answer": 3,
-      "explanation": "[basic.fundamental] states that `sizeof(std::nullptr_t)` equals `sizeof(void*)`. Only `char*` and `void*` are guaranteed to share a representation, so `int*` may differ on word-addressed machines. Function pointers can be larger than object pointers, and converting between them is only conditionally-supported. `sizeof` applied to a reference type yields the size of the referenced type, so `sizeof(int&)` is `sizeof(int)`.",
+      "answer": 1,
+      "explanation": "[basic.fundamental] states that `sizeof(std::nullptr_t)` equals `sizeof(void*)`. Only `char*` and `void*` are guaranteed to share a representation, so `int*` may differ on word-addressed machines. Function pointers can be larger than object pointers, which is why converting between them is only conditionally-supported, even though POSIX requires it for `dlsym`. `sizeof` applied to a reference type yields the size of the referenced type, so `sizeof(int&)` is `sizeof(int)`.",
       "refs": [
         "[basic.fundamental]",
         "[basic.compound]",
