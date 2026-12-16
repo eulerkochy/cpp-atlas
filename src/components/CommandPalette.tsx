@@ -12,6 +12,7 @@ import {
   Map as MapIcon,
   MapPin,
   Sparkles,
+  CalendarClock,
 } from "lucide-react";
 import {
   Command,
@@ -330,6 +331,14 @@ export function CommandPalette({ referencePages }: { referencePages: number }) {
                 >
                   <Sparkles className="size-4 text-ink-soft" />
                   <span>Open Standardese quiz arena</span>
+                </CommandItem>
+                <CommandItem
+                  value="review-missed-questions"
+                  onSelect={() => navigateTo("/review")}
+                  className="py-2 cursor-pointer"
+                >
+                  <CalendarClock className="size-4 text-ink-soft" />
+                  <span>Review missed questions</span>
                 </CommandItem>
                 <CommandItem
                   value="notebook-studio audio gemini markdown"

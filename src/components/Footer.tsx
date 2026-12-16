@@ -83,6 +83,11 @@ export function Footer() {
             </Link>
           </li>
           <li>
+            <Link className="hover:text-ink" href="/review">
+              Review missed questions
+            </Link>
+          </li>
+          <li>
             <Link className="hover:text-ink" href="/w/cpp">
               C++ reference
             </Link>
