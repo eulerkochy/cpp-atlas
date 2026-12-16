@@ -111,6 +111,12 @@ export default function StudyPage() {
             Standardese quiz arena
           </Link>
           <Link
+            href="/review"
+            className="text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+          >
+            Review missed questions
+          </Link>
+          <Link
             href="/standards"
             className="text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
           >

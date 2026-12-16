@@ -128,3 +128,23 @@ Use `g++-16 -std=c++23 -Wall -Wextra` (`-std=c++26` for C++26 topics), and cross
 - Finish with `pnpm check:content` (structure, ids, tracks, prerequisites, links into the offline
   reference) and `pnpm check:snippets` (advisory `-fsyntax-only` pass over every `cpp` fence and
   quiz snippet; `CXX=clang++ pnpm check:snippets` to use another compiler).
+
+## Snippet facts (compiler verdicts and program output)
+
+`content/snippet-facts.json` is generated; never edit it by hand. After changing quiz snippets or
+article code, run `pnpm build:snippet-facts` (needs `g++-16` and Homebrew `clang++`; override with
+`GXX` and `CLANGXX`, and pass `--only <slug>` to redo one topic). It records:
+
+- **Quiz snippets:** whether GCC and Clang accept each one (`-fsyntax-only`, C++23, or C++26 for
+  the `cpp26` track and C++26-only syntax), with the first error's line and message. After an
+  answer, the quiz shows these as "What the compilers say", flagged when the compilers disagree.
+  When both reject on the same line and the prompt already says the build fails, the code box
+  offers "spot the bug": click the failing line. Questions that ask *which* line fails are left
+  out, since the exercise would give the answer away.
+- **Article snippets** with `main()`: the program's stdout, recorded only when GCC and Clang at
+  `-O0` and `-O2` all print the same thing twice. Those code blocks get "Predict the output";
+  comments are blurred while the reader predicts, so a `// prints 42` comment is fine to keep.
+  Snippets mentioning UB, unspecified behaviour, clocks or randomness are never recorded.
+
+Entries are keyed by a hash of the code, so an edited snippet loses its facts until the script
+runs again; the site just stops showing them, nothing breaks.

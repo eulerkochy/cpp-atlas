@@ -1,13 +1,16 @@
 "use client";
 
+import { InlineCodeText } from "@/components/InlineCodeText";
+import { ReviewQueueNote } from "@/components/ReviewQueueNote";
 import { useState, type ReactNode } from "react";
 import { Check, Flag, RotateCcw, X } from "lucide-react";
 import { useProgress } from "@/components/ProgressProvider";
+import { CompilerVerdicts } from "@/components/CompilerVerdicts";
 import { QuizCodeBox } from "@/components/TopicQuizRunner";
 import { Button } from "@/components/ui/button";
 import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
-import type { TopicQuizQuestion } from "@/types/topics";
+import { spotTheBugLine, type TopicQuizQuestion } from "@/types/topics";
 
 const LETTERS = ["A", "B", "C", "D", "E"];
 
@@ -90,7 +93,13 @@ export function InlineQuiz({
         {prompt}
       </p>
 
-      {question.code ? <QuizCodeBox code={question.code} compact /> : null}
+      {question.code ? (
+        <QuizCodeBox
+          code={question.code}
+          compact
+          bugLine={spotTheBugLine(question)}
+        />
+      ) : null}
 
       <ul className="space-y-2" aria-label="Options">
         {question.options.map((opt, i) => {
@@ -129,10 +138,12 @@ export function InlineQuiz({
                   className={cn(
                     "mt-px inline-flex size-5.5 shrink-0 items-center justify-center rounded-md border font-mono text-[11px]",
                     state === "idle" && "border-line-strong text-ink-soft",
-                    state === "picked" && "border-ink bg-sun font-semibold text-ink",
+                    state === "picked" &&
+                      "border-ink bg-sun font-semibold text-ink",
                     state === "right" &&
                       "border-[var(--right)] bg-[var(--right)] text-paper-raised",
-                    state === "wrong" && "border-wrong bg-wrong text-paper-raised"
+                    state === "wrong" &&
+                      "border-wrong bg-wrong text-paper-raised"
                   )}
                 >
                   {state === "right" ? (
@@ -144,7 +155,9 @@ export function InlineQuiz({
                   )}
                 </span>
                 <span className="sr-only">{LETTERS[i]}. </span>
-                <span className="min-w-0 flex-1">{opt}</span>
+                <span className="min-w-0 flex-1">
+                  <InlineCodeText text={opt} />
+                </span>
                 {checked && isAnswer ? (
                   <span className="sr-only"> (correct answer)</span>
                 ) : null}
@@ -200,7 +213,13 @@ export function InlineQuiz({
                 </Button>
               ) : null}
             </div>
-            <p className="text-ink-body">{question.explanation}</p>
+            <p className="text-ink-body">
+              <InlineCodeText text={question.explanation} />
+            </p>
+            {question.compilers ? (
+              <CompilerVerdicts facts={question.compilers} />
+            ) : null}
+            {!saved.correct ? <ReviewQueueNote /> : null}
           </div>
         ) : null}
       </div>

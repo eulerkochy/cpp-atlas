@@ -10,7 +10,8 @@
     "import:cppreference": "node scripts/import-cppreference.mjs",
     "check:reference": "node scripts/check-reference.mjs",
     "check:content": "node scripts/check-content.mjs",
-    "check:snippets": "node scripts/check-snippets.mjs"
+    "check:snippets": "node scripts/check-snippets.mjs",
+    "build:snippet-facts": "node scripts/build-snippet-facts.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

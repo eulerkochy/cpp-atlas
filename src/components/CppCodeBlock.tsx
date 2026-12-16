@@ -1,4 +1,5 @@
 import { CopyCodeButton } from "@/components/CopyCodeButton";
+import { PredictOutput } from "@/components/PredictOutput";
 import { Window } from "@/components/Window";
 import { highlightCppCode } from "@/lib/cpp-highlight";
 import { cn } from "@/lib/utils";
@@ -9,12 +10,17 @@ export function CppCodeBlock({
   className,
   lang = "cpp",
   showGodbolt = true,
+  output,
+  outputCompilers,
 }: {
   code: string;
   caption?: string;
   className?: string;
   lang?: "cpp" | "c";
   showGodbolt?: boolean;
+  /** Recorded stdout of the program; adds a "Predict the output" exercise. */
+  output?: string;
+  outputCompilers?: string;
 }) {
   const highlighted = highlightCppCode(code);
 
@@ -35,6 +41,9 @@ export function CppCodeBlock({
       <pre className="m-0 overflow-x-auto px-5 py-4 font-mono text-[0.84rem] leading-[1.7] text-[var(--code-ink)]">
         <code dangerouslySetInnerHTML={{ __html: highlighted }} />
       </pre>
+      {output !== undefined ? (
+        <PredictOutput output={output} compilers={outputCompilers} />
+      ) : null}
     </Window>
   );
 }
