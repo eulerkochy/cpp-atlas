@@ -11,6 +11,7 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  GraduationCap,
   RotateCcw,
   Trash2,
   Upload,
@@ -22,9 +23,21 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { Window } from "@/components/Window";
 import type { AtlasPayload } from "@/lib/atlas-data";
+import {
+  skillsAtTarget,
+  TARGET_LEVEL,
+  type SocraticPhase,
+} from "@/lib/socratic";
 import { groupTracks } from "@/lib/track-groups";
 import { cn } from "@/lib/utils";
 import type { TopicSummary, TrackWithTopics } from "@/types/topics";
+
+const TUTOR_PHASE_LABEL: Record<SocraticPhase, string> = {
+  diagnostic: "Diagnostic",
+  teaching: "Learning",
+  final: "Final assessment",
+  done: "Mastered",
+};
 
 export interface StudyQuizMeta {
   id: string;
@@ -69,11 +82,13 @@ export function StudyDeskClient({
     reviewedPages,
     completedTopics,
     bookmarkedTopics,
+    tutorSessions,
     toggleTopicCompleted,
     toggleTopicBookmark,
     togglePageBookmark,
     togglePageReviewed,
     toggleQuizBookmark,
+    saveTutorSession,
     exportProgressJson,
     importProgressJson,
     resetProgress,
@@ -134,6 +149,22 @@ export function StudyDeskClient({
     () => (hydrated ? bookmarkedQuizzes : []),
     [hydrated, bookmarkedQuizzes]
   );
+  const tutorSessionList = useMemo(() => {
+    if (!hydrated) return [];
+    return Object.entries(tutorSessions)
+      .map(([slug, session]) => ({
+        slug,
+        topic: topicBySlug.get(slug),
+        session,
+        independent: skillsAtTarget(session),
+        total: session.skills.length,
+      }))
+      .sort((a, b) => {
+        if (a.session.phase === "done" && b.session.phase !== "done") return 1;
+        if (a.session.phase !== "done" && b.session.phase === "done") return -1;
+        return b.session.turn - a.session.turn;
+      });
+  }, [hydrated, tutorSessions, topicBySlug]);
 
   const completedSet = useMemo(() => new Set(completedList), [completedList]);
 
@@ -652,6 +683,101 @@ export function StudyDeskClient({
           Saved and reviewed library
         </h2>
 
+        {/* Socratic tutor sessions */}
+        <div className="space-y-4 rounded-[var(--radius-panel)] border border-line bg-paper-raised p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="inline-flex items-center gap-2 font-display text-lg font-[450] text-ink">
+              <GraduationCap className="size-4 text-ink-soft" aria-hidden />
+              <span>Socratic tutor sessions ({tutorSessionList.length})</span>
+            </h3>
+            <Link
+              href="/topics/copy-and-move?tutor=1"
+              className="text-xs text-ink-soft underline decoration-line-strong underline-offset-4 hover:text-ink"
+            >
+              Try Copy and move tutor
+            </Link>
+          </div>
+
+          {tutorSessionList.length > 0 ? (
+            <ul className="divide-y divide-line border-t border-line">
+              {tutorSessionList.map(({ slug, topic, session, independent, total }) => {
+                const isDone = session.phase === "done";
+                return (
+                  <li
+                    key={slug}
+                    className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/topics/${slug}?tutor=1`}
+                          className="truncate text-sm font-medium text-ink underline decoration-transparent underline-offset-3 hover:decoration-sun"
+                        >
+                          {topic?.title ?? slug}
+                        </Link>
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
+                            isDone
+                              ? "bg-right-wash text-[color:var(--right)]"
+                              : "bg-sun-wash text-ink"
+                          )}
+                        >
+                          {TUTOR_PHASE_LABEL[session.phase]}
+                        </span>
+                        <span className="font-mono text-xs text-ink-faint tabular-nums">
+                          {independent}/{total} independent
+                        </span>
+                      </div>
+                      <div className="flex max-w-xs items-center gap-1" aria-hidden>
+                        {session.skills.map((skill) => (
+                          <span
+                            key={skill.id}
+                            className={cn(
+                              "h-1.5 flex-1 rounded-full",
+                              skill.level !== null && skill.level >= TARGET_LEVEL
+                                ? "bg-[color:var(--right)]"
+                                : skill.level !== null && skill.level > 0
+                                  ? "bg-sun"
+                                  : "bg-line"
+                            )}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Link
+                        href={`/topics/${slug}?tutor=1`}
+                        className="inline-flex h-7 items-center gap-1 rounded-full border border-line-strong bg-paper px-3 text-xs font-medium text-ink transition-colors hover:border-ink"
+                      >
+                        <span>{isDone ? "Review" : "Resume"}</span>
+                        <ArrowRight className="size-3" aria-hidden />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => saveTutorSession(slug, null)}
+                        aria-label={`Remove ${topic?.title ?? slug} tutoring session`}
+                        className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-ink-soft hover:bg-ink/5 hover:text-ink cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="border-t border-line pt-3 text-xs leading-relaxed text-ink-faint">
+              No Socratic tutor sessions yet. Every study topic includes a
+              Socratic tutor (&ldquo;Learn this by answering&rdquo;) that maps
+              your skill levels across the topic&rsquo;s branches and saves your
+              progress here.
+            </p>
+          )}
+        </div>
+
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Saved study topics */}
           <div className="space-y-4 rounded-[var(--radius-panel)] border border-line bg-paper-raised p-5">
@@ -932,7 +1058,11 @@ export function StudyDeskClient({
           actions={
             <span className="font-mono text-xs text-ink-soft tabular-nums">
               {hydrated
-                ? `${completedCount} topics, ${answeredQuizCount} answers, ${savedTotal} saved`
+                ? `${completedCount} topics, ${answeredQuizCount} answers, ${savedTotal} saved${
+                    tutorSessionList.length > 0
+                      ? `, ${tutorSessionList.length} tutor`
+                      : ""
+                  }`
                 : "localStorage"}
             </span>
           }

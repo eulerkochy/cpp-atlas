@@ -49,7 +49,7 @@
   /* Text and marks that sit on the yellow, which stays yellow in both themes. */
   --on-sun: #000000;
   --logo-ground: #000000;
-  --nav-glass: rgb(255 255 255 / 0.75);
+  --nav-glass: rgb(251 250 246 / 0.82);
   --hero-glyph: rgb(255 255 255 / 0.9);
 
   /* Code palette, shared by highlightCppCode and .cppref. */
@@ -121,7 +121,7 @@
   --shadow-float: 0 8px 28px -10px rgb(0 4 16 / 0.7), 0 0 0 1px var(--line);
 
   --logo-ground: #24304d;
-  --nav-glass: rgb(20 28 46 / 0.78);
+  --nav-glass: rgb(12 18 32 / 0.82);
   --hero-glyph: rgb(150 180 255 / 0.13);
 
   --code-ink: #e3e9f6;
@@ -562,4 +562,72 @@ body {
 }
 .rad-pane-scroll::-webkit-scrollbar-track {
   background: transparent;
+}
+
+@keyframes socrates-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes socrates-sheen {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.animate-socrates-orbit {
+  animation: socrates-orbit 4.5s linear infinite;
+}
+
+.animate-socrates-sheen {
+  animation: socrates-sheen 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes socrates-breathe {
+  0%,
+  100% {
+    transform: scale(1.03) translateY(0px) rotate(0deg);
+  }
+  35% {
+    transform: scale(1.075) translateY(-1.5px) rotate(-1.5deg);
+  }
+  70% {
+    transform: scale(1.055) translateY(0.5px) rotate(1.2deg);
+  }
+}
+
+@keyframes socrates-halo-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.08);
+  }
+}
+
+.animate-socrates-breathe {
+  animation: socrates-breathe 5.2s ease-in-out infinite;
+}
+
+.animate-socrates-halo {
+  animation: socrates-halo-pulse 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-socrates-orbit,
+  .animate-socrates-sheen,
+  .animate-socrates-breathe,
+  .animate-socrates-halo {
+    animation: none;
+  }
 }

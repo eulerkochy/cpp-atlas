@@ -8,6 +8,7 @@ import React, {
 } from "react";
 
 import { scheduleAfterAnswer, type ReviewEntry } from "@/lib/review-schedule";
+import { sanitizeSession, type SocraticSession } from "@/lib/socratic";
 
 const STORAGE_KEY = "cpp-atlas-progress-v1";
 const LEGACY_STORAGE_KEY = "lucid-cpp-progress-v1";
@@ -27,6 +28,8 @@ export interface ProgressState {
   bookmarkedTopics: string[];
   /** Missed questions scheduled for spaced review, by question id. */
   reviewQueue: Record<string, ReviewEntry>;
+  /** Socratic tutoring sessions in progress, by topic slug. */
+  tutorSessions: Record<string, SocraticSession>;
 }
 
 const DEFAULT_STATE: ProgressState = {
@@ -37,6 +40,7 @@ const DEFAULT_STATE: ProgressState = {
   completedTopics: [],
   bookmarkedTopics: [],
   reviewQueue: {},
+  tutorSessions: {},
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -95,6 +99,16 @@ function sanitizeReviewQueue(value: unknown): Record<string, ReviewEntry> {
   return result;
 }
 
+function sanitizeTutorSessions(value: unknown): Record<string, SocraticSession> {
+  if (!isPlainObject(value)) return {};
+  const result: Record<string, SocraticSession> = {};
+  for (const [slug, entry] of Object.entries(value)) {
+    const session = sanitizeSession(entry);
+    if (slug && session) result[slug] = session;
+  }
+  return result;
+}
+
 function sanitizeProgressState(rawObj: Record<string, unknown>): ProgressState {
   return {
     answeredQuizzes: sanitizeAnsweredQuizzes(rawObj.answeredQuizzes),
@@ -104,6 +118,7 @@ function sanitizeProgressState(rawObj: Record<string, unknown>): ProgressState {
     completedTopics: sanitizeStringArray(rawObj.completedTopics),
     bookmarkedTopics: sanitizeStringArray(rawObj.bookmarkedTopics),
     reviewQueue: sanitizeReviewQueue(rawObj.reviewQueue),
+    tutorSessions: sanitizeTutorSessions(rawObj.tutorSessions),
   };
 }
 
@@ -185,6 +200,8 @@ interface ProgressContextValue extends ProgressState {
   toggleTopicCompleted: (slug: string) => void;
   markTopicCompleted: (slug: string) => void;
   toggleTopicBookmark: (slug: string) => void;
+  /** Saves a topic's tutoring session; null deletes it. */
+  saveTutorSession: (slug: string, session: SocraticSession | null) => void;
   exportProgressJson: () => string;
   importProgressJson: (raw: string) => { ok: boolean; error?: string };
   resetProgress: () => void;
@@ -291,6 +308,17 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const saveTutorSession = useCallback(
+    (slug: string, session: SocraticSession | null) => {
+      const current = getClientSnapshot();
+      const tutorSessions = { ...current.tutorSessions };
+      if (session) tutorSessions[slug] = session;
+      else delete tutorSessions[slug];
+      writeStorage({ ...current, tutorSessions });
+    },
+    []
+  );
+
   const exportProgressJson = useCallback(() => {
     const current = getClientSnapshot();
     return JSON.stringify(
@@ -342,6 +370,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         toggleTopicCompleted,
         markTopicCompleted,
         toggleTopicBookmark,
+        saveTutorSession,
         exportProgressJson,
         importProgressJson,
         resetProgress,

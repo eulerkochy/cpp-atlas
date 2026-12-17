@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Suspense, type ComponentType, type ReactNode } from "react";
 import {
   BookOpen,
+  BookmarkCheck,
   CalendarClock,
   Clock,
   FileText,
@@ -21,6 +22,8 @@ import { NotebookLmIcon } from "@/components/AiBrandIcons";
 import { LogoMark } from "@/components/LogoMark";
 import { useProgress } from "@/components/ProgressProvider";
 import { useSearchShortcutLabel } from "@/components/SearchShortcutHint";
+import { SocratesAvatar } from "@/components/SocratesAvatar";
+import { openSocraticTutor } from "@/components/SocraticTutorContext";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -63,14 +66,39 @@ interface NavMenuItemConfig extends NavLinkConfig {
   badgeTone?: "sun" | "wash";
 }
 
+function SocraticNavIcon({ className }: { className?: string }) {
+  return (
+    <SocratesAvatar
+      size="xs"
+      animated={false}
+      decorative
+      className={cn("size-4 border-ink/15", className)}
+    />
+  );
+}
+
 const PRIMARY_LINKS: NavLinkConfig[] = [
   { href: "/maps", label: "Atlas", icon: Map },
-  { href: "/build", label: "Build", icon: Hammer },
   { href: "/topics", label: "Topics", icon: BookOpen },
+  { href: "/build", label: "Build", icon: Hammer },
   { href: "/w/cpp", label: "Reference", icon: Library },
 ];
 
 const PRACTICE_ITEMS: NavMenuItemConfig[] = [
+  {
+    href: "/tutor",
+    label: "Socratic Tutor",
+    description: "Adaptive Q&A across 115 topics",
+    icon: SocraticNavIcon,
+    badge: "Live Q&A",
+    badgeTone: "sun",
+  },
+  {
+    href: "/study",
+    label: "Study Desk",
+    description: "Saved sessions, progress & bookmarks",
+    icon: BookmarkCheck,
+  },
   {
     href: "/quiz",
     label: "Quiz Arena",
@@ -111,13 +139,13 @@ const PRACTICE_ITEMS: NavMenuItemConfig[] = [
   },
 ];
 
-const STUDY_LINK = { href: "/study", label: "Study" };
+const STUDY_LINK = { href: "/study", label: "Study Desk" };
+const TUTOR_LINK = { href: "/tutor", label: "Socratic Tutor" };
 const ABOUT_LINK = { href: "/about", label: "About" };
 
 const ALL_ACTIVE_CANDIDATES = [
   ...PRIMARY_LINKS,
   ...PRACTICE_ITEMS,
-  STUDY_LINK,
   ABOUT_LINK,
 ];
 
@@ -148,10 +176,10 @@ function getActiveNavHref(pathname: string): string | undefined {
 
 function pillItemClass(isActive: boolean, extra?: string) {
   return cn(
-    "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 lg:px-3 text-[0.875rem] whitespace-nowrap transition-colors outline-none",
+    "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-[0.875rem] whitespace-nowrap transition-colors outline-none focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink/60",
     isActive
-      ? "bg-sun text-ink font-medium hover:bg-sun focus:bg-sun data-popup-open:bg-sun data-popup-open:hover:bg-sun data-open:bg-sun data-open:hover:bg-sun data-open:focus:bg-sun"
-      : "bg-transparent text-ink-soft font-normal hover:bg-ink/5 hover:text-ink focus:bg-ink/5 focus:text-ink data-popup-open:bg-ink/5 data-popup-open:text-ink data-popup-open:hover:bg-ink/5 data-open:bg-ink/5 data-open:text-ink data-open:hover:bg-ink/5 data-open:focus:bg-ink/5",
+      ? "bg-sun text-[color:var(--on-sun)] font-medium hover:bg-sun focus:bg-sun data-popup-open:bg-sun data-popup-open:hover:bg-sun data-open:bg-sun data-open:hover:bg-sun data-open:focus:bg-sun"
+      : "bg-transparent text-ink-soft font-normal hover:bg-ink/[0.06] hover:text-ink focus:bg-transparent data-popup-open:bg-ink/[0.06] data-popup-open:text-ink data-popup-open:hover:bg-ink/[0.06] data-open:bg-ink/[0.06] data-open:text-ink data-open:hover:bg-ink/[0.06] data-open:focus:bg-ink/[0.06]",
     extra
   );
 }
@@ -159,18 +187,31 @@ function pillItemClass(isActive: boolean, extra?: string) {
 function MenuCardLink({
   item,
   isActive,
+  badgeOverride,
+  onSelect,
 }: {
   item: NavMenuItemConfig;
   isActive: boolean;
+  badgeOverride?: string;
+  onSelect?: () => void;
 }) {
   const Icon = item.icon;
+  const badge = badgeOverride ?? item.badge;
   return (
     <NavigationMenuLink
       render={
-        <Link href={item.href} aria-current={isActive ? "page" : undefined} />
+        onSelect ? (
+          <button
+            type="button"
+            onClick={onSelect}
+            className="w-full cursor-pointer text-left"
+          />
+        ) : (
+          <Link href={item.href} aria-current={isActive ? "page" : undefined} />
+        )
       }
       className={cn(
-        "flex flex-col items-start gap-1 rounded-xl p-2.5 text-left transition-colors",
+        "flex flex-col items-start gap-1 rounded-xl p-2.5 text-left transition-colors focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink/60",
         isActive
           ? "bg-sun-wash/80 text-ink hover:bg-sun-wash focus:bg-sun-wash"
           : "hover:bg-ink/5 focus:bg-ink/5"
@@ -179,16 +220,16 @@ function MenuCardLink({
       <div className="flex w-full items-center gap-1.5 text-xs font-semibold text-ink">
         <Icon className="size-3.5 shrink-0 text-ink-soft" />
         <span>{item.label}</span>
-        {item.badge ? (
+        {badge ? (
           <Badge
             className={cn(
-              "ml-auto h-4 px-1.5 text-[10px] font-medium",
+              "ml-auto h-4 px-1.5 text-[10px] font-medium tabular-nums",
               item.badgeTone === "sun"
                 ? "bg-sun text-[color:var(--on-sun)]"
                 : "bg-sun-wash text-ink"
             )}
           >
-            {item.badge}
+            {badge}
           </Badge>
         ) : null}
       </div>
@@ -202,16 +243,17 @@ function MenuCardLink({
 function NavLinksStatic({
   active,
   studyCount = 0,
+  onTopicArticle = false,
 }: {
   active?: string;
   studyCount?: number;
+  onTopicArticle?: boolean;
 }) {
   const practiceActive = PRACTICE_ITEMS.some((item) => item.href === active);
-  const studyActive = active === STUDY_LINK.href;
 
   return (
-    <NavigationMenu align="start" className="flex-none">
-      <NavigationMenuList className="gap-0.5">
+    <NavigationMenu align="center" className="flex-none">
+      <NavigationMenuList className="gap-1">
         {PRIMARY_LINKS.map((item) => {
           const isActive = active === item.href;
           return (
@@ -235,44 +277,27 @@ function NavLinksStatic({
           <NavigationMenuTrigger className={pillItemClass(practiceActive)}>
             Practice
           </NavigationMenuTrigger>
-          <NavigationMenuContent className="w-[430px] max-w-[calc(100vw-2rem)] p-2">
+          <NavigationMenuContent className="w-[460px] max-w-[calc(100vw-2rem)] p-2">
             <div className="grid grid-cols-2 gap-1">
               {PRACTICE_ITEMS.map((item) => (
                 <MenuCardLink
                   key={item.href}
                   item={item}
                   isActive={active === item.href}
+                  badgeOverride={
+                    item.href === STUDY_LINK.href && studyCount > 0
+                      ? String(studyCount)
+                      : undefined
+                  }
+                  onSelect={
+                    item.href === TUTOR_LINK.href && onTopicArticle
+                      ? () => openSocraticTutor()
+                      : undefined
+                  }
                 />
               ))}
             </div>
           </NavigationMenuContent>
-        </NavigationMenuItem>
-
-        <NavigationMenuItem>
-          <NavigationMenuLink
-            render={
-              <Link
-                href={STUDY_LINK.href}
-                aria-current={studyActive ? "page" : undefined}
-              />
-            }
-            className={pillItemClass(studyActive)}
-          >
-            <span>{STUDY_LINK.label}</span>
-            {studyCount > 0 ? (
-              <Badge
-                aria-label={`${studyCount} saved or completed`}
-                className={cn(
-                  "h-4 min-w-4 px-1 text-[10px] font-medium tabular-nums",
-                  studyActive
-                    ? "bg-paper-raised/85 text-ink"
-                    : "bg-sun-wash text-ink"
-                )}
-              >
-                {studyCount}
-              </Badge>
-            ) : null}
-          </NavigationMenuLink>
         </NavigationMenuItem>
       </NavigationMenuList>
     </NavigationMenu>
@@ -290,10 +315,13 @@ function useStudyCount(): number {
 function NavLinks() {
   const pathname = usePathname();
   const studyCount = useStudyCount();
+  const onTopicArticle =
+    pathname.startsWith("/topics/") && pathname !== "/topics";
   return (
     <NavLinksStatic
       active={getActiveNavHref(pathname)}
       studyCount={studyCount}
+      onTopicArticle={onTopicArticle}
     />
   );
 }
@@ -310,12 +338,13 @@ function NavSearchButton() {
             onClick={openGlobalSearch}
             aria-label="Search C++ and C reference"
             aria-keyshortcuts="Meta+K Control+K Slash"
-            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
+            className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-paper-raised/75 px-3 text-xs text-ink-soft transition-colors hover:border-line-strong hover:bg-paper-raised hover:text-ink"
           />
         }
       >
-        <Search className="size-4" aria-hidden />
-        <Kbd className="pointer-coarse:hidden h-5 rounded-md border border-line bg-paper px-1.5 font-mono text-[10px] font-medium text-ink-faint">
+        <Search className="size-3.5" aria-hidden />
+        <span className="hidden lg:inline">Search</span>
+        <Kbd className="pointer-coarse:hidden h-4.5 rounded border border-line bg-paper px-1.5 font-mono text-[10px] font-medium text-ink-faint">
           {shortcut}
         </Kbd>
       </TooltipTrigger>
@@ -336,7 +365,7 @@ function NavGitHubLink() {
             target="_blank"
             rel="noopener noreferrer"
             aria-label="C++ Atlas on GitHub"
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
+            className="inline-flex size-8.5 shrink-0 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/[0.06] hover:text-ink"
           />
         }
       >
@@ -372,6 +401,7 @@ function MobileSheetLink({
 
   return (
     <SheetClose
+      nativeButton={false}
       render={
         external ? (
           <a
@@ -408,9 +438,11 @@ function MobileSheetLink({
 function MobileSheetLinksStatic({
   active,
   studyCount = 0,
+  onTopicArticle = false,
 }: {
   active?: string;
   studyCount?: number;
+  onTopicArticle?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -428,12 +460,6 @@ function MobileSheetLinksStatic({
             />
           );
         })}
-        <MobileSheetLink
-          href={STUDY_LINK.href}
-          label={STUDY_LINK.label}
-          isActive={active === STUDY_LINK.href}
-          badge={studyCount > 0 ? studyCount : undefined}
-        />
       </div>
 
       <Separator className="bg-line" />
@@ -444,6 +470,26 @@ function MobileSheetLinksStatic({
         </div>
         {PRACTICE_ITEMS.map((item) => {
           const Icon = item.icon;
+          if (item.href === TUTOR_LINK.href && onTopicArticle) {
+            return (
+              <SheetClose
+                key={item.href}
+                render={
+                  <button
+                    type="button"
+                    onClick={() => openSocraticTutor()}
+                    className={cn(
+                      buttonVariants({ variant: "ghost" }),
+                      "justify-start gap-2 rounded-full cursor-pointer"
+                    )}
+                  />
+                }
+              >
+                <Icon className="size-4" />
+                <span>{item.label}</span>
+              </SheetClose>
+            );
+          }
           return (
             <MobileSheetLink
               key={item.href}
@@ -451,7 +497,11 @@ function MobileSheetLinksStatic({
               label={item.label}
               isActive={active === item.href}
               icon={<Icon className="size-4" />}
-              badge={item.badge}
+              badge={
+                item.href === STUDY_LINK.href && studyCount > 0
+                  ? studyCount
+                  : item.badge
+              }
             />
           );
         })}
@@ -484,88 +534,93 @@ function MobileSheetLinksStatic({
 function MobileSheetLinks() {
   const pathname = usePathname();
   const studyCount = useStudyCount();
+  const onTopicArticle =
+    pathname.startsWith("/topics/") && pathname !== "/topics";
   return (
     <MobileSheetLinksStatic
       active={getActiveNavHref(pathname)}
       studyCount={studyCount}
+      onTopicArticle={onTopicArticle}
     />
   );
 }
 
-/** The floating pill, centred at the top. */
+/** Full-width minimal glass navigation bar. */
 export function Navbar() {
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-4 sm:top-4">
+    <header className="fixed inset-x-0 top-0 z-40 border-b border-line bg-[var(--nav-glass)] backdrop-blur-xl backdrop-saturate-150">
       <nav
         aria-label="Main"
-        className="pointer-events-auto flex h-12 items-center gap-0.5 rounded-full border border-line bg-[var(--nav-glass)] px-1.5 shadow-[0_6px_24px_-12px_rgb(0_0_0/0.25)] backdrop-blur-xl backdrop-saturate-150"
+        className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]"
       >
         <Link
           href="/"
-          className="mr-1 inline-flex h-9 items-center gap-2 rounded-full pr-3 pl-1.5 transition-colors hover:bg-ink/5"
+          className="inline-flex h-9 items-center gap-2 justify-self-start rounded-full pr-2.5 pl-1 transition-colors hover:bg-ink/[0.05]"
         >
           <LogoMark className="size-6 shrink-0" />
-          <span className="font-display text-[1.05rem] font-medium tracking-[-0.02em] whitespace-nowrap text-ink">
+          <span className="font-display text-[1.0625rem] font-medium tracking-[-0.025em] whitespace-nowrap text-ink">
             C++ Atlas
           </span>
         </Link>
 
-        <div className="hidden items-center gap-0.5 md:flex">
+        <div className="hidden items-center justify-self-center md:flex">
           <Suspense fallback={<NavLinksStatic />}>
             <NavLinks />
           </Suspense>
-          <Separator
-            orientation="vertical"
-            className="mx-1 h-5 self-center bg-line"
-          />
-          <NavSearchButton />
-          <NavGitHubLink />
-          <Tooltip>
-            <TooltipTrigger render={<span className="inline-flex" />}>
-              <ThemeToggle />
-            </TooltipTrigger>
-            <TooltipContent side="bottom" sideOffset={8}>
-              Switch theme
-            </TooltipContent>
-          </Tooltip>
         </div>
 
-        <div className="flex items-center md:hidden">
-          <button
-            type="button"
-            onClick={openGlobalSearch}
-            aria-label="Search C++ and C reference"
-            aria-keyshortcuts="Meta+K Control+K"
-            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
-          >
-            <Search className="size-4" aria-hidden />
-          </button>
-          <ThemeToggle />
-          <Sheet>
-            <SheetTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Open menu"
-                  className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
-                />
-              }
+        <div className="flex items-center justify-self-end gap-1">
+          <div className="hidden items-center gap-1 md:flex">
+            <NavSearchButton />
+            <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
+            <NavGitHubLink />
+            <Tooltip>
+              <TooltipTrigger render={<span className="inline-flex" />}>
+                <ThemeToggle />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={8}>
+                Switch theme
+              </TooltipContent>
+            </Tooltip>
+          </div>
+
+          <div className="flex items-center gap-0.5 md:hidden">
+            <button
+              type="button"
+              onClick={openGlobalSearch}
+              aria-label="Search C++ and C reference"
+              aria-keyshortcuts="Meta+K Control+K"
+              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
             >
-              <Menu className="size-4" aria-hidden />
-            </SheetTrigger>
-            <SheetContent side="right" className="w-72 border-line bg-paper">
-              <SheetHeader>
-                <SheetTitle className="font-display text-lg font-medium text-ink">
-                  C++ Atlas
-                </SheetTitle>
-              </SheetHeader>
-              <div className="flex flex-col gap-1.5 overflow-y-auto px-4 pt-2 pb-6">
-                <Suspense fallback={<MobileSheetLinksStatic />}>
-                  <MobileSheetLinks />
-                </Suspense>
-              </div>
-            </SheetContent>
-          </Sheet>
+              <Search className="size-4" aria-hidden />
+            </button>
+            <ThemeToggle />
+            <Sheet>
+              <SheetTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Open menu"
+                    className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
+                  />
+                }
+              >
+                <Menu className="size-4" aria-hidden />
+              </SheetTrigger>
+              <SheetContent side="right" className="w-72 border-line bg-paper">
+                <SheetHeader>
+                  <SheetTitle className="font-display text-lg font-medium text-ink">
+                    C++ Atlas
+                  </SheetTitle>
+                </SheetHeader>
+                <div className="flex flex-col gap-1.5 overflow-y-auto px-4 pt-2 pb-6">
+                  <Suspense fallback={<MobileSheetLinksStatic />}>
+                    <MobileSheetLinks />
+                  </Suspense>
+                </div>
+              </SheetContent>
+            </Sheet>
+          </div>
         </div>
       </nav>
     </header>

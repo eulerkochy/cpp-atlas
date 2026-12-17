@@ -148,3 +148,10 @@ article code, run `pnpm build:snippet-facts` (needs `g++-16` and Homebrew `clang
 
 Entries are keyed by a hash of the code, so an edited snippet loses its facts until the script
 runs again; the site just stops showing them, nothing breaks.
+
+## Socratic tutor ("Teach me this")
+
+Every topic whose `map.json` defines 4 to 10 distinct top-level branches gets a Socratic tutor that asks questions instead of explaining. Each branch label becomes a testable skill, so branch labels must name concrete capabilities; renaming a branch resets readers' saved level for that skill. `SOCRATIC_TOPICS` (`src/lib/socratic.ts`) lists the default sample topics tested by `pnpm eval:socratic`.
+
+- `pnpm check:socratic` validates every topic's `map.json` skill tree and tests the rules that decide levels. It needs no key.
+- `pnpm eval:socratic` plays wrong, vague and "just tell me" replies against a running dev server with a real model and prints the transcript. It needs `GEMINI_API_KEY`. Run it after changing tutor prompts or grading rules.

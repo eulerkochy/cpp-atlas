@@ -5,6 +5,7 @@ import { Fraunces, Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Footer } from "@/components/Footer";
 import { GeminiTutorProvider } from "@/components/GeminiTutorDrawer";
+import { SocraticTutorProvider } from "@/components/GlobalSocraticTutor";
 import { GoogleNotebookProvider } from "@/components/GoogleNotebookProvider";
 import { Navbar } from "@/components/Navbar";
 import { ProgressProvider } from "@/components/ProgressProvider";
@@ -128,19 +129,21 @@ export default function RootLayout({
           <ProgressProvider>
             <GoogleNotebookProvider>
               <GeminiTutorProvider>
-                <SiteChrome
-                  header={
-                    <>
-                      <Navbar />
-                      <CommandPalette
-                        referencePages={getSiteStats().referencePages}
-                      />
-                    </>
-                  }
-                  footer={<Footer />}
-                >
-                  {children}
-                </SiteChrome>
+                <SocraticTutorProvider>
+                  <SiteChrome
+                    header={
+                      <>
+                        <Navbar />
+                        <CommandPalette
+                          referencePages={getSiteStats().referencePages}
+                        />
+                      </>
+                    }
+                    footer={<Footer />}
+                  >
+                    {children}
+                  </SiteChrome>
+                </SocraticTutorProvider>
               </GeminiTutorProvider>
             </GoogleNotebookProvider>
           </ProgressProvider>

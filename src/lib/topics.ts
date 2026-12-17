@@ -28,6 +28,7 @@ import {
 } from "@/lib/reference";
 import { absoluteUrl, SITE } from "@/lib/site";
 import { getQuizCompilerFacts } from "@/lib/snippet-facts";
+import { MAX_SKILLS, MIN_SKILLS, type SkillRef } from "@/lib/socratic";
 
 export {
   createHeadingSlugger,
@@ -981,6 +982,20 @@ export function allTopicsToMarkdown(options?: {
   }
 
   return lines.join("\n").trimEnd() + "\n";
+}
+
+/** The skills the Socratic tutor teaches for a topic; empty when the map lacks 4–10 unique branches. */
+export function getSocraticSkills(topic: Pick<Topic, "map">): SkillRef[] {
+  const branches = topic.map?.root.children ?? [];
+  if (branches.length < MIN_SKILLS || branches.length > MAX_SKILLS) return [];
+  const skills = branches.map((branch) => ({
+    id: slugifyHeading(branch.label),
+    label: branch.label.trim(),
+  }));
+  if (skills.some((s) => !s.id || !s.label)) return [];
+  if (new Set(skills.map((s) => s.id)).size !== skills.length) return [];
+  if (new Set(skills.map((s) => s.label)).size !== skills.length) return [];
+  return skills;
 }
 
 export function getDependents(slug: string): TopicSummary[] {
