@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AUTHOR } from "@/lib/site";
 
 export function Footer() {
   return (
@@ -6,6 +7,25 @@ export function Footer() {
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 text-sm text-ink-soft sm:px-6 md:grid-cols-[1.4fr_1fr]">
         <div className="max-w-prose space-y-3 leading-relaxed">
           <p className="font-display text-lg font-[450] text-ink">C++ Atlas</p>
+          <p>
+            Built and maintained in the open by{" "}
+            <Link
+              className="text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
+              href="/about"
+            >
+              {AUTHOR.name}
+            </Link>{" "}
+            (
+            <a
+              className="font-mono text-xs text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink"
+              href={AUTHOR.repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {AUTHOR.handle}
+            </a>
+            ).
+          </p>
           <p>
             The study tracks are original notes, memory maps and quizzes. The{" "}
             <Link
@@ -68,6 +88,16 @@ export function Footer() {
             </Link>
           </li>
           <li>
+            <Link className="hover:text-ink" href="/build">
+              Build challenges
+            </Link>
+          </li>
+          <li>
+            <Link className="hover:text-ink" href="/notes">
+              Field Notes
+            </Link>
+          </li>
+          <li>
             <Link className="hover:text-ink" href="/study">
               Study desk
             </Link>
@@ -122,6 +152,16 @@ export function Footer() {
             <Link className="hover:text-ink" href="/w">
               Portal (/w)
             </Link>
+          </li>
+          <li>
+            <a
+              className="hover:text-ink"
+              href={AUTHOR.repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub
+            </a>
           </li>
           <li>
             <a className="font-mono text-xs hover:text-ink" href="/llms.txt">

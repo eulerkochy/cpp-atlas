@@ -1,5 +1,30 @@
-C++ Atlas is a free, independent C++ study site. You don't need an account:
-your progress is stored in your own browser.
+## Why I built C++ Atlas
+
+I am [Koustav Chowdhury](https://github.com/eulerkochy) (`eulerkochy`), and I
+built C++ Atlas because modern C++ clicks fastest when you can see the abstract
+machine directly rather than memorizing prose rules in isolation.
+
+Standard references tell you *what* the rules are; they rarely show you the
+bytes, lifetimes, vtables, or happens-before edges in motion, or let you test
+your understanding by building real systems primitives under real sanitizers.
+C++ Atlas brings those pieces together in one place:
+
+- **Visualizing the abstract machine.** Interactive debuggers let you step
+  through struct padding and alignment, value categories, RAII lifetimes,
+  iterator invalidation, coroutines, and memory-order graphs.
+- **Real compiler checks.** Code snippets across the study topics are checked
+  with `g++-16`, and build challenge submissions compile and run in a sandboxed
+  grader against GCC 16.2 and Clang 21 with AddressSanitizer and
+  UndefinedBehaviorSanitizer enabled.
+- **Zero login wall.** Reading topics, running debuggers, and tracking study
+  progress work straight out of the box—everything stays in your browser with
+  no account required.
+- **MIT open source.** The site, study tracks, debuggers, and challenge
+  specifications live in the open on
+  [GitHub](https://github.com/eulerkochy/cpp-atlas).
+
+For deeper write-ups on the architecture and curriculum, read
+[Field Notes](/notes).
 
 ## What is here
 
@@ -33,7 +58,7 @@ your challenge repository. The app can read the repository's contents, write
 checks and read its metadata. It has no account permissions and listens only
 to push events.
 
-## AI features
+## Optional AI features
 
 The "Ask AI" menu on topic and reference pages is optional. It opens the
 current page in an AI assistant. Nothing on the site requires it.

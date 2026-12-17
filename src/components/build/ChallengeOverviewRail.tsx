@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Terminal } from "lucide-react";
+import { ChallengeBadgeSnippet } from "@/components/build/ChallengeBadgeSnippet";
 import { CourseRailShell, type RailChallengeInfo } from "@/components/build/CourseRailShell";
 import { useBuildDone } from "@/components/build/StageDone";
 import type { BuildTopicRef } from "@/lib/build-challenges";
@@ -117,6 +118,11 @@ export function ChallengeOverviewRail({
           </ul>
         </div>
       ) : null}
+
+      <div className="space-y-2.5 border-t border-line pt-5">
+        <h2 className="text-xs font-semibold text-ink">README badge</h2>
+        <ChallengeBadgeSnippet challenge={challenge} />
+      </div>
     </div>
   );
 

@@ -1,4 +1,4 @@
-/** The mark: an ink disc with a small sun rising at its edge. */
+/** The mark: a cartographic reticle and memory-grid compass with a gold waypoint. */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg
@@ -9,13 +9,24 @@ export function LogoMark({ className }: { className?: string }) {
       aria-hidden="true"
     >
       <circle cx="16" cy="16" r="16" fill="var(--logo-ground)" />
-      <circle cx="22.5" cy="10" r="5.5" fill="#FFC93A" />
       <path
-        d="M7 22.5h18"
+        d="M16 5.5V26.5M5.5 16H26.5"
         stroke="#FBFAF6"
-        strokeWidth="1.6"
+        strokeOpacity="0.28"
+        strokeWidth="1.1"
         strokeLinecap="round"
       />
+      <circle
+        cx="16"
+        cy="16"
+        r="8.5"
+        fill="none"
+        stroke="#FBFAF6"
+        strokeOpacity="0.82"
+        strokeWidth="1.4"
+      />
+      <circle cx="16" cy="16" r="1.4" fill="#FBFAF6" />
+      <circle cx="21.5" cy="10.5" r="3.2" fill="#FFC93A" />
     </svg>
   );
 }

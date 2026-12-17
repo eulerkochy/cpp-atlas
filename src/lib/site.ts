@@ -17,6 +17,13 @@ export const SITE = {
   host: parseSiteHost(RAW_SITE_URL),
 } as const;
 
+export const AUTHOR = {
+  name: "Koustav Chowdhury",
+  handle: "eulerkochy",
+  githubUrl: "https://github.com/eulerkochy",
+  repoUrl: "https://github.com/eulerkochy/cpp-atlas",
+} as const;
+
 /** Absolute URL for a site path ("/w/cpp/utility/move"). */
 export function absoluteUrl(pathname: string): string {
   return `${SITE.url}${pathname.startsWith("/") ? pathname : `/${pathname}`}`;

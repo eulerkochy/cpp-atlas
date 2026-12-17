@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HomeBuildSection } from "@/components/build/HomeBuildSection";
+import { HeroMachineInstrument } from "@/components/HeroMachineInstrument";
 import { HomeAtlasPlate } from "@/components/HomeAtlasPlate";
-import { HeroExpressionInspector } from "@/components/HeroExpressionInspector";
-import { HomeDock } from "@/components/HomeDock";
 import { HomeTopicShowcase } from "@/components/HomeTopicShowcase";
 import { JsonLd } from "@/components/JsonLd";
+import { MakerColophon } from "@/components/MakerColophon";
+import { ReferenceUrlSwap } from "@/components/ReferenceUrlSwap";
 import { SearchPrompt } from "@/components/SearchPrompt";
 import { TopicMarkdown } from "@/components/TopicMarkdown";
 import { buttonVariants } from "@/components/ui/button";
@@ -28,6 +29,13 @@ const REFERENCE_LINKS = [
   { href: "/w/cpp/string", title: "Strings" },
   { href: "/w/cpp/ranges", title: "Ranges" },
   { href: "/w/cpp/thread", title: "Concurrency" },
+];
+
+const HERO_SPECS = [
+  "GCC 16.2 & Clang 21 + ASan/UBSan",
+  "ISO C++ draft citations",
+  "MIT open source",
+  "No account required",
 ];
 
 /** The topic shown three ways in the showcase. */
@@ -61,75 +69,70 @@ export default function HomePage() {
     url: SITE.url,
     description: siteDescription(stats),
     inLanguage: "en",
+    author: {
+      "@type": "Person",
+      name: "Koustav Chowdhury",
+      url: "https://github.com/eulerkochy",
+    },
   };
 
   return (
     <>
       <JsonLd data={websiteJsonLd} />
-      <section className="sunlight relative isolate overflow-hidden pt-28 sm:pt-36">
-        <div
-          aria-hidden
-          className="dapple top-[-8rem] left-[-6rem] h-[28rem] w-[34rem]"
-        />
-        <div
-          aria-hidden
-          className="dapple top-[6rem] right-[-10rem] h-[22rem] w-[30rem] opacity-25"
-        />
-        <div
-          aria-hidden
-          className="dapple top-[22rem] left-[30%] h-[16rem] w-[26rem] opacity-20"
-        />
 
+      <section className="atlas-hero relative isolate pt-28 pb-16 sm:pt-36 sm:pb-24">
         <div className="relative z-10 mx-auto max-w-3xl px-4 text-center sm:px-6">
-          <h1 className="settle-line font-display text-[clamp(1.85rem,4.2vw,2.9rem)] leading-[1.08] font-[450] tracking-[-0.028em] text-ink text-balance">
-            The C++ reference that explains itself
+          <h1 className="font-display text-[clamp(2rem,4.5vw,3.15rem)] leading-[1.08] font-[450] tracking-[-0.03em] text-ink text-balance">
+            See the machine behind modern C++
           </h1>
-          <p className="settle-line mx-auto mt-4 max-w-[52ch] text-[1.0625rem] leading-relaxed text-ink/75 text-balance">
-            All {stats.referencePages.toLocaleString("en-US")} pages of
-            cppreference, with {stats.topics} deep-dive topics,{" "}
-            {stats.simulators} interactive debuggers and{" "}
-            {stats.traps.toLocaleString("en-US")} quiz questions that cite the
-            standard.
+          <p className="mx-auto mt-4 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink-soft text-pretty">
+            Step through memory in {stats.simulators} live debuggers, build{" "}
+            <code className="font-mono text-[0.95em] text-ink">std::vector</code>{" "}
+            to C++26 senders under real sanitizers, and explore {stats.topics}{" "}
+            topics alongside all {stats.referencePages.toLocaleString("en-US")}{" "}
+            pages of cppreference.
           </p>
-          <div className="settle-line mt-7 flex flex-wrap items-center justify-center gap-3">
+
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <Link href="/build" className={buttonVariants({ size: "lg" })}>
+              Start a build challenge
+            </Link>
             <Link
               href="/topics/object-layout-and-alignment?view=debugger"
-              className={buttonVariants({ size: "lg" })}
-            >
-              Try a debugger
-            </Link>
-            <Link
-              href="/topics"
               className={buttonVariants({ variant: "outline", size: "lg" })}
             >
-              Browse topics
+              Try a live debugger
+            </Link>
+            <Link href="/maps" className={`${QUIET_LINK} px-2 text-sm`}>
+              Open the world atlas
             </Link>
           </div>
-          <p className="settle-line mt-4 text-sm text-ink-soft">
-            New:{" "}
-            <Link href="/build" className={QUIET_LINK}>
-              build std::vector, a chess engine, allocators, coroutines or senders, stage by stage
-            </Link>
-          </p>
+
+          <ul
+            className="mt-6 flex flex-wrap items-center justify-center gap-2"
+            aria-label="Platform capabilities"
+          >
+            {HERO_SPECS.map((spec) => (
+              <li
+                key={spec}
+                className="rounded-[var(--radius-chip)] border border-line bg-paper-raised/85 px-3 py-1 font-mono text-xs text-ink-soft"
+              >
+                {spec}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div
-          aria-hidden
-          className="settle-letters font-display relative z-0 mt-6 text-center text-[clamp(8.5rem,33vw,29rem)] leading-[0.78] font-[480] tracking-[-0.055em] text-[var(--hero-glyph)] select-none sm:mt-8"
-          style={{ fontVariationSettings: '"SOFT" 30, "WONK" 0, "opsz" 144' }}
-        >
-          C++
+        <div className="relative z-10 mx-auto mt-10 max-w-5xl px-4 sm:mt-12 sm:px-6">
+          <HeroMachineInstrument />
         </div>
-
-        <div className="settle-window relative z-10 mx-auto -mt-[clamp(3.5rem,12vw,13rem)] max-w-5xl px-4 pb-16 sm:px-6 sm:pb-24">
-          <HeroExpressionInspector />
-        </div>
-        <div aria-hidden className="hero-arc z-[1]" />
       </section>
+
+      <HomeBuildSection />
 
       <section
         aria-labelledby="tracks-heading"
-        className="mx-auto max-w-6xl px-4 pt-8 text-center sm:px-6 sm:pt-12"
+        className="mx-auto mt-32 max-w-6xl px-4 text-center sm:mt-40 sm:px-6"
       >
         <div className="mx-auto max-w-2xl">
           <h2 id="tracks-heading" className={H2}>
@@ -161,7 +164,7 @@ export default function HomePage() {
       >
         <div className="mx-auto max-w-2xl text-center">
           <h2 id="showcase-heading" className={H2}>
-            Inside every town: Read it. See it. Trace it.
+            Inside every topic: See it. Read it. Trace it.
           </h2>
           <p className={LEAD}>
             Every topic is an article and a concept map, and some add a live
@@ -180,14 +183,12 @@ export default function HomePage() {
         ) : null}
       </section>
 
-      <HomeBuildSection />
-
       <section
         aria-labelledby="reference-heading"
         className="mx-auto mt-32 max-w-4xl px-4 text-center sm:mt-40 sm:px-6"
       >
         <h2 id="reference-heading" className={H2}>
-          All of cppreference, at the same addresses
+          All of cppreference, same URL path
         </h2>
         <p className={LEAD}>
           <Link href="/w/cpp" className={QUIET_LINK}>
@@ -199,10 +200,14 @@ export default function HomePage() {
           </Link>
           , each at the path you already know.
         </p>
+
+        <ReferenceUrlSwap />
+
         <SearchPrompt
           label="/w/cpp/container/vector"
-          className="mx-auto mt-8 h-14 max-w-lg font-mono text-[0.9375rem] text-ink"
+          className="mx-auto mt-6 h-14 max-w-lg font-mono text-[0.9375rem] text-ink"
         />
+
         <ul className="mt-8 flex flex-wrap justify-center gap-2">
           {REFERENCE_LINKS.map((link) => (
             <li key={link.href}>
@@ -218,28 +223,11 @@ export default function HomePage() {
       </section>
 
       <section
-        aria-labelledby="start-heading"
-        className="mx-auto mt-32 max-w-5xl px-4 sm:mt-40 sm:px-6"
+        aria-labelledby="colophon-heading"
+        className="mx-auto mt-32 max-w-5xl px-4 pb-8 sm:mt-40 sm:px-6"
       >
-        <div className="rounded-[var(--radius-window)] border border-dashed border-line-strong px-6 py-16 text-center sm:py-24">
-          <h2 id="start-heading" className={H2}>
-            No account, nothing to install
-          </h2>
-          <p className={LEAD}>
-            Your progress stays in your browser, and every page is also plain
-            Markdown.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
-            <Link href="/topics" className={buttonVariants({ size: "lg" })}>
-              Browse topics
-            </Link>
-            <Link href="/w/cpp" className={QUIET_LINK}>
-              Open the C++ reference
-            </Link>
-          </div>
-        </div>
+        <MakerColophon />
       </section>
-      <HomeDock topics={stats.topics} referencePages={stats.referencePages} />
     </>
   );
 }

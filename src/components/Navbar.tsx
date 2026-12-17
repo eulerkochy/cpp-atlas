@@ -2,37 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, type ComponentType, type ReactNode } from "react";
 import {
-  CalendarClock,
   BookOpen,
+  CalendarClock,
   Clock,
+  FileText,
   Hammer,
   HelpCircle,
+  Info,
   Layers,
   Library,
-  LogOut,
   Map,
   Menu,
   Search,
-  type LucideIcon,
 } from "lucide-react";
-import { GoogleIcon, NotebookLmIcon } from "@/components/AiBrandIcons";
-import { useGoogleNotebook } from "@/components/GoogleNotebookProvider";
+import { NotebookLmIcon } from "@/components/AiBrandIcons";
 import { LogoMark } from "@/components/LogoMark";
 import { useProgress } from "@/components/ProgressProvider";
 import { useSearchShortcutLabel } from "@/components/SearchShortcutHint";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { Avatar, AvatarBadge, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import {
   NavigationMenu,
@@ -56,56 +47,30 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { AUTHOR } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { openGlobalSearch } from "./CommandPalette";
 
-interface NavMenuItemConfig {
+interface NavLinkConfig {
   href: string;
   label: string;
+  icon: ComponentType<{ className?: string }>;
+}
+
+interface NavMenuItemConfig extends NavLinkConfig {
   description: string;
-  icon: LucideIcon;
   badge?: string;
   badgeTone?: "sun" | "wash";
 }
 
-const LEARN_ITEMS: NavMenuItemConfig[] = [
-  {
-    href: "/topics",
-    label: "Topics",
-    description: "Deep-dive guides with interactive debuggers",
-    icon: BookOpen,
-  },
-  {
-    href: "/w/cpp",
-    label: "Reference",
-    description: "Full C++ & C cppreference library",
-    icon: Library,
-  },
-  {
-    href: "/maps",
-    label: "Maps",
-    description: "Memory models, world atlas & mind maps",
-    icon: Map,
-  },
-  {
-    href: "/standards",
-    label: "C++11–26",
-    description: "Standard evolution & feature matrix",
-    icon: Clock,
-    badge: "Timeline",
-    badgeTone: "wash",
-  },
+const PRIMARY_LINKS: NavLinkConfig[] = [
+  { href: "/maps", label: "Atlas", icon: Map },
+  { href: "/build", label: "Build", icon: Hammer },
+  { href: "/topics", label: "Topics", icon: BookOpen },
+  { href: "/w/cpp", label: "Reference", icon: Library },
 ];
 
 const PRACTICE_ITEMS: NavMenuItemConfig[] = [
-  {
-    href: "/build",
-    label: "Build",
-    description: "Build vector, chess, allocators, coroutines & senders",
-    icon: Hammer,
-    badge: "New",
-    badgeTone: "sun",
-  },
   {
     href: "/quiz",
     label: "Quiz Arena",
@@ -124,17 +89,50 @@ const PRACTICE_ITEMS: NavMenuItemConfig[] = [
     description: "Bite-sized vertical C++ flashcards",
     icon: Layers,
   },
+  {
+    href: "/standards",
+    label: "C++11–26",
+    description: "Standard evolution & feature matrix",
+    icon: Clock,
+    badge: "Timeline",
+    badgeTone: "wash",
+  },
+  {
+    href: "/notes",
+    label: "Field Notes",
+    description: "Engineering essays on C++ & the grader",
+    icon: FileText,
+  },
+  {
+    href: "/notebook",
+    label: "NotebookLM",
+    description: "Export study packs & audio overviews",
+    icon: NotebookLmIcon,
+  },
 ];
 
-const NOTEBOOK_LINK = { href: "/notebook", label: "NotebookLM" };
 const STUDY_LINK = { href: "/study", label: "Study" };
+const ABOUT_LINK = { href: "/about", label: "About" };
 
 const ALL_ACTIVE_CANDIDATES = [
-  ...LEARN_ITEMS,
+  ...PRIMARY_LINKS,
   ...PRACTICE_ITEMS,
-  NOTEBOOK_LINK,
   STUDY_LINK,
+  ABOUT_LINK,
 ];
+
+function GitHubIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={cn("size-4 shrink-0", className)}
+    >
+      <path d="M12 2C6.475 2 2 6.475 2 12a10.002 10.002 0 0 0 6.838 9.488c.5.087.687-.213.687-.476 0-.237-.013-1.024-.013-1.862-2.512.463-3.162-.612-3.362-1.175-.113-.287-.6-1.175-1.025-1.412-.35-.188-.85-.65-.013-.663.788-.012 1.35.725 1.538 1.025.9 1.512 2.337 1.087 2.912.825.088-.65.35-1.088.638-1.338-2.225-.25-4.55-1.112-4.55-4.937 0-1.088.387-1.988 1.025-2.688-.1-.25-.45-1.275.1-2.65 0 0 .837-.262 2.75 1.025a9.42 9.42 0 0 1 2.5-.337c.85 0 1.7.112 2.5.337 1.912-1.3 2.75-1.025 2.75-1.025.55 1.375.2 2.4.1 2.65.637.7 1.025 1.588 1.025 2.688 0 3.837-2.338 4.687-4.563 4.937.363.313.675.913.675 1.85 0 1.338-.012 2.413-.012 2.75 0 .263.187.575.687.475A10.004 10.004 0 0 0 22 12c0-5.525-4.475-10-10-10Z" />
+    </svg>
+  );
+}
 
 function getActiveNavHref(pathname: string): string | undefined {
   if (pathname === "/") return "/";
@@ -150,7 +148,7 @@ function getActiveNavHref(pathname: string): string | undefined {
 
 function pillItemClass(isActive: boolean, extra?: string) {
   return cn(
-    "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-[0.875rem] whitespace-nowrap transition-colors outline-none",
+    "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 lg:px-3 text-[0.875rem] whitespace-nowrap transition-colors outline-none",
     isActive
       ? "bg-sun text-ink font-medium hover:bg-sun focus:bg-sun data-popup-open:bg-sun data-popup-open:hover:bg-sun data-open:bg-sun data-open:hover:bg-sun data-open:focus:bg-sun"
       : "bg-transparent text-ink-soft font-normal hover:bg-ink/5 hover:text-ink focus:bg-ink/5 focus:text-ink data-popup-open:bg-ink/5 data-popup-open:text-ink data-popup-open:hover:bg-ink/5 data-open:bg-ink/5 data-open:text-ink data-open:hover:bg-ink/5 data-open:focus:bg-ink/5",
@@ -179,7 +177,7 @@ function MenuCardLink({
       )}
     >
       <div className="flex w-full items-center gap-1.5 text-xs font-semibold text-ink">
-        <Icon className="size-3.5 shrink-0 text-ink-soft" aria-hidden />
+        <Icon className="size-3.5 shrink-0 text-ink-soft" />
         <span>{item.label}</span>
         {item.badge ? (
           <Badge
@@ -208,37 +206,37 @@ function NavLinksStatic({
   active?: string;
   studyCount?: number;
 }) {
-  const learnActive = LEARN_ITEMS.some((item) => item.href === active);
   const practiceActive = PRACTICE_ITEMS.some((item) => item.href === active);
-  const notebookActive = active === NOTEBOOK_LINK.href;
   const studyActive = active === STUDY_LINK.href;
 
   return (
     <NavigationMenu align="start" className="flex-none">
       <NavigationMenuList className="gap-0.5">
-        <NavigationMenuItem>
-          <NavigationMenuTrigger className={pillItemClass(learnActive)}>
-            Learn
-          </NavigationMenuTrigger>
-          <NavigationMenuContent className="w-[430px] max-w-[calc(100vw-2rem)] p-2">
-            <div className="grid grid-cols-2 gap-1">
-              {LEARN_ITEMS.map((item) => (
-                <MenuCardLink
-                  key={item.href}
-                  item={item}
-                  isActive={active === item.href}
-                />
-              ))}
-            </div>
-          </NavigationMenuContent>
-        </NavigationMenuItem>
+        {PRIMARY_LINKS.map((item) => {
+          const isActive = active === item.href;
+          return (
+            <NavigationMenuItem key={item.href}>
+              <NavigationMenuLink
+                render={
+                  <Link
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                  />
+                }
+                className={pillItemClass(isActive)}
+              >
+                <span>{item.label}</span>
+              </NavigationMenuLink>
+            </NavigationMenuItem>
+          );
+        })}
 
         <NavigationMenuItem>
           <NavigationMenuTrigger className={pillItemClass(practiceActive)}>
             Practice
           </NavigationMenuTrigger>
-          <NavigationMenuContent className="w-[290px] max-w-[calc(100vw-2rem)] p-2">
-            <div className="flex flex-col gap-0.5">
+          <NavigationMenuContent className="w-[430px] max-w-[calc(100vw-2rem)] p-2">
+            <div className="grid grid-cols-2 gap-1">
               {PRACTICE_ITEMS.map((item) => (
                 <MenuCardLink
                   key={item.href}
@@ -248,21 +246,6 @@ function NavLinksStatic({
               ))}
             </div>
           </NavigationMenuContent>
-        </NavigationMenuItem>
-
-        <NavigationMenuItem>
-          <NavigationMenuLink
-            render={
-              <Link
-                href={NOTEBOOK_LINK.href}
-                aria-current={notebookActive ? "page" : undefined}
-              />
-            }
-            className={pillItemClass(notebookActive)}
-          >
-            <NotebookLmIcon className="size-3.5" />
-            <span>{NOTEBOOK_LINK.label}</span>
-          </NavigationMenuLink>
         </NavigationMenuItem>
 
         <NavigationMenuItem>
@@ -343,150 +326,26 @@ function NavSearchButton() {
   );
 }
 
-function NavGoogleAuth() {
-  const { loading, configured, connected, user, signIn, signOut } =
-    useGoogleNotebook();
-  const studyCount = useStudyCount();
-
-  if (loading || !configured) return null;
-
-  if (connected && user) {
-    const firstName = user.name.split(/\s+/)[0] || user.email.split("@")[0];
-    const initial = (user.name[0] || user.email[0] || "G").toUpperCase();
-
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={`Account menu for ${user.name}`}
-          title={`NotebookLM connected as ${user.email}`}
-          className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors outline-none hover:bg-ink/5"
-        >
-          <Avatar size="sm" className="size-7 overflow-visible">
-            {user.picture ? (
-              <AvatarImage
-                src={user.picture}
-                alt={user.name}
-                referrerPolicy="no-referrer"
-              />
-            ) : null}
-            <AvatarFallback className="bg-sun-wash text-[11px] font-semibold text-ink">
-              {initial}
-            </AvatarFallback>
-            <AvatarBadge className="size-2 bg-[color:var(--right)] ring-2 ring-paper-raised" />
-          </Avatar>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          sideOffset={10}
-          className="w-60 rounded-2xl border border-line bg-paper-raised p-1.5 text-ink-body shadow-[var(--shadow-float)] ring-0"
-        >
-          <div className="px-2.5 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs font-semibold text-ink">
-                {firstName}
-              </span>
-              <Badge className="h-4 bg-right-wash px-1.5 text-[10px] font-medium text-[color:var(--right)]">
-                Connected
-              </Badge>
-            </div>
-            <div className="mt-0.5 truncate text-[11px] text-ink-faint">
-              {user.email}
-            </div>
-          </div>
-          <DropdownMenuSeparator className="my-1 bg-line" />
-          <DropdownMenuItem
-            render={<Link href="/notebook" />}
-            className="cursor-pointer rounded-xl px-2.5 py-2 text-xs text-ink focus:bg-ink/5 focus:text-ink"
-          >
-            <NotebookLmIcon className="size-3.5" />
-            <span>NotebookLM Studio</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={<Link href="/study" />}
-            className="cursor-pointer justify-between rounded-xl px-2.5 py-2 text-xs text-ink focus:bg-ink/5 focus:text-ink"
-          >
-            <span>Study Desk</span>
-            {studyCount > 0 ? (
-              <Badge className="h-4 min-w-4 bg-sun-wash px-1 text-[10px] font-medium tabular-nums text-ink">
-                {studyCount}
-              </Badge>
-            ) : null}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator className="my-1 bg-line" />
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => void signOut()}
-            className="cursor-pointer rounded-xl px-2.5 py-2 text-xs"
-          >
-            <LogOut className="size-3.5" />
-            <span>Disconnect Google</span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  }
-
+function NavGitHubLink() {
   return (
-    <button
-      type="button"
-      onClick={() => signIn()}
-      title="Sign in with Google to connect NotebookLM"
-      className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-paper-raised/80 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-paper-raised"
-    >
-      <GoogleIcon className="size-3.5" />
-      <span>Sign in</span>
-    </button>
-  );
-}
-
-function MobileGoogleAuth() {
-  const { loading, configured, connected, user, signIn, signOut } =
-    useGoogleNotebook();
-  if (loading || !configured) return null;
-
-  if (connected && user) {
-    return (
-      <div className="mt-2 space-y-2 border-t border-line pt-3 text-xs">
-        <div className="px-2">
-          <div className="truncate font-medium text-ink">{user.name}</div>
-          <div className="truncate text-[11px] text-ink-faint">{user.email}</div>
-        </div>
-        <SheetClose
-          render={
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "w-full cursor-pointer justify-start rounded-full text-ink-soft"
-              )}
-            />
-          }
-        >
-          Disconnect Google NotebookLM
-        </SheetClose>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-2 border-t border-line pt-3">
-      <SheetClose
+    <Tooltip>
+      <TooltipTrigger
         render={
-          <button
-            type="button"
-            onClick={() => signIn()}
-            className={cn(
-              buttonVariants({ variant: "outline", size: "sm" }),
-              "w-full cursor-pointer justify-start gap-2 rounded-full"
-            )}
+          <a
+            href={AUTHOR.repoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="C++ Atlas on GitHub"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
           />
         }
       >
-        <GoogleIcon className="size-3.5" />
-        <span>Sign in with Google</span>
-      </SheetClose>
-    </div>
+        <GitHubIcon className="size-4" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={8}>
+        Open source on GitHub
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -496,25 +355,38 @@ function MobileSheetLink({
   isActive,
   icon,
   badge,
+  external = false,
 }: {
   href: string;
   label: string;
   isActive: boolean;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
   badge?: string | number;
+  external?: boolean;
 }) {
+  const linkClass = cn(
+    buttonVariants({ variant: "ghost" }),
+    "justify-start gap-2 rounded-full",
+    isActive && "bg-sun text-ink font-medium hover:bg-sun"
+  );
+
   return (
     <SheetClose
       render={
-        <Link
-          href={href}
-          aria-current={isActive ? "page" : undefined}
-          className={cn(
-            buttonVariants({ variant: "ghost" }),
-            "justify-start gap-2 rounded-full",
-            isActive && "bg-sun text-ink font-medium hover:bg-sun"
-          )}
-        />
+        external ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={linkClass}
+          />
+        ) : (
+          <Link
+            href={href}
+            aria-current={isActive ? "page" : undefined}
+            className={linkClass}
+          />
+        )
       }
     >
       {icon}
@@ -543,20 +415,8 @@ function MobileSheetLinksStatic({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <MobileSheetLink
-          href="/"
-          label="Home"
-          isActive={active === "/"}
-        />
-      </div>
-
-      <Separator className="bg-line" />
-
-      <div className="flex flex-col gap-1">
-        <div className="px-3 pb-0.5 text-[11px] font-medium text-ink-faint">
-          Learn
-        </div>
-        {LEARN_ITEMS.map((item) => {
+        <MobileSheetLink href="/" label="Home" isActive={active === "/"} />
+        {PRIMARY_LINKS.map((item) => {
           const Icon = item.icon;
           return (
             <MobileSheetLink
@@ -564,10 +424,16 @@ function MobileSheetLinksStatic({
               href={item.href}
               label={item.label}
               isActive={active === item.href}
-              icon={<Icon className="size-4" aria-hidden />}
+              icon={<Icon className="size-4" />}
             />
           );
         })}
+        <MobileSheetLink
+          href={STUDY_LINK.href}
+          label={STUDY_LINK.label}
+          isActive={active === STUDY_LINK.href}
+          badge={studyCount > 0 ? studyCount : undefined}
+        />
       </div>
 
       <Separator className="bg-line" />
@@ -584,7 +450,7 @@ function MobileSheetLinksStatic({
               href={item.href}
               label={item.label}
               isActive={active === item.href}
-              icon={<Icon className="size-4" aria-hidden />}
+              icon={<Icon className="size-4" />}
               badge={item.badge}
             />
           );
@@ -595,19 +461,20 @@ function MobileSheetLinksStatic({
 
       <div className="flex flex-col gap-1">
         <div className="px-3 pb-0.5 text-[11px] font-medium text-ink-faint">
-          Workspace
+          Project
         </div>
         <MobileSheetLink
-          href={NOTEBOOK_LINK.href}
-          label={NOTEBOOK_LINK.label}
-          isActive={active === NOTEBOOK_LINK.href}
-          icon={<NotebookLmIcon className="size-4" />}
+          href={ABOUT_LINK.href}
+          label={ABOUT_LINK.label}
+          isActive={active === ABOUT_LINK.href}
+          icon={<Info className="size-4" aria-hidden />}
         />
         <MobileSheetLink
-          href={STUDY_LINK.href}
-          label={STUDY_LINK.label}
-          isActive={active === STUDY_LINK.href}
-          badge={studyCount > 0 ? studyCount : undefined}
+          href={AUTHOR.repoUrl}
+          label="GitHub"
+          isActive={false}
+          icon={<GitHubIcon className="size-4" />}
+          external
         />
       </div>
     </div>
@@ -652,7 +519,7 @@ export function Navbar() {
             className="mx-1 h-5 self-center bg-line"
           />
           <NavSearchButton />
-          <NavGoogleAuth />
+          <NavGitHubLink />
           <Tooltip>
             <TooltipTrigger render={<span className="inline-flex" />}>
               <ThemeToggle />
@@ -696,7 +563,6 @@ export function Navbar() {
                 <Suspense fallback={<MobileSheetLinksStatic />}>
                   <MobileSheetLinks />
                 </Suspense>
-                <MobileGoogleAuth />
               </div>
             </SheetContent>
           </Sheet>

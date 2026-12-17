@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { OG_FONTS, OG_SIZE, OgBrand, OgByteStrip, OgCanvas } from "@/lib/og";
+import { OG, OG_FONTS, OG_SIZE, OgBrand, OgByteStrip, OgCanvas } from "@/lib/og";
 import { SITE } from "@/lib/site";
 
 function clampText(
@@ -57,9 +57,10 @@ export async function GET(request: Request) {
             <div
               style={{
                 display: "flex",
-                fontSize: 24,
+                fontSize: 22,
+                fontWeight: 600,
                 letterSpacing: "-0.01em",
-                color: "rgba(0, 0, 0, 0.74)",
+                color: OG.sun,
               }}
             >
               {kicker}
@@ -74,6 +75,7 @@ export async function GET(request: Request) {
               lineHeight: 1.02,
               letterSpacing: "-0.035em",
               maxWidth: 1020,
+              color: OG.ink,
             }}
           >
             {title}
@@ -90,12 +92,14 @@ export async function GET(request: Request) {
             <div
               style={{
                 display: "flex",
-                backgroundColor: "#ffffff",
+                backgroundColor: OG.surfaceRaised,
+                border: `1.5px solid ${OG.border}`,
                 borderRadius: 10,
                 padding: "9px 16px",
                 fontFamily: "JetBrains Mono",
                 fontSize: 20,
-                boxShadow: "0 10px 24px -12px rgba(110, 70, 0, 0.5)",
+                color: OG.ink,
+                boxShadow: "0 12px 28px -12px rgba(0, 4, 16, 0.8)",
               }}
             >
               {meta}
@@ -104,7 +108,7 @@ export async function GET(request: Request) {
               style={{
                 display: "flex",
                 fontSize: 22,
-                color: "rgba(0, 0, 0, 0.68)",
+                color: OG.inkSoft,
               }}
             >
               {footerNote}
