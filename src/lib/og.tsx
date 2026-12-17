@@ -10,21 +10,17 @@ import type { CSSProperties, ReactNode } from "react";
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 
 export const OG = {
-  canvas: "#0c1220",
-  surface: "#141c2e",
-  surfaceRaised: "#162036",
-  border: "rgba(160, 190, 255, 0.22)",
-  ink: "#f4f7fd",
-  inkSoft: "rgba(214, 225, 246, 0.78)",
-  inkFaint: "rgba(214, 225, 246, 0.6)",
+  ink: "#000000",
+  inkSoft: "rgba(0, 0, 0, 0.68)",
+  inkFaint: "rgba(0, 0, 0, 0.56)",
   paper: "#fbfaf6",
-  sunk: "rgba(160, 190, 255, 0.08)",
+  sunk: "#f3f1e9",
   sun: "#ffc93a",
-  sky: "#8fb8f5",
-  leaf: "#6fd6a4",
-  codeInk: "#e3e9f6",
-  codeBlue: "#8fb8f5",
-  codeSoft: "#9aa5bd",
+  sky: "#cfe0f3",
+  leaf: "#cfe8d6",
+  codeInk: "#262626",
+  codeBlue: "#2c5684",
+  codeSoft: "#6b6b6b",
 } as const;
 
 const FONT_DIR = join(process.cwd(), "src", "assets", "fonts");
@@ -45,7 +41,7 @@ export const OG_FONTS = [
   { name: "JetBrains Mono", data: mono, style: "normal" as const, weight: 500 as const },
 ];
 
-/** The night-navy drafting canvas with a 48px hairline grid and faint warm focus. */
+/** The sunlit ground: the hero's yellow with a paler patch where the light lands. */
 export function OgCanvas({ children }: { children: ReactNode }) {
   return (
     <div
@@ -57,21 +53,11 @@ export function OgCanvas({ children }: { children: ReactNode }) {
         fontFamily: "Instrument Sans",
         fontWeight: 500,
         color: OG.ink,
-        backgroundColor: OG.canvas,
+        backgroundColor: OG.sun,
         backgroundImage:
-          "linear-gradient(to right, rgba(160, 190, 255, 0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(160, 190, 255, 0.07) 1px, transparent 1px)",
-        backgroundSize: "48px 48px",
+          "radial-gradient(circle at 18% 0%, #fff6d6 0%, rgba(255, 246, 214, 0) 58%), linear-gradient(180deg, #ffe08a 0%, #ffc93a 60%, #ffbd1f 100%)",
       }}
     >
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          backgroundImage:
-            "radial-gradient(circle at 20% 0%, rgba(255, 201, 58, 0.11) 0%, rgba(12, 18, 32, 0) 56%)",
-        }}
-      />
       {children}
     </div>
   );
@@ -81,25 +67,41 @@ export function OgBrand({ name }: { name: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
       <svg viewBox="0 0 32 32" width={40} height={40}>
-        <circle cx="16" cy="16" r="16" fill="#24304d" />
-        <path
-          d="M16 5.5V26.5M5.5 16H26.5"
-          stroke="#FBFAF6"
-          strokeOpacity="0.28"
-          strokeWidth="1.1"
-          strokeLinecap="round"
+        <rect
+          x="0.5"
+          y="0.5"
+          width="31"
+          height="31"
+          rx="6.5"
+          fill="#0c1220"
+          stroke="#1e2b45"
+          strokeWidth="0.75"
         />
-        <circle
-          cx="16"
-          cy="16"
-          r="8.5"
+        <rect x="3.0" y="16.8" width="3.1" height="3.1" rx="0.7" fill="#FFC93A" />
+        <path
           fill="none"
           stroke="#FBFAF6"
-          strokeOpacity="0.82"
-          strokeWidth="1.4"
+          strokeWidth="2.15"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12.25 11.7 C11.9 10.85 11.15 10.45 10.25 10.45 C9.0 10.45 8.4 11.25 8.4 12.75 V16.65 C8.4 18.15 9.0 18.95 10.25 18.95 C11.15 18.95 11.9 18.55 12.25 17.7"
         />
-        <circle cx="16" cy="16" r="1.4" fill="#FBFAF6" />
-        <circle cx="21.5" cy="10.5" r="3.2" fill="#FFC93A" />
+        <path
+          fill="none"
+          stroke="#FBFAF6"
+          strokeWidth="2.15"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M16.0 10.45 V23.65 M16.0 12.25 C16.5 10.95 17.35 10.45 18.45 10.45 C19.65 10.45 20.25 11.25 20.25 12.75 V16.65 C20.25 18.15 19.65 18.95 18.45 18.95 C17.35 18.95 16.5 18.45 16.0 17.15"
+        />
+        <path
+          fill="none"
+          stroke="#FBFAF6"
+          strokeWidth="2.15"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M24.0 10.45 V23.65 M24.0 12.25 C24.5 10.95 25.35 10.45 26.45 10.45 C27.65 10.45 28.25 11.25 28.25 12.75 V16.65 C28.25 18.15 27.65 18.95 26.45 18.95 C25.35 18.95 24.5 18.45 24.0 17.15"
+        />
       </svg>
       <div
         style={{
@@ -155,8 +157,8 @@ export function OgByteStrip({
               overflow: "hidden",
               backgroundColor: field.fill,
               border: field.pad
-                ? "1.5px dashed rgba(160, 190, 255, 0.36)"
-                : "1.5px solid rgba(12, 18, 32, 0.85)",
+                ? "1.5px dashed rgba(0, 0, 0, 0.3)"
+                : "1.5px solid rgba(0, 0, 0, 0.8)",
             }}
           >
             {Array.from({ length: field.bytes }, (_, b) => (
@@ -166,12 +168,7 @@ export function OgByteStrip({
                   display: "flex",
                   width: cell,
                   height: "100%",
-                  borderLeft:
-                    b === 0
-                      ? "none"
-                      : field.pad
-                        ? "1px solid rgba(160, 190, 255, 0.16)"
-                        : "1px solid rgba(12, 18, 32, 0.22)",
+                  borderLeft: b === 0 ? "none" : "1px solid rgba(0, 0, 0, 0.16)",
                 }}
               />
             ))}
@@ -181,7 +178,7 @@ export function OgByteStrip({
               style={{
                 display: "flex",
                 fontSize: 15,
-                color: field.pad ? OG.inkFaint : OG.ink,
+                color: field.pad ? "rgba(0, 0, 0, 0.45)" : OG.ink,
               }}
             >
               {field.label}

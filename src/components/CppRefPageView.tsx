@@ -8,6 +8,7 @@ import { PageAiHeaderBar, PageAiRailWidget } from "@/components/PageAiActions";
 import { QuizModule } from "@/components/QuizModule";
 import { ReferenceViews } from "@/components/ReferenceViews";
 import { SectionRail } from "@/components/SectionRail";
+import { SunlitHeader } from "@/components/SunlitHeader";
 import { TrackProgressCount } from "@/components/TrackProgressCount";
 import { UniversalPageAtlas } from "@/components/UniversalPageAtlas";
 import { getCompanionForPath } from "@/data/companions";
@@ -131,15 +132,24 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
     },
   ];
 
+  const hasHeadings = page.headings.length > 0;
+
   const readPanel = (
-    <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_15rem] xl:gap-12">
-      <aside className="hidden lg:block">
-        {page.headings.length > 0 ? (
+    <div
+      className={cn(
+        "mx-auto grid max-w-7xl gap-12 px-4 sm:px-6",
+        hasHeadings
+          ? "lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_15rem] xl:gap-12"
+          : "xl:grid-cols-[minmax(0,1fr)_15rem] xl:gap-12"
+      )}
+    >
+      {hasHeadings ? (
+        <aside className="hidden lg:block">
           <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto overscroll-contain px-1 pt-1.5 pb-6">
             <SectionRail headings={page.headings} label="On this page" />
           </div>
-        ) : null}
-      </aside>
+        </aside>
+      ) : null}
 
       <div className="min-w-0 space-y-12">
         {companion ? (
@@ -259,7 +269,14 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
         />
       </div>
 
-      <aside className="space-y-10 text-sm lg:col-start-2 xl:col-start-3 xl:row-start-1">
+      <aside
+        className={cn(
+          "space-y-10 text-sm",
+          hasHeadings
+            ? "lg:col-start-2 xl:col-start-3 xl:row-start-1"
+            : "xl:col-start-2 xl:row-start-1"
+        )}
+      >
         <div className="space-y-10 xl:sticky xl:top-28 xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1.5 xl:pt-1.5 xl:pb-6">
           {studyTopics.length > 0 ? (
             <div className="space-y-2.5 border-b border-line pb-6">
@@ -431,7 +448,7 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
   return (
     <>
       <JsonLd data={jsonLd} />
-      <header className="mx-auto max-w-7xl px-4 pt-28 pb-10 sm:px-6 sm:pt-36">
+      <SunlitHeader maxWidth="7xl" compact className="mb-6 sm:mb-8">
         <nav aria-label="Breadcrumb">
           <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-soft">
             <li>
@@ -511,7 +528,7 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
           {page.domain ? (
             <Link
               href={`/explore?lang=${page.lang}&domain=${encodeURIComponent(page.domain)}`}
-              className="rounded-[var(--radius-chip)] bg-sun-wash px-2.5 py-0.5 text-xs font-medium text-ink hover:brightness-95"
+              className="rounded-[var(--radius-chip)] border border-line bg-sun-wash px-2.5 py-0.5 text-xs font-medium text-ink hover:brightness-95"
             >
               {page.domain}
             </Link>
@@ -560,7 +577,7 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
         <div className="mt-4">
           <PageAiHeaderBar context={aiContext} />
         </div>
-      </header>
+      </SunlitHeader>
 
       <ReferenceViews
         read={readPanel}

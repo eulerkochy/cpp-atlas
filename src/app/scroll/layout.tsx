@@ -3,7 +3,7 @@ import { buildOgImageUrl, SITE } from "@/lib/site";
 import "@/components/scroll/scroll.css";
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#0c1220",
   colorScheme: "dark",
 };
 
@@ -53,7 +53,7 @@ export default function ScrollLayout({
   return (
     <div
       data-scroll-viewport=""
-      className="scroll-viewport-root fixed inset-0 z-10 h-dvh w-screen overflow-hidden bg-black text-white"
+      className="scroll-viewport-root fixed inset-0 z-10 h-dvh w-screen overflow-hidden bg-[#0c1220] text-[#f4f7fd]"
     >
       {children}
     </div>

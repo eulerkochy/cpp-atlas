@@ -183,7 +183,7 @@ export function HomeBuildWorkbench({
               {isSelected ? (
                 <span
                   aria-hidden
-                  className="absolute inset-y-0 left-0 w-1 bg-[#ffc93a]"
+                  className="absolute inset-y-0 left-0 w-1 bg-sun"
                 />
               ) : null}
               <span className="min-w-0 truncate font-display text-[1.02rem] font-[480] tracking-[-0.015em] text-ink">

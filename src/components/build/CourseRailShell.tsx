@@ -99,7 +99,7 @@ function CourseRailBody({
               className={cn(
                 "group flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[0.84rem] leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
                 activeStageSlug === "setup"
-                  ? "border border-line bg-paper-raised font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
+                  ? "border border-line-strong bg-paper-raised font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
                   : "border border-transparent text-ink-soft hover:bg-ink/[0.04] hover:text-ink"
               )}
             >
@@ -109,7 +109,7 @@ function CourseRailBody({
                   hydrated && done.has(`${challenge.slug}/setup`)
                     ? "bg-[color:var(--right)] text-paper dark:text-[#07150f]"
                     : activeStageSlug === "setup"
-                      ? "border-2 border-ink bg-paper-raised text-ink"
+                      ? "bg-sun font-semibold text-[color:var(--on-sun)]"
                       : "border border-line-strong text-ink-soft group-hover:border-ink/45 group-hover:text-ink"
                 )}
               >
@@ -130,7 +130,7 @@ function CourseRailBody({
                   className={cn(
                     "group flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[0.84rem] leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
                     isActive
-                      ? "border border-line bg-paper-raised font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
+                      ? "border border-line-strong bg-paper-raised font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.06)]"
                       : "border border-transparent text-ink-soft hover:bg-ink/[0.04] hover:text-ink"
                   )}
                 >
@@ -140,7 +140,7 @@ function CourseRailBody({
                       isDone
                         ? "bg-[color:var(--right)] font-semibold text-paper dark:text-[#07150f]"
                         : isActive
-                          ? "border-2 border-ink bg-paper-raised font-semibold text-ink"
+                          ? "bg-sun font-semibold text-[color:var(--on-sun)]"
                           : "border border-line-strong text-ink-soft group-hover:border-ink/45 group-hover:text-ink"
                     )}
                   >
@@ -217,7 +217,7 @@ export function CourseRailShell({
 
   return (
     <div className="min-h-screen bg-paper text-ink-body">
-      <header className="sticky top-0 z-30 flex h-13 items-center justify-between gap-2 border-b border-line bg-paper/95 px-3 backdrop-blur-md sm:gap-3 sm:px-5">
+      <header className="sticky top-0 z-30 flex h-13 items-center justify-between gap-2 border-t-2 border-t-[color:var(--sun)] border-b border-line bg-paper/95 px-3 backdrop-blur-md sm:gap-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Sheet open={mobileRailOpen} onOpenChange={setMobileRailOpen}>
             <SheetTrigger

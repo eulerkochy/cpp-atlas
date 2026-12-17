@@ -82,43 +82,51 @@ export default async function ChallengePage({ params }: { params: Params }) {
       <JsonLd data={jsonLd} />
       <ChallengeOverviewRail challenge={railChallenge} prerequisites={challenge.prerequisites}>
         <div className="space-y-10">
-          <header className="space-y-5">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-soft">
-              <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper-raised px-2 py-0.5 font-mono text-ink">
-                {challenge.standard}
-              </span>
-              <span className="tabular-nums">{challenge.stages.length} stages</span>
-              <span>·</span>
-              <span>Template repo</span>
-              <StageDoneCount ids={stageIds} />
-            </div>
+          <div className="space-y-5">
+            <header className="sunlight sunlight-banner relative isolate overflow-hidden rounded-[var(--radius-window)] border border-line p-6 sm:p-8">
+              <div
+                aria-hidden
+                className="dapple pointer-events-none absolute top-[-6rem] right-[-5rem] h-[16rem] w-[22rem] opacity-25"
+              />
+              <div className="relative z-10 space-y-5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-soft">
+                  <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper-raised px-2 py-0.5 font-mono text-ink">
+                    {challenge.standard}
+                  </span>
+                  <span className="tabular-nums">{challenge.stages.length} stages</span>
+                  <span>·</span>
+                  <span>Template repo</span>
+                  <StageDoneCount ids={stageIds} />
+                </div>
 
-            <h1 className="max-w-[24ch] font-display text-[clamp(2rem,4.2vw,2.85rem)] leading-[1.06] font-[500] tracking-[-0.03em] text-ink text-balance">
-              {challenge.title}
-            </h1>
+                <h1 className="max-w-[24ch] font-display text-[clamp(2rem,4.2vw,2.85rem)] leading-[1.06] font-[500] tracking-[-0.03em] text-ink text-balance">
+                  {challenge.title}
+                </h1>
 
-            <p className="max-w-[62ch] text-[1.06rem] leading-relaxed text-ink-soft">
-              {challenge.description}
-            </p>
+                <p className="max-w-[62ch] text-[1.06rem] leading-relaxed text-ink-soft">
+                  {challenge.description}
+                </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href={challenge.repoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonVariants({ size: "lg" })}
-              >
-                Use the template
-                <ExternalLink className="size-4" aria-hidden />
-              </a>
-              <Link
-                href={`/build/${challenge.slug}/setup`}
-                className={buttonVariants({ size: "lg", variant: "outline" })}
-              >
-                Start with setup
-                <ArrowRight className="size-4" aria-hidden />
-              </Link>
-            </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <a
+                    href={challenge.repoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonVariants({ size: "lg" })}
+                  >
+                    Use the template
+                    <ExternalLink className="size-4" aria-hidden />
+                  </a>
+                  <Link
+                    href={`/build/${challenge.slug}/setup`}
+                    className={buttonVariants({ size: "lg", variant: "outline" })}
+                  >
+                    Start with setup
+                    <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                </div>
+              </div>
+            </header>
 
             <Link
               href={`/build/${challenge.slug}/setup`}
@@ -139,7 +147,7 @@ export default async function ChallengePage({ params }: { params: Params }) {
               </span>
               <ArrowRight className="mt-1 size-4 shrink-0 text-ink-soft transition-transform group-hover:translate-x-0.5" aria-hidden />
             </Link>
-          </header>
+          </div>
 
           {challenge.slug === "chess" ? <ChessWorkbench /> : null}
 

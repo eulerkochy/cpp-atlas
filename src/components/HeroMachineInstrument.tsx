@@ -32,8 +32,8 @@ interface StructField {
   name: string;
   size: number;
   align: number;
-  color: string;
-  labelColor: string;
+  dotClass: string;
+  cellClass: string;
 }
 
 const ORIGINAL_FIELDS: StructField[] = [
@@ -43,8 +43,8 @@ const ORIGINAL_FIELDS: StructField[] = [
     name: "tag",
     size: 1,
     align: 1,
-    color: "#ffc93a",
-    labelColor: "#0c1220",
+    dotClass: "bg-sun",
+    cellClass: "border-ink/25 bg-sun text-[color:var(--on-sun)]",
   },
   {
     id: "id",
@@ -52,8 +52,9 @@ const ORIGINAL_FIELDS: StructField[] = [
     name: "id",
     size: 4,
     align: 4,
-    color: "#8fb8f5",
-    labelColor: "#0c1220",
+    dotClass: "bg-[#2c5684] dark:bg-[#8fb8f5]",
+    cellClass:
+      "border-[#2c5684]/35 bg-sky-wash text-ink dark:border-[#8fb8f5]/45 dark:bg-[#8fb8f5] dark:text-[#0c1220]",
   },
   {
     id: "len",
@@ -61,8 +62,9 @@ const ORIGINAL_FIELDS: StructField[] = [
     name: "len",
     size: 2,
     align: 2,
-    color: "#6fd6a4",
-    labelColor: "#0c1220",
+    dotClass: "bg-[var(--right)] dark:bg-[#6fd6a4]",
+    cellClass:
+      "border-[color:var(--right)]/35 bg-right-wash text-ink dark:border-[#6fd6a4]/45 dark:bg-[#6fd6a4] dark:text-[#0c1220]",
   },
 ];
 
@@ -174,19 +176,20 @@ function MemoryLayoutPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.3fr)]">
         {/* Left: Interactive struct Packet field ordering */}
-        <div className="space-y-3 rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)] p-4 sm:p-5">
+        <div className="space-y-3 rounded-xl border border-line bg-paper p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-sm font-medium text-[var(--instrument-ink,#f4f7fd)]">
-              <span className="text-[#8fb8f5]">struct</span> Packet {"{"}
+            <span className="font-mono text-sm font-medium text-ink">
+              <span className="text-[color:var(--code-blue)]">struct</span>{" "}
+              Packet {"{"}
             </span>
             <div className="flex items-center gap-2">
               {!isPacked ? (
                 <button
                   type="button"
                   onClick={packByAlignment}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#ffc93a] px-3 py-1 text-xs font-semibold text-[#0c1220] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffc93a]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-sun px-3 py-1 text-xs font-semibold text-[color:var(--on-sun)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   <Sparkles className="size-3" aria-hidden />
                   Pack by alignment
@@ -196,7 +199,7 @@ function MemoryLayoutPanel() {
                 <button
                   type="button"
                   onClick={resetOriginal}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--instrument-border,rgb(160_190_255/0.22))] px-2.5 py-1 text-xs text-[var(--instrument-soft,#9aa5bd)] transition-colors hover:text-[var(--instrument-ink,#f4f7fd)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffc93a]"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line-strong px-2.5 py-1 text-xs text-ink-soft transition-colors hover:border-ink hover:text-ink"
                 >
                   <RotateCcw className="size-3" aria-hidden />
                   Reset original
@@ -209,25 +212,26 @@ function MemoryLayoutPanel() {
             {layout.placements.map(({ field, offset, leadPad }, idx) => (
               <li
                 key={field.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--instrument-border,rgb(160_190_255/0.14))] bg-[var(--instrument-bg,#0f1626)] px-3 py-2.5"
+                className="flex items-center justify-between gap-3 rounded-lg border border-line bg-paper-raised px-3 py-2.5"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
                     aria-hidden
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: field.color }}
+                    className={cn("size-2.5 shrink-0 rounded-full", field.dotClass)}
                   />
                   <div className="min-w-0">
-                    <div className="font-mono text-sm text-[var(--instrument-ink,#f4f7fd)]">
-                      <span className="text-[#8fb8f5]">{field.type}</span>{" "}
+                    <div className="font-mono text-sm text-ink">
+                      <span className="text-[color:var(--code-blue)]">
+                        {field.type}
+                      </span>{" "}
                       <span>{field.name};</span>
                     </div>
-                    <div className="flex flex-wrap gap-x-2.5 font-mono text-[11px] text-[var(--instrument-soft,#9aa5bd)]">
+                    <div className="flex flex-wrap gap-x-2.5 font-mono text-[11px] text-ink-soft">
                       <span>offset {formatHexOffset(offset)}</span>
                       <span>size {field.size}B</span>
                       <span>align {field.align}B</span>
                       {leadPad > 0 ? (
-                        <span className="text-[#ff9a8a]">
+                        <span className="text-wrong">
                           +{leadPad}B pad before
                         </span>
                       ) : null}
@@ -241,7 +245,7 @@ function MemoryLayoutPanel() {
                     onClick={() => moveField(idx, -1)}
                     disabled={idx === 0}
                     aria-label={`Move ${field.name} up`}
-                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-[var(--instrument-border,rgb(160_190_255/0.2))] text-[var(--instrument-soft,#9aa5bd)] transition-colors hover:border-[#ffc93a]/60 hover:text-[var(--instrument-ink,#f4f7fd)] disabled:cursor-not-allowed disabled:opacity-30"
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-line text-ink-soft transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     <ArrowUp className="size-3.5" aria-hidden />
                   </button>
@@ -250,7 +254,7 @@ function MemoryLayoutPanel() {
                     onClick={() => moveField(idx, 1)}
                     disabled={idx === fields.length - 1}
                     aria-label={`Move ${field.name} down`}
-                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-[var(--instrument-border,rgb(160_190_255/0.2))] text-[var(--instrument-soft,#9aa5bd)] transition-colors hover:border-[#ffc93a]/60 hover:text-[var(--instrument-ink,#f4f7fd)] disabled:cursor-not-allowed disabled:opacity-30"
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-line text-ink-soft transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     <ArrowDown className="size-3.5" aria-hidden />
                   </button>
@@ -259,19 +263,17 @@ function MemoryLayoutPanel() {
             ))}
           </ul>
 
-          <div className="font-mono text-sm text-[var(--instrument-soft,#9aa5bd)]">
-            {"};"}
-          </div>
+          <div className="font-mono text-sm text-ink-soft">{"};"}</div>
         </div>
 
         {/* Right: Byte strip + live ABI metrics */}
-        <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)] p-4 sm:p-5">
+        <div className="flex flex-col justify-between gap-5 rounded-xl border border-line bg-paper p-4 sm:p-5">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium text-[var(--instrument-ink,#f4f7fd)]">
+              <span className="text-sm font-medium text-ink">
                 Byte layout ({layout.totalSize} bytes)
               </span>
-              <span className="font-mono text-xs text-[var(--instrument-soft,#9aa5bd)]">
+              <span className="font-mono text-xs text-ink-soft">
                 0x00 .. {formatHexOffset(layout.totalSize - 1)}
               </span>
             </div>
@@ -286,11 +288,10 @@ function MemoryLayoutPanel() {
                   <div
                     key={cell.offset}
                     role="listitem"
-                    className="flex flex-col justify-between rounded-lg px-2 py-2 font-mono transition-all"
-                    style={{
-                      backgroundColor: cell.field.color,
-                      color: cell.field.labelColor,
-                    }}
+                    className={cn(
+                      "flex flex-col justify-between rounded-lg border px-2 py-2 font-mono transition-all",
+                      cell.field.cellClass
+                    )}
                   >
                     <span className="text-[10px] opacity-75">
                       {formatHexOffset(cell.offset)}
@@ -304,7 +305,7 @@ function MemoryLayoutPanel() {
                     key={cell.offset}
                     role="listitem"
                     title={cell.reason}
-                    className="flex flex-col justify-between rounded-lg border border-dashed border-[#ff9a8a]/55 bg-[#ff9a8a]/10 px-2 py-2 font-mono text-[#ff9a8a]"
+                    className="flex flex-col justify-between rounded-lg border border-dashed border-line-strong bg-paper-sunk px-2 py-2 font-mono text-ink-faint"
                   >
                     <span className="text-[10px] opacity-80">
                       {formatHexOffset(cell.offset)}
@@ -315,21 +316,21 @@ function MemoryLayoutPanel() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--instrument-soft,#9aa5bd)]">
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-ink-soft">
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-[#ffc93a]" />
+                <span className="size-2.5 rounded-sm bg-sun" />
                 tag (1B)
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-[#8fb8f5]" />
+                <span className="size-2.5 rounded-sm bg-[#2c5684] dark:bg-[#8fb8f5]" />
                 id (4B)
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-[#6fd6a4]" />
+                <span className="size-2.5 rounded-sm bg-[var(--right)] dark:bg-[#6fd6a4]" />
                 len (2B)
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm border border-dashed border-[#ff9a8a]" />
+                <span className="size-2.5 rounded-sm border border-dashed border-line-strong bg-paper-sunk" />
                 padding ({layout.paddingBytes}B)
               </span>
             </div>
@@ -337,47 +338,49 @@ function MemoryLayoutPanel() {
 
           {/* 4 live ABI readout cells */}
           <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-lg border border-[var(--instrument-border,rgb(160_190_255/0.14))] bg-[var(--instrument-bg,#0f1626)] px-3 py-2.5">
-              <dt className="font-mono text-[11px] text-[var(--instrument-soft,#9aa5bd)]">
+            <div className="rounded-lg border border-line bg-paper-raised px-2.5 py-2">
+              <dt className="font-mono text-[10.5px] text-ink-soft">
                 sizeof(Packet)
               </dt>
               <dd
                 className={cn(
                   "mt-0.5 font-mono text-lg font-semibold tabular-nums",
-                  layout.totalSize === 8 ? "text-[#6fd6a4]" : "text-[#ffc93a]"
+                  layout.totalSize === 8
+                    ? "text-[color:var(--right)]"
+                    : "text-ink"
                 )}
               >
                 {layout.totalSize} B
               </dd>
             </div>
-            <div className="rounded-lg border border-[var(--instrument-border,rgb(160_190_255/0.14))] bg-[var(--instrument-bg,#0f1626)] px-3 py-2.5">
-              <dt className="font-mono text-[11px] text-[var(--instrument-soft,#9aa5bd)]">
+            <div className="rounded-lg border border-line bg-paper-raised px-2.5 py-2">
+              <dt className="font-mono text-[10.5px] text-ink-soft">
                 alignof(Packet)
               </dt>
-              <dd className="mt-0.5 font-mono text-lg font-semibold text-[var(--instrument-ink,#f4f7fd)] tabular-nums">
+              <dd className="mt-0.5 font-mono text-lg font-semibold text-ink tabular-nums">
                 {layout.maxAlign} B
               </dd>
             </div>
-            <div className="rounded-lg border border-[var(--instrument-border,rgb(160_190_255/0.14))] bg-[var(--instrument-bg,#0f1626)] px-3 py-2.5">
-              <dt className="font-mono text-[11px] text-[var(--instrument-soft,#9aa5bd)]">
+            <div className="rounded-lg border border-line bg-paper-raised px-2.5 py-2">
+              <dt className="font-mono text-[10.5px] text-ink-soft">
                 padding waste
               </dt>
               <dd
                 className={cn(
                   "mt-0.5 font-mono text-lg font-semibold tabular-nums",
                   layout.paddingBytes === 1
-                    ? "text-[#6fd6a4]"
-                    : "text-[#ff9a8a]"
+                    ? "text-[color:var(--right)]"
+                    : "text-wrong"
                 )}
               >
                 {layout.paddingBytes} B ({layout.wastedPct}%)
               </dd>
             </div>
-            <div className="rounded-lg border border-[var(--instrument-border,rgb(160_190_255/0.14))] bg-[var(--instrument-bg,#0f1626)] px-3 py-2.5">
-              <dt className="font-mono text-[11px] text-[var(--instrument-soft,#9aa5bd)]">
+            <div className="rounded-lg border border-line bg-paper-raised px-2.5 py-2">
+              <dt className="font-mono text-[10.5px] text-ink-soft">
                 per 64B line
               </dt>
-              <dd className="mt-0.5 font-mono text-lg font-semibold text-[var(--instrument-ink,#f4f7fd)] tabular-nums">
+              <dd className="mt-0.5 font-mono text-lg font-semibold text-ink tabular-nums">
                 {layout.perCacheLine} structs
               </dd>
             </div>
@@ -385,14 +388,14 @@ function MemoryLayoutPanel() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--instrument-border,rgb(160_190_255/0.14))] pt-4 text-sm">
-        <span className="text-[var(--instrument-soft,#9aa5bd)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">
+        <span className="text-ink-soft">
           Reorder fields or click Pack by alignment to eliminate internal
           padding.
         </span>
         <Link
           href="/topics/object-layout-and-alignment?view=debugger"
-          className="font-medium text-[#ffc93a] underline decoration-[#ffc93a]/50 underline-offset-4 hover:decoration-[#ffc93a]"
+          className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
         >
           Open full layout debugger
         </Link>
@@ -414,7 +417,11 @@ function SanitizerGraderPanel() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Stage 2 playthrough steps">
+      <div
+        className="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Stage 2 playthrough steps"
+      >
         {GRADER_STEPS.map((s, idx) => {
           const active = step === idx;
           return (
@@ -424,10 +431,10 @@ function SanitizerGraderPanel() {
               aria-pressed={active}
               onClick={() => setStep(idx as GraderStep)}
               className={cn(
-                "cursor-pointer rounded-full border px-3.5 py-1.5 font-mono text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffc93a]",
+                "cursor-pointer rounded-full border px-3.5 py-1.5 font-mono text-xs font-medium transition-colors",
                 active
-                  ? "border-[#ffc93a] bg-[#ffc93a] text-[#0c1220]"
-                  : "border-[var(--instrument-border,rgb(160_190_255/0.2))] bg-[var(--instrument-surface,#162036)] text-[var(--instrument-soft,#9aa5bd)] hover:text-[var(--instrument-ink,#f4f7fd)]"
+                  ? "border-ink bg-sun font-semibold text-[color:var(--on-sun)]"
+                  : "border-line bg-paper text-ink-soft hover:border-line-strong hover:text-ink"
               )}
             >
               {s.label}
@@ -438,14 +445,14 @@ function SanitizerGraderPanel() {
 
       {step === 0 ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
-          <div className="overflow-hidden rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)]">
-            <div className="flex items-center justify-between border-b border-[var(--instrument-border,rgb(160_190_255/0.14))] px-4 py-2.5 font-mono text-xs text-[var(--instrument-soft,#9aa5bd)]">
+          <div className="overflow-hidden rounded-xl border border-line bg-paper">
+            <div className="flex items-center justify-between border-b border-line px-4 py-2.5 font-mono text-xs text-ink-soft">
               <span>include/my/vector.hpp</span>
-              <span className="text-[#ffc93a]">Stage 2: push_back</span>
+              <span className="font-medium text-ink">Stage 2: push_back</span>
             </div>
-            <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[0.8rem] leading-[1.65] text-[var(--instrument-ink,#f4f7fd)]">
+            <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[0.8rem] leading-[1.65] text-ink">
               <code>
-                <span className="block text-[var(--instrument-soft,#9aa5bd)]">
+                <span className="block text-ink-soft">
                   {"void push_back(const T& value) {"}
                 </span>
                 <span className="block">{"  if (size_ == capacity_) {"}</span>
@@ -455,13 +462,13 @@ function SanitizerGraderPanel() {
                 <span className="block">
                   {"    T* fresh = std::allocator<T>{}.allocate(new_cap);"}
                 </span>
-                <span className="-mx-4 block border-l-2 border-[#ff9a8a] bg-[#ff9a8a]/15 px-4 text-[#ff9a8a]">
+                <span className="-mx-4 block border-l-2 border-wrong bg-wrong-wash/75 px-4 text-wrong">
                   {"    std::allocator<T>{}.deallocate(data_, cap_);"}
                 </span>
                 <span className="block">
                   {"    for (std::size_t i = 0; i < size_; ++i)"}
                 </span>
-                <span className="-mx-4 block border-l-2 border-[#ffc93a] bg-[#ffc93a]/15 px-4 text-[#ffc93a]">
+                <span className="-mx-4 block border-l-2 border-sun-deep bg-sun-wash px-4 text-ink">
                   {
                     "      std::construct_at(fresh + i, std::move(data_[i]));"
                   }
@@ -472,25 +479,23 @@ function SanitizerGraderPanel() {
                 <span className="block">{"    data_ = fresh;"}</span>
                 <span className="block">{"    capacity_ = new_cap;"}</span>
                 <span className="block">{"  }"}</span>
-                <span className="block text-[var(--instrument-soft,#9aa5bd)]">
-                  {"}"}
-                </span>
+                <span className="block text-ink-soft">{"}"}</span>
               </code>
             </pre>
           </div>
 
-          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)] p-4 sm:p-5">
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-paper p-4 sm:p-5">
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#ffc93a]/40 bg-[#ffc93a]/10 px-2.5 py-1 font-mono text-xs text-[#ffc93a]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-line-strong bg-sun-wash px-2.5 py-1 font-mono text-xs text-ink">
                 <ShieldAlert className="size-3.5" aria-hidden />
                 Compiles cleanly, undefined behavior at runtime
               </div>
-              <p className="text-sm leading-relaxed text-[var(--instrument-ink,#f4f7fd)]">
+              <p className="text-sm leading-relaxed text-ink">
                 <code>deallocate(data_, cap_)</code> returns the old buffer to
                 the allocator before the loop moves elements out of{" "}
                 <code>data_[i]</code>.
               </p>
-              <p className="text-xs leading-relaxed text-[var(--instrument-soft,#9aa5bd)]">
+              <p className="text-xs leading-relaxed text-ink-soft">
                 Plain test output only sees garbage (<code>4696 == 10</code>).
                 Run Stage 2 under AddressSanitizer to pinpoint the exact read.
               </p>
@@ -498,9 +503,9 @@ function SanitizerGraderPanel() {
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="w-fit cursor-pointer rounded-full bg-[#ffc93a] px-4 py-2 text-xs font-semibold text-[#0c1220] transition-opacity hover:opacity-90"
+              className="w-fit cursor-pointer rounded-full bg-ink px-4 py-2 text-xs font-semibold text-paper transition-opacity hover:opacity-90"
             >
-              Run ASan & UBSan
+              Run ASan &amp; UBSan
             </button>
           </div>
         </div>
@@ -508,17 +513,17 @@ function SanitizerGraderPanel() {
 
       {step === 1 ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
-          <div className="overflow-hidden rounded-xl border border-[#ff9a8a]/35 bg-[#0a0f1c]">
-            <div className="flex items-center justify-between border-b border-[var(--instrument-border,rgb(160_190_255/0.14))] px-4 py-2.5 font-mono text-xs text-[var(--instrument-soft,#9aa5bd)]">
+          <div className="overflow-hidden rounded-xl border border-wrong/40 bg-[#141821]">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5 font-mono text-xs text-white/60">
               <span>terminal (g++-16)</span>
               <span className="text-[#ff9a8a]">SIGABRT (ASan)</span>
             </div>
-            <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[0.78rem] leading-[1.65] text-[var(--instrument-ink,#f4f7fd)]">
+            <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[0.78rem] leading-[1.65] text-[#e6edfa]">
               <code>
-                <span className="block text-[var(--instrument-ink,#f4f7fd)]">
+                <span className="block text-white">
                   $ ./cppatlas test --only 2 --preset asan-ubsan
                 </span>
-                <span className="block text-[var(--instrument-soft,#9aa5bd)]">
+                <span className="block text-white/55">
                   configuring (asan-ubsan, CXX=g++-16) ...
                 </span>
                 <span className="block text-[#ff9a8a]">
@@ -530,68 +535,68 @@ function SanitizerGraderPanel() {
                 <span className="block text-[#ffc93a]">
                   READ of size 4 at 0x602000000b10 thread T0
                 </span>
-                <span className="block text-[var(--instrument-ink,#f4f7fd)]">
+                <span className="block text-[#e6edfa]">
                   {"    #1 my::vector<int>::push_back(int const&)"}
                 </span>
                 <span className="mt-1 block text-[#ff9a8a]">
                   freed by thread T0 here (freed by push_back):
                 </span>
-                <span className="block text-[var(--instrument-soft,#9aa5bd)]">
+                <span className="block text-white/60">
                   {
                     "    #3 std::__new_allocator<int>::deallocate(int*, unsigned long)"
                   }
                 </span>
-                <span className="block text-[var(--instrument-ink,#f4f7fd)]">
+                <span className="block text-[#e6edfa]">
                   {"    #4 my::vector<int>::push_back(int const&)"}
                 </span>
               </code>
             </pre>
           </div>
 
-          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)] p-4 sm:p-5">
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-paper p-4 sm:p-5">
             <div className="space-y-4">
-              <div className="text-xs font-medium text-[var(--instrument-soft,#9aa5bd)]">
+              <div className="text-xs font-medium text-ink-soft">
                 Buffer state when capacity doubles (2 to 4)
               </div>
 
-              <div className="space-y-2 rounded-lg border border-[#ff9a8a]/40 bg-[#ff9a8a]/10 p-3">
+              <div className="space-y-2 rounded-lg border border-wrong/40 bg-wrong-wash/60 p-3">
                 <div className="flex items-center justify-between font-mono text-xs">
-                  <span className="text-[#ff9a8a]">old buffer (data_)</span>
-                  <span className="rounded bg-[#ff9a8a]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#ff9a8a]">
+                  <span className="font-medium text-wrong">
+                    old buffer (data_)
+                  </span>
+                  <span className="rounded bg-wrong px-1.5 py-0.5 text-[10px] font-semibold text-paper-raised">
                     freed
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                  <div className="rounded border border-dashed border-[#ff9a8a]/60 bg-[#0f1626] px-2.5 py-1.5 text-center text-[#ff9a8a]">
+                  <div className="rounded border border-dashed border-wrong/60 bg-paper-raised px-2.5 py-1.5 text-center text-wrong">
                     [10]
                   </div>
-                  <div className="rounded border border-dashed border-[#ff9a8a]/60 bg-[#0f1626] px-2.5 py-1.5 text-center text-[#ff9a8a]">
+                  <div className="rounded border border-dashed border-wrong/60 bg-paper-raised px-2.5 py-1.5 text-center text-wrong">
                     [20]
                   </div>
                 </div>
-                <p className="font-mono text-[11px] text-[#ffc93a]">
+                <p className="font-mono text-[11px] text-ink">
                   std::move(data_[i]) reads freed heap memory
                 </p>
               </div>
 
-              <div className="space-y-2 rounded-lg border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-bg,#0f1626)] p-3">
-                <div className="flex items-center justify-between font-mono text-xs text-[#8fb8f5]">
+              <div className="space-y-2 rounded-lg border border-line bg-paper-raised p-3">
+                <div className="flex items-center justify-between font-mono text-xs text-ink">
                   <span>fresh buffer</span>
-                  <span className="text-[10px] text-[var(--instrument-soft,#9aa5bd)]">
-                    4 slots
-                  </span>
+                  <span className="text-[10px] text-ink-soft">4 slots</span>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5 font-mono text-xs text-[var(--instrument-soft,#9aa5bd)]">
-                  <div className="rounded border border-dashed border-[var(--instrument-border,rgb(160_190_255/0.2))] py-1.5 text-center">
+                <div className="grid grid-cols-4 gap-1.5 font-mono text-xs text-ink-soft">
+                  <div className="rounded border border-dashed border-line-strong py-1.5 text-center">
                     [ ]
                   </div>
-                  <div className="rounded border border-dashed border-[var(--instrument-border,rgb(160_190_255/0.2))] py-1.5 text-center">
+                  <div className="rounded border border-dashed border-line-strong py-1.5 text-center">
                     [ ]
                   </div>
-                  <div className="rounded border border-dashed border-[var(--instrument-border,rgb(160_190_255/0.2))] py-1.5 text-center">
+                  <div className="rounded border border-dashed border-line-strong py-1.5 text-center">
                     [ ]
                   </div>
-                  <div className="rounded border border-dashed border-[var(--instrument-border,rgb(160_190_255/0.2))] py-1.5 text-center">
+                  <div className="rounded border border-dashed border-line-strong py-1.5 text-center">
                     [ ]
                   </div>
                 </div>
@@ -601,7 +606,7 @@ function SanitizerGraderPanel() {
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="w-fit cursor-pointer rounded-full bg-[#6fd6a4] px-4 py-2 text-xs font-semibold text-[#0c1220] transition-opacity hover:opacity-90"
+              className="w-fit cursor-pointer rounded-full bg-[var(--right)] px-4 py-2 text-xs font-semibold text-paper-raised transition-opacity hover:opacity-90 dark:text-[#0c1220]"
             >
               Move deallocate below destroy
             </button>
@@ -611,12 +616,14 @@ function SanitizerGraderPanel() {
 
       {step === 2 ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <div className="overflow-hidden rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)]">
-            <div className="flex items-center justify-between border-b border-[var(--instrument-border,rgb(160_190_255/0.14))] px-4 py-2.5 font-mono text-xs text-[var(--instrument-soft,#9aa5bd)]">
+          <div className="overflow-hidden rounded-xl border border-line bg-paper">
+            <div className="flex items-center justify-between border-b border-line px-4 py-2.5 font-mono text-xs text-ink-soft">
               <span>fixed-vector.hpp</span>
-              <span className="text-[#6fd6a4]">deallocate after destroy</span>
+              <span className="font-medium text-[color:var(--right)]">
+                deallocate after destroy
+              </span>
             </div>
-            <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[0.8rem] leading-[1.65] text-[var(--instrument-ink,#f4f7fd)]">
+            <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[0.8rem] leading-[1.65] text-ink">
               <code>
                 <span className="block">
                   {"  T* fresh = std::allocator<T>{}.allocate(new_cap);"}
@@ -630,7 +637,7 @@ function SanitizerGraderPanel() {
                 <span className="block">
                   {"  std::destroy(data_, data_ + size_);"}
                 </span>
-                <span className="-mx-4 block border-l-2 border-[#6fd6a4] bg-[#6fd6a4]/15 px-4 text-[#6fd6a4]">
+                <span className="-mx-4 block border-l-2 border-[var(--right)] bg-right-wash/75 px-4 text-[color:var(--right)]">
                   {"  std::allocator<T>{}.deallocate(data_, capacity_);"}
                 </span>
                 <span className="block">{"  data_ = fresh;"}</span>
@@ -639,11 +646,9 @@ function SanitizerGraderPanel() {
             </pre>
           </div>
 
-          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#6fd6a4]/35 bg-[#0a0f1c] p-4 sm:p-5">
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--right)]/35 bg-[#141821] p-4 sm:p-5">
             <div className="space-y-3 font-mono text-xs leading-relaxed">
-              <div className="text-[var(--instrument-ink,#f4f7fd)]">
-                $ ./cppatlas submit
-              </div>
+              <div className="text-white">$ ./cppatlas submit</div>
               <div className="text-[#6fd6a4]">stage 1 ✓ empty-vector</div>
               <div className="text-[#6fd6a4]">stage 2 ✓ push-back</div>
               <div className="rounded-lg border border-[#6fd6a4]/30 bg-[#6fd6a4]/10 px-3 py-2 text-[#6fd6a4]">
@@ -651,16 +656,16 @@ function SanitizerGraderPanel() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--instrument-border,rgb(160_190_255/0.16))] bg-[var(--instrument-surface,#162036)] p-3.5">
+            <div className="rounded-xl border border-white/15 bg-[#1b2232] p-3.5">
               <div className="flex items-start gap-2.5">
                 <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#6fd6a4]/20 text-[#6fd6a4]">
                   <Check className="size-3.5" aria-hidden />
                 </span>
                 <div className="min-w-0 space-y-1">
-                  <div className="font-mono text-xs font-semibold text-[var(--instrument-ink,#f4f7fd)]">
+                  <div className="font-mono text-xs font-semibold text-white">
                     cppatlas / vector — Stages 1–2 of 8 passed
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--instrument-soft,#9aa5bd)]">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-white/65">
                     <span className="inline-flex items-center gap-1">
                       <GitCommitHorizontal className="size-3" aria-hidden />
                       10ba4ef
@@ -675,13 +680,13 @@ function SanitizerGraderPanel() {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--instrument-border,rgb(160_190_255/0.14))] pt-4 text-sm">
-        <span className="text-[var(--instrument-soft,#9aa5bd)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">
+        <span className="text-ink-soft">
           Graded remotely with GCC 16.2 and Clang 21 under ASan and UBSan.
         </span>
         <Link
           href="/build/vector/setup"
-          className="font-medium text-[#ffc93a] underline decoration-[#ffc93a]/50 underline-offset-4 hover:decoration-[#ffc93a]"
+          className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
         >
           Start Build your own std::vector
         </Link>
@@ -714,16 +719,16 @@ export function HeroMachineInstrument() {
   return (
     <section
       aria-label="Interactive C++ machine explorer"
-      className="overflow-hidden rounded-[var(--radius-window)] border border-[var(--instrument-border,rgb(160_190_255/0.18))] bg-[var(--instrument-bg,#0f1626)] text-[var(--instrument-ink,#f4f7fd)] shadow-[var(--shadow-window)]"
+      className="overflow-hidden rounded-[var(--radius-window)] border border-line bg-paper-raised text-ink-body shadow-window"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--instrument-border,rgb(160_190_255/0.16))] px-4 py-3 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <span className="flex shrink-0 gap-1.5" aria-hidden>
-            <span className="size-2.5 rounded-full bg-white/15" />
-            <span className="size-2.5 rounded-full bg-white/15" />
-            <span className="size-2.5 rounded-full bg-white/15" />
+            <span className="size-2.5 rounded-full bg-ink/12" />
+            <span className="size-2.5 rounded-full bg-ink/12" />
+            <span className="size-2.5 rounded-full bg-ink/12" />
           </span>
-          <span className="font-mono text-xs text-[var(--instrument-soft,#9aa5bd)]">
+          <span className="font-mono text-xs text-ink-soft">
             {activeTab.contextLabel}
           </span>
         </div>
@@ -731,7 +736,7 @@ export function HeroMachineInstrument() {
         <div
           role="tablist"
           aria-label="Explorer modes"
-          className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--instrument-border,rgb(160_190_255/0.18))] bg-[var(--instrument-surface,#162036)] p-1"
+          className="flex flex-wrap items-center gap-1 rounded-full border border-line bg-paper-sunk p-1"
         >
           {TABS.map((tab, i) => {
             const selected = i === activeIndex;
@@ -750,10 +755,10 @@ export function HeroMachineInstrument() {
                 onClick={() => setActiveIndex(i)}
                 onKeyDown={onTabKeyDown}
                 className={cn(
-                  "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffc93a] sm:text-[0.8125rem]",
+                  "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-[0.8125rem]",
                   selected
-                    ? "bg-[#ffc93a] font-semibold text-[#0c1220]"
-                    : "text-[var(--instrument-soft,#9aa5bd)] hover:text-[var(--instrument-ink,#f4f7fd)]"
+                    ? "bg-sun font-semibold text-[color:var(--on-sun)] shadow-xs"
+                    : "text-ink-soft hover:text-ink"
                 )}
               >
                 {tab.label}
@@ -771,11 +776,7 @@ export function HeroMachineInstrument() {
       >
         {activeTab.id === "layout" ? <MemoryLayoutPanel /> : null}
         {activeTab.id === "sanitizer" ? <SanitizerGraderPanel /> : null}
-        {activeTab.id === "trap" ? (
-          <div className="rounded-xl bg-paper-raised p-5 text-ink-body sm:p-6">
-            <HeroExpressionInspector embedded />
-          </div>
-        ) : null}
+        {activeTab.id === "trap" ? <HeroExpressionInspector embedded /> : null}
       </div>
     </section>
   );

@@ -79,7 +79,7 @@ export function ReferenceUrlSwap() {
             className={cn(
               "cursor-pointer rounded-full px-2.5 py-1 font-mono transition-colors",
               useAtlasHost
-                ? "bg-[#ffc93a] font-semibold text-[#0c1220]"
+                ? "bg-sun font-semibold text-[color:var(--on-sun)]"
                 : "text-ink-soft hover:text-ink"
             )}
           >
@@ -111,7 +111,7 @@ export function ReferenceUrlSwap() {
             className={cn(
               "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold transition-colors",
               useAtlasHost
-                ? "bg-[#ffc93a]/25 text-ink ring-1 ring-[#ffc93a]/60 dark:bg-[#ffc93a] dark:text-[#0c1220]"
+                ? "bg-sun/25 text-ink ring-1 ring-sun/60 dark:bg-sun dark:text-[color:var(--on-sun)]"
                 : "bg-paper-sunk text-ink-soft ring-1 ring-line"
             )}
           >

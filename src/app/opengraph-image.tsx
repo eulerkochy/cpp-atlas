@@ -65,7 +65,7 @@ export default function OpenGraphImage() {
                 fontSize: 23,
                 lineHeight: 1.35,
                 letterSpacing: "-0.01em",
-                color: OG.inkSoft,
+                color: "rgba(0, 0, 0, 0.74)",
               }}
             >
               {`Interactive debuggers, sanitizer-graded systems challenges, ${stats.topics} visual topics & offline cppreference.`}
@@ -79,9 +79,7 @@ export default function OpenGraphImage() {
                   key={c.label}
                   style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 21 }}
                 >
-                  <div style={{ display: "flex", fontWeight: 600, color: OG.sun }}>
-                    {c.value}
-                  </div>
+                  <div style={{ display: "flex", fontWeight: 600 }}>{c.value}</div>
                   <div style={{ display: "flex", color: OG.inkSoft }}>
                     {c.label}
                   </div>
@@ -109,12 +107,11 @@ export default function OpenGraphImage() {
             width: 500,
             display: "flex",
             flexDirection: "column",
-            backgroundColor: OG.surface,
-            border: `1.5px solid ${OG.border}`,
+            backgroundColor: "#ffffff",
             borderRadius: 22,
             transform: "rotate(-3deg)",
             boxShadow:
-              "0 40px 70px -24px rgba(0, 4, 16, 0.85), 0 4px 12px rgba(0, 0, 0, 0.35)",
+              "0 40px 70px -30px rgba(110, 70, 0, 0.55), 0 3px 8px rgba(0, 0, 0, 0.08)",
           }}
         >
           <div
@@ -123,7 +120,7 @@ export default function OpenGraphImage() {
               alignItems: "center",
               justifyContent: "space-between",
               padding: "16px 22px",
-              borderBottom: "1px solid rgba(160, 190, 255, 0.14)",
+              borderBottom: "1px solid rgba(0, 0, 0, 0.09)",
             }}
           >
             <div style={{ display: "flex", gap: 7 }}>
@@ -135,8 +132,7 @@ export default function OpenGraphImage() {
                     width: 11,
                     height: 11,
                     borderRadius: 9999,
-                    backgroundColor:
-                      i === 0 ? OG.sun : "rgba(160, 190, 255, 0.24)",
+                    backgroundColor: "rgba(0, 0, 0, 0.14)",
                   }}
                 />
               ))}

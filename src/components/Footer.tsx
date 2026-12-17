@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/LogoMark";
 import { AUTHOR } from "@/lib/site";
 
 export function Footer() {
@@ -6,7 +7,10 @@ export function Footer() {
     <footer className="mt-32 border-t border-line">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 text-sm text-ink-soft sm:px-6 md:grid-cols-[1.4fr_1fr]">
         <div className="max-w-prose space-y-3 leading-relaxed">
-          <p className="font-display text-lg font-[450] text-ink">C++ Atlas</p>
+          <p className="inline-flex items-center gap-2 font-display text-lg font-[450] text-ink">
+            <LogoMark className="size-5 shrink-0" />
+            <span>C++ Atlas</span>
+          </p>
           <p>
             Built and maintained in the open by{" "}
             <Link

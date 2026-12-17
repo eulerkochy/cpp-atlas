@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { Check, X } from "lucide-react";
+import { InlineCodeText } from "@/components/InlineCodeText";
 import { useProgress } from "@/components/ProgressProvider";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Window } from "@/components/Window";
@@ -115,7 +116,7 @@ export function HeroExpressionInspector({
           tabIndex={-1}
           className="font-display text-[1.45rem] leading-[1.3] font-[450] tracking-[-0.015em] text-ink text-balance outline-none sm:text-[1.6rem]"
         >
-          {q.prompt}
+          <InlineCodeText text={q.prompt} />
         </h2>
         {q.code ? (
           <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-paper">
@@ -185,7 +186,9 @@ export function HeroExpressionInspector({
                     )}
                   </span>
                   <span className="sr-only">{LETTERS[i]}. </span>
-                  <span className="min-w-0 flex-1 pt-0.5">{opt}</span>
+                  <span className="min-w-0 flex-1 pt-0.5">
+                    <InlineCodeText text={opt} />
+                  </span>
                   {checked && isAnswer ? (
                     <span className="sr-only"> (correct answer)</span>
                   ) : null}
@@ -242,7 +245,9 @@ export function HeroExpressionInspector({
                   ? "Correct."
                   : `Not quite. The answer is ${LETTERS[q.correctIndex]}.`}
               </p>
-              <div className="text-ink-body">{q.explanation}</div>
+              <div className="text-ink-body">
+                <InlineCodeText text={q.explanation} />
+              </div>
               <ul
                 className="flex flex-wrap gap-1.5"
                 aria-label="Standard references"

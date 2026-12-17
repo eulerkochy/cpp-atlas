@@ -616,7 +616,7 @@ export function ConceptDiagramStage({
             markerHeight="6.5"
             orient="auto-start-reverse"
           >
-            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#ff4d5a" />
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#ffc93a" />
           </marker>
           <filter id={`${uid}-glow`} x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="3.2" result="blur" />
@@ -721,7 +721,7 @@ export function ConceptDiagramStage({
                 ? "#34d399"
                 : tone === "amber"
                   ? "#fbbf24"
-                  : "#ff4d5a";
+                  : "#ffc93a";
 
             const activeStroke =
               tone === "emerald"
@@ -729,7 +729,7 @@ export function ConceptDiagramStage({
                 : tone === "amber"
                   ? "#fbbf24"
                   : tone === "coral"
-                    ? "#ff4d5a"
+                    ? "#ff9a8a"
                     : "#ffffff";
 
             const opacity = isNodeActive ? 1 : isNodeVisited ? 0.44 : 0.24;
@@ -868,7 +868,7 @@ export function ConceptDiagramStage({
         >
           <div className="inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-md border border-white/14 bg-black/80 px-2.5 py-1 backdrop-blur-md">
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff4d5a] shadow-[0_0_8px_#ff4d5a]"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ffc93a] shadow-[0_0_8px_#ffc93a]"
               aria-hidden="true"
             />
             <span className="min-w-0 truncate font-mono text-[10px] leading-tight text-white/90 sm:text-[11px]">

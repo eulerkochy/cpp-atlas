@@ -374,7 +374,7 @@ export function ScrollSlide({
           data-tap-target="true"
           onClick={handleStageTap}
           className={cn(
-            "relative mx-auto aspect-video w-full overflow-hidden bg-[#050608] ring-1 ring-white/10 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)] cursor-pointer transition-all duration-300",
+            "relative mx-auto aspect-video w-full overflow-hidden bg-[#0f1626] ring-1 ring-white/10 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)] cursor-pointer transition-all duration-300",
             isRotated
               ? "max-h-[calc(100dvh-8rem)] max-w-[calc((100dvh-8rem)*16/9)] rounded-xl"
               : "sm:rounded-lg"
@@ -495,12 +495,12 @@ export function ScrollSlide({
               className={cn(
                 "flex size-9 items-center justify-center rounded-full ring-1 backdrop-blur-md transition-all active:scale-90 cursor-pointer",
                 isLiked
-                  ? "bg-[#ff4d5a]/25 text-[#ff4d5a] ring-[#ff4d5a]/60"
+                  ? "bg-[#ff9a8a]/20 text-[#ff9a8a] ring-[#ff9a8a]/60"
                   : "bg-white/12 text-white ring-white/15 hover:bg-white/20"
               )}
             >
               <Heart
-                className={cn("size-4", isLiked && "fill-[#ff4d5a]")}
+                className={cn("size-4", isLiked && "fill-[#ff9a8a]")}
                 aria-hidden
               />
             </button>
@@ -556,7 +556,7 @@ export function ScrollSlide({
             <Link
               href={card.readHref}
               onClick={() => onReadClick(card)}
-              className="flex h-9 items-center gap-1.5 rounded-full bg-[#ff4d5a] px-3.5 text-xs font-semibold text-white shadow-[0_6px_20px_-4px_rgba(255,77,90,0.65)] transition-all hover:bg-[#ff3645] active:scale-95"
+              className="flex h-9 items-center gap-1.5 rounded-full bg-[#ffc93a] px-3.5 text-xs font-semibold text-[#000000] shadow-[0_6px_20px_-4px_rgba(255,201,58,0.45)] transition-all hover:bg-[#ffd45c] active:scale-95"
             >
               <BookOpen className="size-3.5" aria-hidden />
               <span>Read</span>
@@ -579,7 +579,7 @@ export function ScrollSlide({
               >
                 {statusPillLabel}
               </span>
-              <span className="inline-flex items-center rounded-full bg-[#ff4d5a]/92 px-2 py-1 font-semibold tracking-tight text-white">
+              <span className="inline-flex items-center rounded-full bg-[#ffc93a] px-2 py-1 font-semibold tracking-tight text-[#000000]">
                 {kindBadgeLabel}
               </span>
               {originPill ? (
@@ -686,12 +686,12 @@ export function ScrollSlide({
                 className={cn(
                   "flex size-10 items-center justify-center rounded-full ring-1 backdrop-blur-md transition-all active:scale-90 cursor-pointer",
                   isLiked
-                    ? "bg-[#ff4d5a]/25 text-[#ff4d5a] ring-[#ff4d5a]/65 shadow-[0_0_20px_-4px_rgba(255,77,90,0.6)]"
+                    ? "bg-[#ff9a8a]/20 text-[#ff9a8a] ring-[#ff9a8a]/65 shadow-[0_0_20px_-4px_rgba(255,154,138,0.5)]"
                     : "bg-white/12 text-white ring-white/15 hover:bg-white/22"
                 )}
               >
                 <Heart
-                  className={cn("size-[18px]", isLiked && "fill-[#ff4d5a]")}
+                  className={cn("size-[18px]", isLiked && "fill-[#ff9a8a]")}
                   aria-hidden
                 />
               </button>
@@ -774,7 +774,7 @@ export function ScrollSlide({
                 onClick={() => onReadClick(card)}
                 aria-label={`Read ${card.readLabel || card.title}`}
                 title={card.readLabel || "Read full C++ Atlas article"}
-                className="flex size-10 items-center justify-center rounded-full bg-[#ff4d5a] text-white ring-1 ring-[#ff4d5a]/80 shadow-[0_8px_24px_-6px_rgba(255,77,90,0.75)] transition-all hover:bg-[#ff3645] active:scale-90"
+                className="flex size-10 items-center justify-center rounded-full bg-[#ffc93a] text-[#000000] ring-1 ring-[#ffc93a]/70 shadow-[0_6px_20px_-4px_rgba(255,201,58,0.45)] transition-all hover:bg-[#ffd45c] active:scale-90"
               >
                 <BookOpen className="size-[18px]" aria-hidden />
               </Link>
@@ -814,7 +814,7 @@ export function ScrollSlide({
       >
         <div className="h-[3px] w-full overflow-hidden bg-white/20 transition-[height] duration-150 group-hover:h-[5px]">
           <div
-            className="h-full w-full origin-left bg-white/95 will-change-transform"
+            className="h-full w-full origin-left bg-[#ffc93a] will-change-transform"
             style={{
               transform: `scaleX(${Math.min(1, Math.max(0, displayProgress))})`,
             }}

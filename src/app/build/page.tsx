@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { BuildCatalogProgress } from "@/components/build/BuildCatalogProgress";
+import { ChallengeBlueprintPlate } from "@/components/build/ChallengeBlueprintPlate";
 import { PageHeader } from "@/components/PageHeader";
 import {
   getBuildCatalog,
   getBuildChallenge,
+  type BuildCatalogEntry,
 } from "@/lib/build-challenges";
 import { buildOgImageUrl, SITE } from "@/lib/site";
+import { cn } from "@/lib/utils";
 
 export function generateMetadata(): Metadata {
   const title = "Build it yourself";
@@ -33,11 +35,32 @@ export function generateMetadata(): Metadata {
   };
 }
 
+const CONTEXT_BADGE: Record<string, string> = {
+  vector: "include/my/vector.hpp",
+  chess: "Bitboards · Perft · UCI",
+  coroutines: "<coroutine>",
+  execution: "C++26 std::execution",
+};
+
+function contextBadgeFor(
+  challenge: BuildCatalogEntry,
+  titles: Map<string, string>
+): string | null {
+  if (CONTEXT_BADGE[challenge.slug]) return CONTEXT_BADGE[challenge.slug];
+  if (challenge.dependsOn.length > 0) {
+    const dep = challenge.dependsOn[0];
+    const depTitle = titles.get(dep)?.replace(/^Build your own\s+/i, "") ?? dep;
+    return `Builds on ${depTitle}`;
+  }
+  return null;
+}
+
 export default function BuildIndexPage() {
   const catalog = getBuildCatalog();
   const titles = new Map(catalog.map((c) => [c.slug, c.title]));
   const live = catalog.filter((c) => c.status === "live");
   const soon = catalog.filter((c) => c.status !== "live");
+  const isTwoOverThree = live.length === 5;
 
   return (
     <>
@@ -50,62 +73,59 @@ export default function BuildIndexPage() {
       </PageHeader>
 
       <div className="mx-auto max-w-6xl space-y-12 px-4 pb-16 sm:px-6">
-        <section aria-labelledby="live-heading" className="space-y-4">
+        <section aria-labelledby="live-heading" className="space-y-5">
           <h2 id="live-heading" className="font-display text-2xl font-[450] tracking-[-0.02em] text-ink">
             Available now
           </h2>
-          <ul className="grid gap-5 md:grid-cols-2">
-            {live.map((c) => {
+          <ul className="grid gap-5 md:grid-cols-2 lg:grid-cols-6">
+            {live.map((c, index) => {
               const full = getBuildChallenge(c.slug);
               const stages = full?.stages ?? [];
-              const stageSlugs = stages.map((s) => s.slug);
+              const stageItems = stages.map((s) => ({
+                number: s.number,
+                slug: s.slug,
+                title: s.title,
+              }));
+              const isWide = !isTwoOverThree || index < 2;
+              const contextBadge = contextBadgeFor(c, titles);
+
               return (
-                <li key={c.slug}>
+                <li
+                  key={c.slug}
+                  className={cn(isWide ? "lg:col-span-3" : "lg:col-span-2")}
+                >
                   <Link
                     href={`/build/${c.slug}/setup`}
-                    className="group flex h-full flex-col rounded-[var(--radius-panel)] border border-line bg-paper-raised p-6 transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                    className="group flex h-full flex-col overflow-hidden rounded-[var(--radius-window)] border border-line bg-paper-raised transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[var(--shadow-float)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                   >
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                      {full?.standard ? (
-                        <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper-sunk px-2 py-0.5 font-mono text-ink">
-                          {full.standard}
-                        </span>
-                      ) : null}
-                      <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper px-2 py-0.5">
-                        Template repo
-                      </span>
-                    </div>
+                    <ChallengeBlueprintPlate slug={c.slug} wide={isWide} />
 
-                    <h3 className="mt-3 font-display text-xl font-[450] tracking-[-0.02em] text-ink decoration-sun decoration-2 underline-offset-4 group-hover:underline">
-                      {c.title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-ink-soft">{c.tagline}</p>
-
-                    {stages.length > 0 ? (
-                      <div className="mt-4 flex flex-wrap items-center gap-1.5" aria-label="Stages">
-                        {stages.map((s) => (
-                          <span
-                            key={s.slug}
-                            title={`Stage ${s.number}: ${s.title}`}
-                            className="inline-flex size-6 items-center justify-center rounded-full border border-line bg-paper-sunk/80 font-mono text-[11px] font-medium text-ink-soft tabular-nums transition-colors group-hover:border-line-strong group-hover:text-ink"
-                          >
-                            {s.number}
+                    <div className="flex flex-1 flex-col p-5 sm:p-6">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                        {full?.standard ? (
+                          <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper-sunk px-2 py-0.5 font-mono text-ink">
+                            {full.standard}
                           </span>
-                        ))}
+                        ) : null}
+                        {contextBadge ? (
+                          <span className="inline-flex items-center rounded-[var(--radius-chip)] border border-line bg-paper px-2 py-0.5 font-mono text-[11px] text-ink-soft">
+                            {contextBadge}
+                          </span>
+                        ) : null}
                       </div>
-                    ) : null}
 
-                    <div className="mt-auto space-y-4 pt-5">
-                      <BuildCatalogProgress challengeSlug={c.slug} stageSlugs={stageSlugs} />
+                      <h3 className="mt-3 font-display text-[1.28rem] leading-[1.2] font-[480] tracking-[-0.02em] text-ink decoration-sun decoration-2 underline-offset-4 group-hover:underline sm:text-[1.35rem]">
+                        {c.title}
+                      </h3>
+                      <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                        {c.tagline}
+                      </p>
 
-                      <div className="flex items-center justify-between gap-3 border-t border-line pt-4 text-sm">
-                        <span className="text-xs text-ink-soft tabular-nums">
-                          {stages.length > 0 ? `${stages.length} stages` : "Live"}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-                          Start building{" "}
-                          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
-                        </span>
+                      <div className="mt-auto pt-5">
+                        <BuildCatalogProgress
+                          challengeSlug={c.slug}
+                          stages={stageItems}
+                        />
                       </div>
                     </div>
                   </Link>

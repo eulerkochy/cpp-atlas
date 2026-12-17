@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ChevronLeft, Flame } from "lucide-react";
+import { LogoMark } from "@/components/LogoMark";
 import { useProgress } from "@/components/ProgressProvider";
 import {
   buildAiHeaders,
@@ -1439,33 +1440,34 @@ export function ScrollFeedClient({
   const { streak } = profile;
 
   return (
-    <div className="flex h-dvh w-screen items-center justify-center overflow-hidden bg-black">
+    <div className="flex h-dvh w-screen items-center justify-center overflow-hidden bg-[#080d18]">
       {/* Main 9:16 Portrait Column (smoothly expands to theater mode when rotated) */}
       <div
         data-scroll-column=""
         data-rotated={isRotated ? "true" : "false"}
         className={cn(
-          "relative h-dvh w-full overflow-hidden bg-black transition-[max-width] duration-300 ease-out sm:border-x sm:border-white/10",
+          "relative h-dvh w-full overflow-hidden bg-[radial-gradient(75%_34%_at_50%_0%,rgb(255_201_58/0.14)_0%,transparent_70%),linear-gradient(180deg,#121d35_0%,#0c1220_36%,#0c1220_100%)] transition-[max-width] duration-300 ease-out sm:border-x sm:border-white/10",
           isRotated ? "max-w-5xl" : "max-w-[calc(100dvh*9/16)]"
         )}
       >
         {/* Top Floating Minimal Header (z-40) */}
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between bg-gradient-to-b from-black/75 via-black/30 to-transparent px-3.5 pt-3 pb-6">
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between bg-gradient-to-b from-[#080d18]/85 via-[#0c1220]/40 to-transparent px-3.5 pt-3 pb-6">
           <div className="pointer-events-auto flex items-center gap-2">
             {homeTarget.isExternal ? (
               <a
                 href={homeTarget.href}
                 aria-label="Back to C++ Atlas"
-                className="inline-flex items-center gap-1 rounded-full py-1 pr-2 pl-0.5 text-white transition-opacity hover:opacity-85"
+                className="inline-flex items-center gap-1.5 rounded-full py-1 pr-2 pl-0.5 text-white transition-opacity hover:opacity-85"
               >
                 <ChevronLeft
                   className="size-3.5 text-white/55"
                   aria-hidden
                 />
-                <span className="text-[15px] leading-none font-extrabold tracking-tight">
-                  C<span className="text-[#ff4d5a]">++</span> Atlas
+                <LogoMark className="size-5 shrink-0" />
+                <span className="font-display text-[15px] leading-none font-medium tracking-[-0.02em]">
+                  C++ Atlas
                 </span>
-                <span className="ml-0.5 text-[15px] leading-none font-medium text-white/70">
+                <span className="ml-0.5 text-[13px] leading-none font-medium text-[#ffc93a]">
                   Scroll
                 </span>
               </a>
@@ -1473,16 +1475,17 @@ export function ScrollFeedClient({
               <Link
                 href={homeTarget.href}
                 aria-label="Back to C++ Atlas"
-                className="inline-flex items-center gap-1 rounded-full py-1 pr-2 pl-0.5 text-white transition-opacity hover:opacity-85"
+                className="inline-flex items-center gap-1.5 rounded-full py-1 pr-2 pl-0.5 text-white transition-opacity hover:opacity-85"
               >
                 <ChevronLeft
                   className="size-3.5 text-white/55"
                   aria-hidden
                 />
-                <span className="text-[15px] leading-none font-extrabold tracking-tight">
-                  C<span className="text-[#ff4d5a]">++</span> Atlas
+                <LogoMark className="size-5 shrink-0" />
+                <span className="font-display text-[15px] leading-none font-medium tracking-[-0.02em]">
+                  C++ Atlas
                 </span>
-                <span className="ml-0.5 text-[15px] leading-none font-medium text-white/70">
+                <span className="ml-0.5 text-[13px] leading-none font-medium text-[#ffc93a]">
                   Scroll
                 </span>
               </Link>
@@ -1506,12 +1509,12 @@ export function ScrollFeedClient({
             aria-label="Open streak, review queue, and For-You controls"
             aria-expanded={drawerOpen}
             data-scroll-streak-trigger="true"
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1.5 text-[11px] leading-none font-medium text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-all hover:bg-black/65 hover:ring-white/25 active:scale-95 cursor-pointer"
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-[#080d18]/65 px-2.5 py-1.5 text-[11px] leading-none font-medium text-white/90 ring-1 ring-white/15 backdrop-blur-md transition-all hover:bg-[#141c2e]/85 hover:ring-white/25 active:scale-95 cursor-pointer"
           >
             <Flame
               className={cn(
                 "size-3.5",
-                streak.currentDays > 0 ? "text-[#ff4d5a]" : "text-white/60"
+                streak.currentDays > 0 ? "text-[#ffc93a]" : "text-white/60"
               )}
               aria-hidden
             />
@@ -1535,7 +1538,7 @@ export function ScrollFeedClient({
 
         {/* Vertical Snap Feed Scroller */}
         {resolvingPinned || items.length === 0 ? (
-          <div className="flex h-dvh w-full flex-col items-center justify-center bg-black px-6 text-center">
+          <div className="flex h-dvh w-full flex-col items-center justify-center bg-[#0c1220] px-6 text-center">
             <div className="aspect-video w-full animate-pulse rounded-lg bg-white/[0.06] ring-1 ring-white/10" />
             <p className="mt-4 text-xs text-white/45">
               {resolvingPinned

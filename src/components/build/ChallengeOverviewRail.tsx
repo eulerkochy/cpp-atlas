@@ -127,9 +127,9 @@ export function ChallengeOverviewRail({
   );
 
   const bottomDock = (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#131b2b] text-[#e4ecf9] dark:bg-[#050914]">
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[var(--instrument-bg)] text-[#e4ecf9] dark:bg-[#050914]">
       {consoleOpen ? (
-        <div className="border-b border-white/10 bg-[#0d1422] px-4 py-3 font-mono text-xs sm:px-6">
+        <div className="border-b border-white/10 bg-[var(--instrument-surface)] px-4 py-3 font-mono text-xs sm:px-6">
           <div className="mx-auto max-w-6xl space-y-1.5 text-white/80">
             <div>
               <span className="text-white/45">1.</span> Create your copy from{" "}
@@ -137,7 +137,7 @@ export function ChallengeOverviewRail({
                 href={challenge.repoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#ffc93a] underline"
+                className="text-sun underline"
               >
                 {challenge.repoUrl}
               </a>
@@ -153,7 +153,7 @@ export function ChallengeOverviewRail({
       <div className="flex h-10 items-center justify-between gap-3 px-4 font-mono text-xs sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-white">
-            <Terminal className="size-3.5 text-[#ffc93a]" aria-hidden />
+            <Terminal className="size-3.5 text-sun" aria-hidden />
             <span>$ {submitCmd}</span>
           </span>
           <span className="hidden truncate text-white/65 sm:inline">

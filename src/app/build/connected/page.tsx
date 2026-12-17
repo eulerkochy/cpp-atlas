@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CircleCheck } from "lucide-react";
+import { SunlitHeader } from "@/components/SunlitHeader";
 import { buttonVariants } from "@/components/ui/button";
 
 const title = "Grader connected";
@@ -26,8 +27,8 @@ const PANEL = "rounded-[var(--radius-panel)] border border-line bg-paper-raised 
 export default function ConnectedPage() {
   return (
     <>
-      <header className="mx-auto max-w-6xl px-4 pt-28 pb-10 sm:px-6 sm:pt-36">
-        <span className="flex size-12 items-center justify-center rounded-full bg-right-wash text-right">
+      <SunlitHeader maxWidth="6xl" className="mb-8 sm:mb-10">
+        <span className="flex size-12 items-center justify-center rounded-full border border-line bg-paper-raised text-[color:var(--right)] shadow-xs">
           <CircleCheck className="size-7" aria-hidden />
         </span>
         <h1 className="mt-5 font-display text-[clamp(2.2rem,5.5vw,4rem)] leading-[1.04] font-[450] tracking-[-0.035em] text-ink">
@@ -46,7 +47,7 @@ export default function ConnectedPage() {
             Vector challenge
           </Link>
         </div>
-      </header>
+      </SunlitHeader>
 
       <div className="mx-auto grid max-w-6xl gap-6 px-4 pb-16 sm:px-6 lg:grid-cols-2">
         <section aria-labelledby="push-heading" className={PANEL}>

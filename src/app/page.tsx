@@ -80,12 +80,25 @@ export default function HomePage() {
     <>
       <JsonLd data={websiteJsonLd} />
 
-      <section className="atlas-hero relative isolate pt-28 pb-16 sm:pt-36 sm:pb-24">
+      <section className="sunlight relative isolate overflow-hidden pt-28 sm:pt-36">
+        <div
+          aria-hidden
+          className="dapple pointer-events-none absolute top-[-8rem] left-[-6rem] h-[28rem] w-[34rem]"
+        />
+        <div
+          aria-hidden
+          className="dapple pointer-events-none absolute top-[6rem] right-[-10rem] h-[22rem] w-[30rem] opacity-25"
+        />
+        <div
+          aria-hidden
+          className="dapple pointer-events-none absolute top-[22rem] left-[30%] h-[16rem] w-[26rem] opacity-20"
+        />
+
         <div className="relative z-10 mx-auto max-w-3xl px-4 text-center sm:px-6">
-          <h1 className="font-display text-[clamp(2rem,4.5vw,3.15rem)] leading-[1.08] font-[450] tracking-[-0.03em] text-ink text-balance">
+          <h1 className="settle-line font-display text-[clamp(2rem,4.5vw,3.15rem)] leading-[1.08] font-[450] tracking-[-0.03em] text-ink text-balance">
             See the machine behind modern C++
           </h1>
-          <p className="mx-auto mt-4 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink-soft text-pretty">
+          <p className="settle-line mx-auto mt-4 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink/75 text-pretty">
             Step through memory in {stats.simulators} live debuggers, build{" "}
             <code className="font-mono text-[0.95em] text-ink">std::vector</code>{" "}
             to C++26 senders under real sanitizers, and explore {stats.topics}{" "}
@@ -93,7 +106,7 @@ export default function HomePage() {
             pages of cppreference.
           </p>
 
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <div className="settle-line mt-7 flex flex-wrap items-center justify-center gap-3">
             <Link href="/build" className={buttonVariants({ size: "lg" })}>
               Start a build challenge
             </Link>
@@ -103,19 +116,22 @@ export default function HomePage() {
             >
               Try a live debugger
             </Link>
-            <Link href="/maps" className={`${QUIET_LINK} px-2 text-sm`}>
+            <Link
+              href="/maps"
+              className="px-2 text-sm text-ink underline decoration-ink/35 underline-offset-4 hover:decoration-ink"
+            >
               Open the world atlas
             </Link>
           </div>
 
           <ul
-            className="mt-6 flex flex-wrap items-center justify-center gap-2"
+            className="settle-line mt-6 flex flex-wrap items-center justify-center gap-2"
             aria-label="Platform capabilities"
           >
             {HERO_SPECS.map((spec) => (
               <li
                 key={spec}
-                className="rounded-[var(--radius-chip)] border border-line bg-paper-raised/85 px-3 py-1 font-mono text-xs text-ink-soft"
+                className="rounded-[var(--radius-chip)] border border-ink/15 bg-paper-raised/75 px-3 py-1 font-mono text-xs text-ink/80 backdrop-blur-sm dark:border-line dark:bg-paper-raised/70 dark:text-ink-soft"
               >
                 {spec}
               </li>
@@ -123,9 +139,18 @@ export default function HomePage() {
           </ul>
         </div>
 
-        <div className="relative z-10 mx-auto mt-10 max-w-5xl px-4 sm:mt-12 sm:px-6">
+        <div
+          aria-hidden
+          className="settle-letters font-display relative z-0 mt-6 text-center text-[clamp(8.5rem,33vw,29rem)] leading-[0.78] font-[480] tracking-[-0.055em] text-[var(--hero-glyph)] select-none sm:mt-8"
+          style={{ fontVariationSettings: '"SOFT" 30, "WONK" 0, "opsz" 144' }}
+        >
+          C++
+        </div>
+
+        <div className="settle-window relative z-10 mx-auto -mt-[clamp(3.5rem,12vw,13rem)] max-w-5xl px-4 pb-16 sm:px-6 sm:pb-24">
           <HeroMachineInstrument />
         </div>
+        <div aria-hidden className="hero-arc pointer-events-none absolute z-[1]" />
       </section>
 
       <HomeBuildSection />
