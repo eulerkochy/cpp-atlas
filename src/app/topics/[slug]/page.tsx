@@ -14,6 +14,10 @@ import { MapOutline, MindMap } from "@/components/MindMap";
 import { PageAiHeaderBar, PageAiRailWidget } from "@/components/PageAiActions";
 import { ReferenceViews } from "@/components/ReferenceViews";
 import { SectionRail } from "@/components/SectionRail";
+import {
+  SocraticHeaderButton,
+  SocraticTutor,
+} from "@/components/SocraticTutor";
 import { SunlitHeader } from "@/components/SunlitHeader";
 import {
   TopicAtlasInset,
@@ -35,6 +39,7 @@ import {
   getAllTopics,
   getDependents,
   getNeighbours,
+  getSocraticSkills,
   getTopic,
   standardRefToUrl,
 } from "@/lib/topics";
@@ -353,6 +358,8 @@ async function TopicLoader({
     clauses: topic.standard,
   };
 
+  const socraticSkills = getSocraticSkills(topic);
+
   const snippetOutputs = getArticleOutputs(topic.body);
   const compilerNames = getCompilerNames();
 
@@ -385,6 +392,15 @@ async function TopicLoader({
 
       <div className="min-w-0 space-y-10">
         <TopicChecklist slug={topic.slug} items={checklistItems} />
+
+        {socraticSkills.length > 0 ? (
+          <SocraticTutor
+            key={topic.slug}
+            slug={topic.slug}
+            title={topic.title}
+            skills={socraticSkills}
+          />
+        ) : null}
 
         <TopicMarkdown
           content={topic.body}
@@ -751,7 +767,8 @@ async function TopicLoader({
           <TopicStudyActions slug={topic.slug} />
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {socraticSkills.length > 0 ? <SocraticHeaderButton /> : null}
           <PageAiHeaderBar context={aiContext} />
         </div>
       </SunlitHeader>
