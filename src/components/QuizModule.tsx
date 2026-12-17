@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { CopyCodeButton } from "@/components/CopyCodeButton";
+import { InlineCodeText } from "@/components/InlineCodeText";
 import { useProgress } from "@/components/ProgressProvider";
 import { Button } from "@/components/ui/button";
 import { Window } from "@/components/Window";
@@ -239,7 +240,7 @@ export function QuizModule({
             </div>
 
             <Heading className="font-display text-[1.4rem] leading-[1.3] font-[450] tracking-[-0.015em] text-ink text-balance">
-              {q.prompt}
+              <InlineCodeText text={q.prompt} />
             </Heading>
 
             {q.code ? (
@@ -320,7 +321,9 @@ export function QuizModule({
                         )}
                       </span>
                       <span className="sr-only">{LETTERS[optionIndex]}. </span>
-                      <span className="min-w-0 flex-1 pt-0.5">{opt}</span>
+                      <span className="min-w-0 flex-1 pt-0.5">
+                        <InlineCodeText text={opt} />
+                      </span>
                       {revealed && isAnswer ? (
                         <span className="sr-only"> (correct answer)</span>
                       ) : null}
@@ -368,11 +371,13 @@ export function QuizModule({
                       </Button>
                     </div>
                   </div>
-                  <p className="text-ink-body">{q.explanation}</p>
+                  <p className="text-ink-body">
+                    <InlineCodeText text={q.explanation} />
+                  </p>
                   {q.cppconNote ? (
                     <p className="rounded-xl bg-sun-wash/75 px-3 py-2 text-xs leading-relaxed text-ink">
                       <strong className="font-semibold">CppCon talk note: </strong>
-                      {q.cppconNote}
+                      <InlineCodeText text={q.cppconNote} />
                     </p>
                   ) : null}
                 </div>

@@ -1,10 +1,10 @@
 import { ImageResponse } from "next/og";
 import { OG, OG_FONTS, OG_SIZE, OgBrand, OgByteStrip, OgCanvas } from "@/lib/og";
-import { SITE } from "@/lib/site";
+import { AUTHOR, SITE } from "@/lib/site";
 import { getSiteStats } from "@/lib/site-stats";
 
 export const alt =
-  "C++ Atlas: the C++ reference that explains itself. A struct shown byte by byte, padding included.";
+  "C++ Atlas: See the machine behind modern C++. A struct shown byte by byte, padding included.";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
@@ -36,8 +36,8 @@ export default function OpenGraphImage() {
           style={{
             position: "absolute",
             left: 64,
-            top: 56,
-            bottom: 56,
+            top: 50,
+            bottom: 48,
             width: 560,
             display: "flex",
             flexDirection: "column",
@@ -46,43 +46,56 @@ export default function OpenGraphImage() {
         >
           <OgBrand name={SITE.name} />
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <div
               style={{
                 display: "flex",
                 fontFamily: "Fraunces",
-                fontSize: 80,
-                lineHeight: 0.98,
+                fontSize: 68,
+                lineHeight: 1.02,
                 letterSpacing: "-0.035em",
+                color: OG.ink,
               }}
             >
-              The C++ reference that explains itself.
+              See the machine behind modern C++.
             </div>
             <div
               style={{
                 display: "flex",
-                fontSize: 25,
-                lineHeight: 1.3,
+                fontSize: 23,
+                lineHeight: 1.35,
                 letterSpacing: "-0.01em",
                 color: "rgba(0, 0, 0, 0.74)",
               }}
             >
-              All of cppreference, plus deep-dive topics, debuggers and quizzes that cite the standard.
+              {`Interactive debuggers, sanitizer-graded systems challenges, ${stats.topics} visual topics & offline cppreference.`}
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 30 }}>
-            {counts.map((c) => (
-              <div
-                key={c.label}
-                style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 22 }}
-              >
-                <div style={{ display: "flex", fontWeight: 600 }}>{c.value}</div>
-                <div style={{ display: "flex", color: "rgba(0, 0, 0, 0.68)" }}>
-                  {c.label}
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", gap: 28 }}>
+              {counts.map((c) => (
+                <div
+                  key={c.label}
+                  style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 21 }}
+                >
+                  <div style={{ display: "flex", fontWeight: 600 }}>{c.value}</div>
+                  <div style={{ display: "flex", color: OG.inkSoft }}>
+                    {c.label}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                fontFamily: "JetBrains Mono",
+                fontSize: 15,
+                color: OG.inkFaint,
+              }}
+            >
+              {`${SITE.host} — by ${AUTHOR.name}`}
+            </div>
           </div>
         </div>
 

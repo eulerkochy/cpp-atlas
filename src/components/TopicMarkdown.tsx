@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { CppCodeBlock } from "@/components/CppCodeBlock";
 import { InlineQuiz } from "@/components/InlineQuiz";
+import { NoteDiagram } from "@/components/notes/NoteDiagram";
 import { hashSnippet } from "@/lib/snippet-hash";
 import {
   createHeadingSlugger,
@@ -24,7 +25,10 @@ type Block =
   | { type: "list"; ordered: boolean; items: ListItem[] }
   | { type: "hr" }
   | { type: "quiz"; id: string }
+  | { type: "diagram"; id: string }
   | { type: "paragraph"; text: string };
+
+const DIAGRAM_DIRECTIVE_RE = /^::diagram\s+([a-z0-9-]+)\s*$/;
 
 interface ListItem {
   text: string;
@@ -238,6 +242,14 @@ function parseBlocks(markdown: string): Block[] {
       continue;
     }
 
+    // Inline diagram: `::diagram <diagram-id>` on a line of its own
+    const diagramMatch = trimmed.match(DIAGRAM_DIRECTIVE_RE);
+    if (diagramMatch) {
+      blocks.push({ type: "diagram", id: diagramMatch[1] });
+      i++;
+      continue;
+    }
+
     // Horizontal rule
     if (/^(?:---+|===+|\*\*\*+)\s*$/.test(trimmed) && !trimmed.startsWith("|")) {
       blocks.push({ type: "hr" });
@@ -315,6 +327,7 @@ function parseBlocks(markdown: string): Block[] {
       if (
         isFenceStart(pLine) ||
         QUIZ_DIRECTIVE_RE.test(pTrim) ||
+        DIAGRAM_DIRECTIVE_RE.test(pTrim) ||
         /^(#{1,4})\s+/.test(pLine) ||
         pTrim.startsWith(">") ||
         /^(?:---+|===+|\*\*\*+)\s*$/.test(pTrim) ||
@@ -862,6 +875,9 @@ export function TopicMarkdown({
               />
             );
           }
+
+          case "diagram":
+            return <NoteDiagram key={key} id={block.id} />;
 
           case "hr":
             return (

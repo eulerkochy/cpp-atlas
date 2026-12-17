@@ -162,17 +162,17 @@ export function ScrollOverlayDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Scroll streak, spaced repetition, Adaptive AI, and For-You feed controls"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#080d18]/75 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="scroll-sheet-enter w-full max-w-md overflow-hidden rounded-t-2xl border border-white/15 bg-[#0b0c10]/95 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl sm:rounded-2xl"
+        className="scroll-sheet-enter w-full max-w-md overflow-hidden rounded-t-2xl border border-white/14 bg-[#141c2e]/95 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
           <div className="flex items-center gap-2">
-            <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#ff4d5a]/15 text-[#ff4d5a]">
+            <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#ffc93a]/15 text-[#ffc93a]">
               <Flame className="size-3.5" aria-hidden />
             </span>
             <h2 className="text-sm font-semibold tracking-tight text-white">
@@ -245,7 +245,7 @@ export function ScrollOverlayDrawer({
                 <Flame
                   className={cn(
                     "size-4",
-                    streak.currentDays > 0 ? "text-[#ff4d5a]" : "text-white/40"
+                    streak.currentDays > 0 ? "text-[#ffc93a]" : "text-white/40"
                   )}
                   aria-hidden
                 />
@@ -271,7 +271,7 @@ export function ScrollOverlayDrawer({
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                 <div
-                  className="h-full rounded-full bg-[#ff4d5a] transition-all duration-300"
+                  className="h-full rounded-full bg-[#ffc93a] transition-all duration-300"
                   style={{ width: `${dailyPct}%` }}
                 />
               </div>
@@ -317,14 +317,16 @@ export function ScrollOverlayDrawer({
                 onClick={() => onToggleAdaptiveAi(!adaptiveAiEnabled)}
                 className={cn(
                   "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer",
-                  adaptiveAiEnabled ? "bg-[#ff4d5a]" : "bg-white/15"
+                  adaptiveAiEnabled ? "bg-[#ffc93a]" : "bg-white/15"
                 )}
               >
                 <span
                   aria-hidden
                   className={cn(
-                    "inline-block size-5 rounded-full bg-white shadow transition-transform",
-                    adaptiveAiEnabled ? "translate-x-4" : "translate-x-0"
+                    "inline-block size-5 rounded-full shadow transition-transform",
+                    adaptiveAiEnabled
+                      ? "translate-x-4 bg-[#0c1220]"
+                      : "translate-x-0 bg-white"
                   )}
                 />
               </button>
@@ -459,7 +461,7 @@ export function ScrollOverlayDrawer({
                     checked={rememberKey}
                     onChange={(e) => setRememberKey(e.target.checked)}
                     disabled={verifyingKey}
-                    className="size-3.5 rounded border-white/25 bg-black accent-[#ff4d5a]"
+                    className="size-3.5 rounded border-white/25 bg-[#080d18] accent-[#ffc93a]"
                   />
                   <span>Remember in this browser (never sent to our DB)</span>
                 </label>
@@ -467,7 +469,7 @@ export function ScrollOverlayDrawer({
                 {verifyError ? (
                   <p
                     role="alert"
-                    className="rounded-lg border border-[#ff4d5a]/35 bg-[#ff4d5a]/10 px-2.5 py-1.5 text-[11px] text-[#ff9aa2]"
+                    className="rounded-lg border border-[#ff9a8a]/35 bg-[#3a1a22]/85 px-2.5 py-1.5 text-[11px] text-[#ff9a8a]"
                   >
                     {verifyError}
                   </p>
@@ -516,7 +518,7 @@ export function ScrollOverlayDrawer({
               className={cn(
                 "shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer",
                 affinities.dueReviewCount > 0
-                  ? "bg-[#ff4d5a] text-white hover:bg-[#ff3645]"
+                  ? "bg-[#ffc93a] text-[#000000] hover:bg-[#ffd45c]"
                   : "bg-white/12 text-white/85 ring-1 ring-white/15 hover:bg-white/20"
               )}
             >
@@ -552,7 +554,7 @@ export function ScrollOverlayDrawer({
                     className={cn(
                       "flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all cursor-pointer",
                       active
-                        ? "border-white bg-white text-black"
+                        ? "border-[#ffc93a] bg-[#ffc93a] text-[#000000]"
                         : "border-white/12 bg-white/[0.04] text-white hover:border-white/25 hover:bg-white/[0.08]"
                     )}
                   >
@@ -624,7 +626,7 @@ export function ScrollOverlayDrawer({
                     </div>
                     <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
                       <div
-                        className="h-full rounded-full bg-[#ff4d5a]/90 transition-all duration-300"
+                        className="h-full rounded-full bg-[#ffc93a]/90 transition-all duration-300"
                         style={{ width: `${track.strengthPct}%` }}
                       />
                     </div>

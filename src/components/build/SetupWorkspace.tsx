@@ -97,10 +97,10 @@ export function SetupWorkspace({ challenge, children }: { challenge: RailChallen
   );
 
   const bottomDock = (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#131b2b] text-[#e4ecf9] dark:bg-[#050914]">
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[var(--instrument-bg)] text-[#e4ecf9] dark:bg-[#050914]">
       <div className="flex h-10 items-center justify-between gap-3 px-4 font-mono text-xs sm:px-5">
         <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-white">
-          <Terminal className="size-3.5 shrink-0 text-[#ffc93a]" aria-hidden />
+          <Terminal className="size-3.5 shrink-0 text-sun" aria-hidden />
           <span className="truncate">$ ./cppatlas submit</span>
         </span>
         <span className="hidden truncate text-white/65 sm:inline">
@@ -118,25 +118,33 @@ export function SetupWorkspace({ challenge, children }: { challenge: RailChallen
       rightRail={rightRail}
       bottomDock={bottomDock}
     >
-      <header className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2.5 text-sm">
-          <span className="font-medium text-ink-soft">Before stage 1</span>
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
-              isDone ? "bg-right-wash text-[color:var(--right)]" : "bg-sun text-[color:var(--on-sun)]"
-            )}
-          >
-            {isDone ? "Completed" : "Start here"}
-          </span>
+      <header className="sunlight sunlight-banner relative isolate overflow-hidden rounded-[var(--radius-window)] border border-line p-6 sm:p-7">
+        <div
+          aria-hidden
+          className="dapple pointer-events-none absolute top-[-6rem] right-[-5rem] h-[15rem] w-[20rem] opacity-25"
+        />
+        <div className="relative z-10 space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5 text-sm">
+            <span className="font-medium text-ink-soft">Before stage 1</span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                isDone
+                  ? "border border-[color:var(--right)]/25 bg-right-wash text-[color:var(--right)]"
+                  : "bg-ink text-paper"
+              )}
+            >
+              {isDone ? "Completed" : "Start here"}
+            </span>
+          </div>
+          <h1 className="font-display text-[clamp(2rem,4vw,2.75rem)] leading-[1.06] font-[500] tracking-[-0.03em] text-ink text-balance">
+            Nail the setup
+          </h1>
+          <p className="max-w-[60ch] text-[1.08rem] leading-relaxed text-ink-soft">
+            Get your copy of the template, a working <code className="font-mono text-[0.92em] text-ink">./cppatlas submit</code>{" "}
+            loop and graded pushes before you write any C++.
+          </p>
         </div>
-        <h1 className="font-display text-[clamp(2rem,4vw,2.75rem)] leading-[1.06] font-[500] tracking-[-0.03em] text-ink text-balance">
-          Nail the setup
-        </h1>
-        <p className="max-w-[60ch] text-[1.08rem] leading-relaxed text-ink-soft">
-          Get your copy of the template, a working <code className="font-mono text-[0.92em] text-ink">./cppatlas submit</code>{" "}
-          loop and graded pushes before you write any C++.
-        </p>
       </header>
 
       <div className="mt-8 [&_.prose-atlas>*:first-child]:mt-0">{children}</div>

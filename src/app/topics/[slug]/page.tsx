@@ -14,6 +14,7 @@ import { MapOutline, MindMap } from "@/components/MindMap";
 import { PageAiHeaderBar, PageAiRailWidget } from "@/components/PageAiActions";
 import { ReferenceViews } from "@/components/ReferenceViews";
 import { SectionRail } from "@/components/SectionRail";
+import { SunlitHeader } from "@/components/SunlitHeader";
 import {
   TopicAtlasInset,
   type TopicAtlasInsetProps,
@@ -654,7 +655,7 @@ async function TopicLoader({
   return (
     <>
       <JsonLd data={jsonLd} />
-      <header className="mx-auto max-w-7xl px-4 pt-28 pb-10 sm:px-6 sm:pt-36">
+      <SunlitHeader maxWidth="7xl" compact className="mb-6 sm:mb-8">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <nav aria-label="Breadcrumb">
             <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-soft">
@@ -753,7 +754,7 @@ async function TopicLoader({
         <div className="mt-4">
           <PageAiHeaderBar context={aiContext} />
         </div>
-      </header>
+      </SunlitHeader>
 
       <ReferenceViews
         read={readPanel}

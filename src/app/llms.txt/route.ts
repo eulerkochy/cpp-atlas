@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { COMPANION_OVERLAYS } from "@/data/companions";
 import { getDomainsForLang, getIndexStats } from "@/lib/cppref-index";
+import { getBuildCatalog } from "@/lib/build-challenges";
+import { getAllNotes } from "@/lib/notes";
 import { referenceHref } from "@/lib/reference";
 import { SITE } from "@/lib/site";
 import { getAllTopics } from "@/lib/topics";
@@ -9,6 +11,8 @@ const BASE_URL = SITE.url;
 
 export function GET() {
   const topics = getAllTopics();
+  const challenges = getBuildCatalog().filter((c) => c.status === "live");
+  const notes = getAllNotes();
   const stats = getIndexStats("all");
   const cpp = getIndexStats("cpp");
   const cStats = getIndexStats("c");
@@ -37,6 +41,22 @@ export function GET() {
     ...COMPANION_OVERLAYS.map(
       (c) =>
         `- [${c.title}](${BASE_URL}${referenceHref("cpp", c.primaryPath)}) — [Markdown](${BASE_URL}/api/notebook${referenceHref("cpp", c.primaryPath).slice(2)}): ${c.mentalModelOneLiner}`
+    ),
+    "",
+    "## Build-It-Yourself Systems Challenges (/build)",
+    "",
+    `- Challenge Catalog: ${BASE_URL}/build`,
+    ...challenges.map(
+      (c) =>
+        `- [${c.title}](${BASE_URL}/build/${c.slug}) (${c.stageCount ?? 0} stages, [Setup](${BASE_URL}/build/${c.slug}/setup)): ${c.tagline}`
+    ),
+    "",
+    "## Field Notes (/notes)",
+    "",
+    `- Field Notes Index: ${BASE_URL}/notes`,
+    ...notes.map(
+      (n) =>
+        `- [${n.title}](${BASE_URL}/notes/${n.slug}) (${n.date}): ${n.summary}`
     ),
     "",
     "## C++ Reference Domains (/w/cpp)",

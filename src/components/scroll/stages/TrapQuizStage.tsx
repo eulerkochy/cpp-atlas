@@ -184,7 +184,7 @@ export function TrapQuizStage({
         {hasCode && !compactAnswered ? (
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`stage-scroll scroll-stage-code shrink-0 overflow-auto rounded-md border border-white/10 bg-[#080a0f]/95 px-2 py-1.5 sm:px-2.5 ${
+            className={`stage-scroll scroll-stage-code shrink-0 overflow-auto rounded-md border border-white/10 bg-[#080d18]/95 px-2 py-1.5 sm:px-2.5 ${
               isRotated
                 ? "max-h-[130px] text-[11.5px] leading-[1.42] sm:text-[12.5px]"
                 : "max-h-[56px] text-[9.5px] leading-[1.32] sm:max-h-[82px] sm:text-[10.6px]"

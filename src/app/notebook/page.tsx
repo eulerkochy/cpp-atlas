@@ -81,7 +81,7 @@ export default function NotebookPage() {
         icon={
           <span
             aria-hidden
-            className="inline-flex size-12 items-center justify-center rounded-2xl border border-ink/12 bg-sun text-ink shadow-[0_6px_20px_-8px_rgb(120_80_0/0.3)] sm:size-14"
+            className="inline-flex size-12 items-center justify-center rounded-2xl border border-ink/12 bg-paper-raised text-ink shadow-[0_6px_20px_-8px_rgb(120_80_0/0.25)] sm:size-14"
           >
             <NotebookLmIcon className="size-6 sm:size-7" />
           </span>

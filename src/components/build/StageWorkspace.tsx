@@ -151,9 +151,9 @@ export function StageWorkspace({
   const dockSummary = dockHint || `Template repo · ${stage.testFile} · git push runs cppatlas / ${challenge.slug}`;
 
   const bottomDock = (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#131b2b] text-[#e4ecf9] dark:bg-[#050914]">
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[var(--instrument-bg)] text-[#e4ecf9] dark:bg-[#050914]">
       {consoleOpen ? (
-        <div className="border-b border-white/10 bg-[#0d1422] px-4 py-3 sm:px-6">
+        <div className="border-b border-white/10 bg-[var(--instrument-surface)] px-4 py-3 sm:px-6">
           <div className="mx-auto max-w-6xl space-y-3">
           <div className="grid gap-3 font-mono text-xs md:grid-cols-2">
             <div className="space-y-1.5 rounded-lg border border-white/10 bg-black/25 p-3">
@@ -189,7 +189,7 @@ export function StageWorkspace({
                 </button>
               </div>
               {challenge.slug === "chess" && stage.number === 3 ? (
-                <div className="flex items-center justify-between gap-2 text-[#ffc93a]">
+                <div className="flex items-center justify-between gap-2 text-sun">
                   <code>./cppatlas bench</code>
                   <button
                     type="button"
@@ -235,7 +235,7 @@ export function StageWorkspace({
       <div className="flex h-10 items-center justify-between gap-3 px-4 font-mono text-xs sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-white">
-            <Terminal className="size-3.5 text-[#ffc93a]" aria-hidden />
+            <Terminal className="size-3.5 text-sun" aria-hidden />
             <span>$ {submitCmd}</span>
           </span>
           <span className="hidden truncate text-white/65 sm:inline">{dockSummary}</span>
@@ -271,69 +271,75 @@ export function StageWorkspace({
       rightRail={rightRail}
       bottomDock={bottomDock}
     >
-      <header className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2.5 text-sm">
-          <span className="font-medium text-ink-soft tabular-nums">
-            Stage {stage.number} of {challenge.stages.length}
-          </span>
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
-              isCompleted
-                ? "bg-right-wash text-[color:var(--right)]"
-                : "bg-sun text-[color:var(--on-sun)]"
-            )}
-          >
-            {isCompleted ? "Completed" : "In progress"}
-          </span>
-        </div>
-
-        <h1 className="font-display text-[clamp(2rem,4vw,2.75rem)] leading-[1.06] font-[500] tracking-[-0.03em] text-ink text-balance">
-          {stage.title}
-        </h1>
-
-        <p className="max-w-[60ch] text-[1.08rem] leading-relaxed text-ink-soft">{stage.summary}</p>
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-soft">
-          <DifficultyBadge difficulty={stage.difficulty} />
-          <span>about {stage.estimate}</span>
-          {stage.concepts.map((c) => (
-            <span
-              key={c}
-              className="rounded-[var(--radius-chip)] border border-line bg-paper-sunk px-2 py-0.5 font-mono text-[11px] text-ink-soft"
-            >
-              {c}
+      <header className="sunlight sunlight-banner relative isolate overflow-hidden rounded-[var(--radius-window)] border border-line p-6 sm:p-7">
+        <div
+          aria-hidden
+          className="dapple pointer-events-none absolute top-[-6rem] right-[-5rem] h-[15rem] w-[20rem] opacity-25"
+        />
+        <div className="relative z-10 space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5 text-sm">
+            <span className="font-medium text-ink-soft tabular-nums">
+              Stage {stage.number} of {challenge.stages.length}
             </span>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper-raised px-4 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.03)]">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="text-xs font-medium text-ink-soft">You edit</span>
-            <code className="truncate font-mono text-[0.84rem] font-medium text-ink">{stage.editFile}</code>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => copyText(stage.editFile, "edit-path")}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-paper-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-ink"
-            >
-              {copiedKey === "edit-path" ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
-              <span>{copiedKey === "edit-path" ? "Copied" : "Copy path"}</span>
-            </button>
-            <a
-              href={reportErrorHref(
-                `${challenge.title} stage ${stage.number} (${stage.title})`,
-                `/build/${challenge.slug}/${stage.slug}`
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                isCompleted
+                  ? "border border-[color:var(--right)]/25 bg-right-wash text-[color:var(--right)]"
+                  : "bg-ink text-paper"
               )}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Report a mistake in this stage or a test that is too strict"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-faint transition-colors hover:bg-ink/5 hover:text-ink"
             >
-              <Flag className="size-3" aria-hidden />
-              <span>Report an error</span>
-            </a>
+              {isCompleted ? "Completed" : "In progress"}
+            </span>
+          </div>
+
+          <h1 className="font-display text-[clamp(2rem,4vw,2.75rem)] leading-[1.06] font-[500] tracking-[-0.03em] text-ink text-balance">
+            {stage.title}
+          </h1>
+
+          <p className="max-w-[60ch] text-[1.08rem] leading-relaxed text-ink-soft">{stage.summary}</p>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-soft">
+            <DifficultyBadge difficulty={stage.difficulty} />
+            <span>about {stage.estimate}</span>
+            {stage.concepts.map((c) => (
+              <span
+                key={c}
+                className="rounded-[var(--radius-chip)] border border-line bg-paper-sunk px-2 py-0.5 font-mono text-[11px] text-ink-soft"
+              >
+                {c}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper-raised px-4 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.03)]">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="text-xs font-medium text-ink-soft">You edit</span>
+              <code className="truncate font-mono text-[0.84rem] font-medium text-ink">{stage.editFile}</code>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => copyText(stage.editFile, "edit-path")}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-paper-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-ink"
+              >
+                {copiedKey === "edit-path" ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+                <span>{copiedKey === "edit-path" ? "Copied" : "Copy path"}</span>
+              </button>
+              <a
+                href={reportErrorHref(
+                  `${challenge.title} stage ${stage.number} (${stage.title})`,
+                  `/build/${challenge.slug}/${stage.slug}`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Report a mistake in this stage or a test that is too strict"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-faint transition-colors hover:bg-ink/5 hover:text-ink"
+              >
+                <Flag className="size-3" aria-hidden />
+                <span>Report an error</span>
+              </a>
+            </div>
           </div>
         </div>
       </header>

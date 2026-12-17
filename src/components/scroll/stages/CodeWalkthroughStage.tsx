@@ -220,7 +220,7 @@ export function CodeWalkthroughStage({
           <span
             className="inline-flex shrink-0 items-center gap-1.5 rounded border border-white/12 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9.5px] text-white/70 sm:text-[10.5px]"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d5a]" aria-hidden="true" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[#ffc93a]" aria-hidden="true" />
             <span className="max-w-[115px] truncate sm:max-w-[160px]">
               {stage.filename ?? "example.cpp"}
             </span>
@@ -260,7 +260,7 @@ export function CodeWalkthroughStage({
       </div>
 
       {/* Crisp Dark C++ Code Frame */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-white/10 bg-[#080a0f]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-white/10 bg-[#080d18]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
         <div
           ref={viewportRef}
           className="scroll-stage-code flex min-h-0 flex-1 flex-col overflow-hidden py-1.5 sm:py-2"
@@ -329,7 +329,7 @@ export function CodeWalkthroughStage({
               </span>
             ) : (
               <span
-                className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff4d5a]"
+                className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#ffc93a]"
                 aria-hidden="true"
               />
             )}

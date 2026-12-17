@@ -26,20 +26,20 @@ const ValueCategoryMap = dynamic(
 
 const VIEWS = [
   {
-    id: "read",
-    label: "Read",
-    description:
-      "The article explains one idea at a time, with code you can copy and the clause of the standard behind it.",
-    linkLabel: "Open the article",
-    query: "",
-  },
-  {
     id: "see",
     label: "See",
     description:
       "Step through C++ execution like a native debugger—inspect value categories, watch expressions, memory layout, and assembly live.",
     linkLabel: "Open the debugger",
     query: "?view=debugger",
+  },
+  {
+    id: "read",
+    label: "Read",
+    description:
+      "The article explains one idea at a time, with code you can copy and the clause of the standard behind it.",
+    linkLabel: "Open the article",
+    query: "",
   },
   {
     id: "trace",

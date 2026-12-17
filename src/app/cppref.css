@@ -433,6 +433,49 @@
   margin: 0;
 }
 
+/* Main portal tables (e.g. /w/c): turn legacy multi-column tables into a clean card grid. */
+.cppref table.mainpagetable {
+  width: 100%;
+  border: 0;
+  border-collapse: separate;
+  background: transparent;
+}
+
+.cppref table.mainpagetable > tbody {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.cppref table.mainpagetable > tbody > tr.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1.25rem;
+}
+
+.cppref table.mainpagetable > tbody > tr.row > td {
+  display: block;
+  vertical-align: top;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--paper-raised);
+}
+
+.cppref table.mainpagetable > tbody > tr.row > td[colspan="3"] {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1024px) {
+  .cppref table.mainpagetable > tbody > tr.row > td[colspan="2"] {
+    grid-column: span 2;
+  }
+}
+
+.cppref table.mainpagetable .mainpagediv code,
+.cppref table.mainpagetable .t-mark-rev {
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ */
 /* Code: window panels with a title bar and a copy button               */
 /* (the bar is added server-side in prepareReferenceHtml).             */

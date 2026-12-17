@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LogoMark } from "@/components/LogoMark";
 import { ScrollFeedClient } from "@/components/scroll/ScrollFeedClient";
 import { getScrollSeedBatch } from "@/lib/scroll-corpus";
 
@@ -6,12 +7,17 @@ const SSR_SEED_LIMIT = 48;
 
 function ScrollFeedShellFallback() {
   return (
-    <div className="flex h-dvh w-screen items-center justify-center overflow-hidden bg-black">
-      <div className="relative flex h-dvh w-full max-w-[calc(100dvh*9/16)] flex-col justify-between overflow-hidden bg-black sm:border-x sm:border-white/10">
+    <div className="flex h-dvh w-screen items-center justify-center overflow-hidden bg-[#080d18]">
+      <div className="relative flex h-dvh w-full max-w-[calc(100dvh*9/16)] flex-col justify-between overflow-hidden bg-[#0c1220] sm:border-x sm:border-white/10">
         <div className="flex items-center justify-between px-3.5 pt-3.5">
-          <span className="text-[15px] leading-none font-extrabold tracking-tight text-white">
-            C<span className="text-[#ff4d5a]">++</span> Atlas{" "}
-            <span className="font-medium text-white/70">Scroll</span>
+          <span className="inline-flex items-center gap-2 text-[15px] leading-none text-white">
+            <LogoMark className="size-5 shrink-0" />
+            <span className="font-display font-medium tracking-[-0.02em]">
+              C++ Atlas
+            </span>
+            <span className="text-[13px] font-medium text-[#ffc93a]">
+              Scroll
+            </span>
           </span>
           <span className="h-6 w-16 animate-pulse rounded-full bg-white/10" />
         </div>

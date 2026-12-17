@@ -4,6 +4,7 @@ import { REFERENCE_SNAPSHOT } from "@/lib/cppref-engine";
 import { listedReferenceEntries, referenceHref } from "@/lib/reference";
 import { SITE } from "@/lib/site";
 import { getBuildCatalog, getBuildChallenge } from "@/lib/build-challenges";
+import { getAllNotes } from "@/lib/notes";
 import { getAllTopics } from "@/lib/topics";
 
 const BASE_URL = SITE.url;
@@ -129,7 +130,25 @@ function coreAndTopics(): MetadataRoute.Sitemap {
     }
   }
 
-  return [...coreRoutes, ...topicRoutes, ...buildRoutes];
+  const notes = getAllNotes();
+  const noteRoutes: MetadataRoute.Sitemap = [
+    {
+      url: `${BASE_URL}/notes`,
+      lastModified: notes[0]
+        ? `${notes[0].date}T00:00:00.000Z`
+        : CONTENT_MODIFIED,
+      changeFrequency: "weekly",
+      priority: 0.85,
+    },
+    ...notes.map((n) => ({
+      url: `${BASE_URL}/notes/${n.slug}`,
+      lastModified: `${n.date}T00:00:00.000Z`,
+      changeFrequency: "monthly" as const,
+      priority: 0.8,
+    })),
+  ];
+
+  return [...coreRoutes, ...topicRoutes, ...buildRoutes, ...noteRoutes];
 }
 
 function referenceRoutes(

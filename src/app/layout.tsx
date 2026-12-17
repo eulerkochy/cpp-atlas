@@ -10,7 +10,7 @@ import { Navbar } from "@/components/Navbar";
 import { ProgressProvider } from "@/components/ProgressProvider";
 import { SiteChrome } from "@/components/SiteChrome";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { SITE } from "@/lib/site";
+import { AUTHOR, SITE } from "@/lib/site";
 import { getSiteStats, siteDescription, siteTitle } from "@/lib/site-stats";
 import "./globals.css";
 import "./cppref.css";
@@ -46,6 +46,8 @@ export function generateMetadata(): Metadata {
     },
     description,
     applicationName: SITE.name,
+    authors: [{ name: AUTHOR.name, url: AUTHOR.githubUrl }],
+    creator: AUTHOR.name,
     keywords: [
       "C++",
       "C++20",
