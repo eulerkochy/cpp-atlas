@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HomeBuildSection } from "@/components/build/HomeBuildSection";
+import { CastCameo } from "@/components/CastCameo";
 import { HeroMachineInstrument } from "@/components/HeroMachineInstrument";
 import { HomeAtlasPlate } from "@/components/HomeAtlasPlate";
+import { HomeGuideAtlas } from "@/components/HomeGuideAtlas";
+import { HomeHeroCrewPerch } from "@/components/HomeHeroCrewPerch";
 import { HomeTopicShowcase } from "@/components/HomeTopicShowcase";
 import { JsonLd } from "@/components/JsonLd";
 import { MakerColophon } from "@/components/MakerColophon";
@@ -10,6 +13,7 @@ import { ReferenceUrlSwap } from "@/components/ReferenceUrlSwap";
 import { SearchPrompt } from "@/components/SearchPrompt";
 import { TopicMarkdown } from "@/components/TopicMarkdown";
 import { buttonVariants } from "@/components/ui/button";
+import { CAST_BY_ID } from "@/data/cpp-cast";
 import { getAtlasPayload } from "@/lib/atlas-data";
 import { getIndexStats } from "@/lib/cppref-index";
 import { SITE } from "@/lib/site";
@@ -124,19 +128,12 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <ul
-            className="settle-line mt-6 flex flex-wrap items-center justify-center gap-2"
+          <p
+            className="settle-line mt-6 text-xs text-ink/70"
             aria-label="Platform capabilities"
           >
-            {HERO_SPECS.map((spec) => (
-              <li
-                key={spec}
-                className="rounded-[var(--radius-chip)] border border-ink/15 bg-paper-raised/75 px-3 py-1 font-mono text-xs text-ink/80 backdrop-blur-sm dark:border-line dark:bg-paper-raised/70 dark:text-ink-soft"
-              >
-                {spec}
-              </li>
-            ))}
-          </ul>
+            {HERO_SPECS.join("  /  ")}
+          </p>
         </div>
 
         <div
@@ -148,9 +145,29 @@ export default function HomePage() {
         </div>
 
         <div className="settle-window relative z-10 mx-auto -mt-[clamp(3.5rem,12vw,13rem)] max-w-5xl px-4 pb-16 sm:px-6 sm:pb-24">
+          <HomeHeroCrewPerch />
           <HeroMachineInstrument />
         </div>
         <div aria-hidden className="hero-arc pointer-events-none absolute z-[1]" />
+      </section>
+
+      <section
+        aria-labelledby="guides-heading"
+        className="mx-auto mt-24 max-w-6xl px-4 sm:mt-32 sm:px-6"
+      >
+        <div className="mx-auto max-w-2xl text-center">
+          <h2 id="guides-heading" className={H2}>
+            Twenty miniature guides across the standard
+          </h2>
+          <p className={LEAD}>
+            Each guide turns one corner of modern C++ into a concrete mental
+            model. Pick any figure on the sketchbook shelf to inspect its rule
+            and jump straight into that topic.
+          </p>
+        </div>
+        <div className="mt-10 sm:mt-14">
+          <HomeGuideAtlas />
+        </div>
       </section>
 
       <HomeBuildSection />
@@ -160,6 +177,10 @@ export default function HomePage() {
         className="mx-auto mt-32 max-w-6xl px-4 text-center sm:mt-40 sm:px-6"
       >
         <div className="mx-auto max-w-2xl">
+          <div className="mb-4 flex items-center justify-center gap-2">
+            <CastCameo member={CAST_BY_ID.arch} size="sm" mood="explain" />
+            <CastCameo member={CAST_BY_ID.iter} size="sm" mood="idle" />
+          </div>
           <h2 id="tracks-heading" className={H2}>
             The whole language on one map
           </h2>
@@ -188,12 +209,16 @@ export default function HomePage() {
         className="mx-auto mt-32 max-w-6xl px-4 sm:mt-40 sm:px-6"
       >
         <div className="mx-auto max-w-2xl text-center">
+          <div className="mb-4 flex items-center justify-center gap-2">
+            <CastCameo member={CAST_BY_ID.deduce} size="sm" mood="aha" />
+            <CastCameo member={CAST_BY_ID.elide} size="sm" mood="idle" />
+          </div>
           <h2 id="showcase-heading" className={H2}>
             Inside every topic: See it. Read it. Trace it.
           </h2>
           <p className={LEAD}>
-            Every topic is an article and a concept map, and some add a live
-            debugger.
+            Every topic pairs an illustrated article and concept map with
+            knowledge checks—plus a live debugger where memory layout matters.
           </p>
         </div>
         {showcase ? (
@@ -201,7 +226,14 @@ export default function HomePage() {
             <HomeTopicShowcase
               slug={showcase.slug}
               title={showcase.title}
-              article={<TopicMarkdown content={articleOpening(showcase.body)} />}
+              article={
+                <TopicMarkdown
+                  content={articleOpening(showcase.body)}
+                  topicSlug={showcase.slug}
+                  topicTitle={showcase.title}
+                  trackId={showcase.trackId}
+                />
+              }
               mapRoot={showcase.map?.root ?? null}
             />
           </div>
@@ -212,6 +244,10 @@ export default function HomePage() {
         aria-labelledby="reference-heading"
         className="mx-auto mt-32 max-w-4xl px-4 text-center sm:mt-40 sm:px-6"
       >
+        <div className="mb-4 flex items-center justify-center gap-2">
+          <CastCameo member={CAST_BY_ID.folio} size="sm" mood="explain" />
+          <CastCameo member={CAST_BY_ID.clause} size="sm" mood="idle" />
+        </div>
         <h2 id="reference-heading" className={H2}>
           All of cppreference, same URL path
         </h2>
@@ -223,7 +259,12 @@ export default function HomePage() {
           <Link href="/w/c" className={QUIET_LINK}>
             {cStats.pages.toLocaleString("en-US")} C pages
           </Link>
-          , each at the path you already know.
+          . Hover any symbol for instant syntax, press{" "}
+          <kbd className="rounded border border-line bg-paper-raised px-1.5 py-0.5 font-mono text-xs text-ink">
+            ⌘B
+          </kbd>{" "}
+          to pin it beside your reading, or jump straight to the URL you already
+          know.
         </p>
 
         <ReferenceUrlSwap />

@@ -101,7 +101,7 @@ export function decodeHtmlEntities(input: string): string {
     }
   );
 }
-function stripTags(html: string): string {
+export function stripTags(html: string): string {
   const withoutComments = html.replace(/<!--[\s\S]*?-->/g, "");
   const withoutTags = withoutComments.replace(
     /<(?:[^>"']|"[^"\n]*"|'[^'\n]*')+>/g,
@@ -211,21 +211,10 @@ function extractDirectTableCells(rowInner: string): string[] {
   return cells;
 }
 
-function extractInsights(
+export function extractAllSignatures(
   html: string,
-  headings: CppRefHeading[]
-): PageInsights {
-  const headersSet = new Set<string>();
-  const hdrRegex =
-    /Defined in header[\s\S]{0,240}?(&lt;[a-zA-Z0-9_./]+&gt;)/gi;
-  let hdrMatch: RegExpExecArray | null;
-  while ((hdrMatch = hdrRegex.exec(html)) !== null) {
-    const clean = decodeHtmlEntities(
-      hdrMatch[1].replace(/<[^>]+>/g, "")
-    ).trim();
-    if (clean) headersSet.add(clean);
-  }
-
+  limit = 16
+): { signatures: PageSignatureInsight[]; totalSignatures: number } {
   const signatures: PageSignatureInsight[] = [];
   let totalSignatures = 0;
 
@@ -267,7 +256,7 @@ function extractInsights(
     if (!code) continue;
 
     totalSignatures++;
-    if (signatures.length < 6) {
+    if (signatures.length < limit) {
       const badges: string[] = [];
       const revRegex = new RegExp(
         `<span\\b[^>]*${classAttrRegex("t-mark-rev")}[^>]*>([\\s\\S]*?)<\\/span>`,
@@ -289,6 +278,26 @@ function extractInsights(
       });
     }
   }
+
+  return { signatures, totalSignatures };
+}
+
+function extractInsights(
+  html: string,
+  headings: CppRefHeading[]
+): PageInsights {
+  const headersSet = new Set<string>();
+  const hdrRegex =
+    /Defined in header[\s\S]{0,240}?(&lt;[a-zA-Z0-9_./]+&gt;)/gi;
+  let hdrMatch: RegExpExecArray | null;
+  while ((hdrMatch = hdrRegex.exec(html)) !== null) {
+    const clean = decodeHtmlEntities(
+      hdrMatch[1].replace(/<[^>]+>/g, "")
+    ).trim();
+    if (clean) headersSet.add(clean);
+  }
+
+  const { signatures, totalSignatures } = extractAllSignatures(html, 6);
 
   const lowerHeadingTexts = headings.map((h) => h.text.toLowerCase());
 

@@ -1720,3 +1720,37 @@
   --panel-shadow: 0 14px 40px -22px rgb(0 4 16 / 0.8), 0 1px 3px rgb(0 0 0 / 0.3);
   --tint: 0.42;
 }
+
+/* Compact typography & tables inside the Cmd+B docked study workbench. */
+.cppref.cppref-workbench {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  --code-size: 0.78rem;
+}
+
+.cppref.cppref-workbench h2 {
+  font-size: 1.32rem;
+  margin-top: 1.5em;
+}
+
+.cppref.cppref-workbench h3 {
+  font-size: 1.12rem;
+  margin-top: 1.4em;
+}
+
+.cppref.cppref-workbench :is(table, .t-dcl-begin, .t-dsc-begin, .t-par-begin, .wikitable) {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.cppref.cppref-workbench .t-dcl td:first-child > div {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cppref.cppref-workbench ._attribution {
+  margin-top: 1.75rem;
+  padding-top: 1rem;
+  font-size: 0.78rem;
+}

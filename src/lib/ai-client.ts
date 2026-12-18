@@ -429,15 +429,19 @@ async function openBoundedChatTarget(options: {
 
 export async function openExternalAiPage(
   target: "chatgpt" | "claude" | "gemini",
-  ctx: AiPageContext
+  ctx: AiPageContext,
+  selectedText?: string
 ): Promise<{ copiedFull: boolean; truncated: boolean }> {
+  const cleanedSelection = selectedText?.trim() || undefined;
   if (target === "gemini") {
     const cached = getCachedMarkdown(ctx.markdownEndpoint);
     const promptOrPromise =
       cached !== null
-        ? buildExternalPrompt(ctx, cached)
+        ? buildExternalPrompt(ctx, cached, { selectedText: cleanedSelection })
         : prefetchMarkdown(ctx.markdownEndpoint).then((md) =>
-            buildExternalPrompt(ctx, md ?? undefined)
+            buildExternalPrompt(ctx, md ?? undefined, {
+              selectedText: cleanedSelection,
+            })
           );
     const copyPromise = copyTextWithGesture(promptOrPromise);
     window.open(GEMINI_WEB_URL, "_blank", "noopener,noreferrer");
@@ -449,7 +453,11 @@ export async function openExternalAiPage(
     target,
     cachedMarkdown: getCachedMarkdown(ctx.markdownEndpoint),
     loadMarkdown: () => prefetchMarkdown(ctx.markdownEndpoint),
-    buildPrompt: (md, promptOpts) => buildExternalPrompt(ctx, md, promptOpts),
+    buildPrompt: (md, promptOpts) =>
+      buildExternalPrompt(ctx, md, {
+        ...promptOpts,
+        selectedText: cleanedSelection,
+      }),
   });
 }
 

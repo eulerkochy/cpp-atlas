@@ -3,7 +3,9 @@ import {
   HomeBuildWorkbench,
   type WorkbenchChallenge,
 } from "@/components/build/HomeBuildWorkbench";
+import { CastCameo } from "@/components/CastCameo";
 import { buttonVariants } from "@/components/ui/button";
+import { CAST_BY_ID } from "@/data/cpp-cast";
 import {
   getBuildCatalog,
   getBuildChallenge,
@@ -42,6 +44,10 @@ export function HomeBuildSection() {
       className="mx-auto mt-32 max-w-6xl px-4 sm:mt-40 sm:px-6"
     >
       <div className="mx-auto max-w-2xl text-center">
+        <div className="mb-4 flex items-center justify-center gap-2">
+          <CastCameo member={CAST_BY_ID.asm} size="sm" mood="explain" />
+          <CastCameo member={CAST_BY_ID.opti} size="sm" mood="idle" />
+        </div>
         <h2 id="build-heading" className={H2}>
           Build real C++ systems from scratch
         </h2>

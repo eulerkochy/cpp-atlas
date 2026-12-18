@@ -11,6 +11,10 @@ import { SectionRail } from "@/components/SectionRail";
 import { SunlitHeader } from "@/components/SunlitHeader";
 import { TrackProgressCount } from "@/components/TrackProgressCount";
 import { UniversalPageAtlas } from "@/components/UniversalPageAtlas";
+import {
+  WorkbenchPageBridge,
+  type PageTakeaway,
+} from "@/components/StudyWorkbenchContext";
 import { getCompanionForPath } from "@/data/companions";
 import { JsonLd } from "@/components/JsonLd";
 import type { AiPageContext } from "@/lib/ai-links";
@@ -133,11 +137,32 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
   ];
 
   const hasHeadings = page.headings.length > 0;
+  const keyTakeaways: PageTakeaway[] = companion
+    ? [
+        { kind: "mental-model", text: companion.mentalModelOneLiner },
+        ...companion.sections.slice(0, 5).map((sec) => ({
+          kind: "remember" as const,
+          text: `${sec.title}: ${sec.keyTakeaway}`,
+        })),
+      ]
+    : [];
+
+  const workbenchContext = {
+    aiContext,
+    clauses: companion?.primaryClauses,
+    cppreference: page.children.slice(0, 12).map((ch) => ({
+      title: ch.title,
+      path: ch.path,
+      href: href(ch.path),
+      local: true,
+    })),
+    keyTakeaways,
+  };
 
   const readPanel = (
     <div
       className={cn(
-        "mx-auto grid max-w-7xl gap-12 px-4 sm:px-6",
+        "atlas-reading-grid mx-auto grid max-w-7xl gap-12 px-4 sm:px-6",
         hasHeadings
           ? "lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_15rem] xl:gap-12"
           : "xl:grid-cols-[minmax(0,1fr)_15rem] xl:gap-12"
@@ -271,7 +296,7 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
 
       <aside
         className={cn(
-          "space-y-10 text-sm",
+          "atlas-secondary-rail space-y-10 text-sm",
           hasHeadings
             ? "lg:col-start-2 xl:col-start-3 xl:row-start-1"
             : "xl:col-start-2 xl:row-start-1"
@@ -447,6 +472,7 @@ export function CppRefPageView({ page }: { page: CppRefPageData }) {
 
   return (
     <>
+      <WorkbenchPageBridge context={workbenchContext} />
       <JsonLd data={jsonLd} />
       <SunlitHeader maxWidth="7xl" compact className="mb-6 sm:mb-8">
         <nav aria-label="Breadcrumb">

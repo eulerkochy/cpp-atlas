@@ -631,3 +631,150 @@ body {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Zero-Hop Study Workbench (Cmd+B docked right sidebar + previews)   */
+/* ------------------------------------------------------------------ */
+
+.ref-symbol-trigger {
+  cursor: pointer;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: color-mix(in srgb, var(--ink) 40%, transparent);
+  text-underline-offset: 3px;
+  transition: background-color 140ms ease, text-decoration-color 140ms ease;
+}
+
+.ref-symbol-trigger:hover,
+.ref-symbol-trigger:focus-visible {
+  background-color: var(--sun-wash);
+  text-decoration-color: var(--ink);
+  outline: none;
+}
+
+@media (min-width: 1024px) {
+  main#main {
+    transition: padding-right 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html[data-workbench-open="true"] main#main {
+    padding-right: var(--workbench-width, 440px);
+  }
+
+  html[data-workbench-open="true"] .socratic-dock-shift {
+    right: calc(var(--workbench-width, 440px) + 1.5rem);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1599px) {
+  html[data-workbench-open="true"] .atlas-reading-grid {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+
+  html[data-workbench-open="true"] .atlas-reading-grid > .atlas-secondary-rail {
+    grid-column: 2;
+    grid-row: auto;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Miniature C++ Legend Cast Stage Animations                         */
+/* ------------------------------------------------------------------ */
+
+@keyframes cast-idle {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(-1deg);
+  }
+}
+
+@keyframes cast-talk {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1.06);
+  }
+  30% {
+    transform: translateY(-5px) rotate(-2.5deg) scale(1.08);
+  }
+  65% {
+    transform: translateY(-2px) rotate(2deg) scale(1.07);
+  }
+}
+
+@keyframes cast-aha {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1.06);
+  }
+  25% {
+    transform: translateY(-9px) scale(1.11);
+  }
+  50% {
+    transform: translateY(0px) scale(1.05);
+  }
+  75% {
+    transform: translateY(-5px) scale(1.08);
+  }
+}
+
+@keyframes cast-warn {
+  0%,
+  100% {
+    transform: translateX(0px) rotate(0deg) scale(1.06);
+  }
+  20% {
+    transform: translateX(-3px) rotate(-3deg) scale(1.08);
+  }
+  45% {
+    transform: translateX(3px) rotate(3deg) scale(1.08);
+  }
+  70% {
+    transform: translateX(-2px) rotate(-1.5deg) scale(1.07);
+  }
+}
+
+@keyframes cast-cheer {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1.06);
+  }
+  35% {
+    transform: translateY(-7px) rotate(3deg) scale(1.1);
+  }
+  70% {
+    transform: translateY(-4px) rotate(-2.5deg) scale(1.08);
+  }
+}
+
+.animate-cast-idle {
+  animation: cast-idle 3.4s ease-in-out infinite;
+}
+
+.animate-cast-talk {
+  animation: cast-talk 1.6s ease-in-out infinite;
+}
+
+.animate-cast-aha {
+  animation: cast-aha 1.5s ease-in-out infinite;
+}
+
+.animate-cast-warn {
+  animation: cast-warn 1.4s ease-in-out infinite;
+}
+
+.animate-cast-cheer {
+  animation: cast-cheer 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cast-idle,
+  .animate-cast-talk,
+  .animate-cast-aha,
+  .animate-cast-warn,
+  .animate-cast-cheer {
+    animation: none;
+  }
+}

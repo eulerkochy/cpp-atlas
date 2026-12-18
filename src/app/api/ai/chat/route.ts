@@ -71,6 +71,7 @@ function buildSystemInstruction(
     modeGuidance,
     "Grounding rules:",
     "- Ground your answers strictly in the loaded C++ Atlas sources below.",
+    "- When the user highlights an excerpt from the page, address that exact excerpt directly before broadening out.",
     "- Cite loaded sources inline using their bracket number like [1] or [2], and cite ISO C++ clauses (e.g. [basic.lval]) when present in the sources.",
     "- If the user asks something outside the loaded sources, say so explicitly in one short sentence before answering from general ISO C++ knowledge.",
     "- Use fenced ```cpp blocks for C++ examples. Never fabricate compiler diagnostics or non-existent standard features.",
@@ -104,6 +105,16 @@ export async function POST(request: Request) {
 
   const sources = sanitizeAiSources(body.sources);
   const message = typeof body.message === "string" ? body.message.trim() : "";
+  const rawSelectedText =
+    typeof body.selectedText === "string"
+      ? body.selectedText.trim().slice(0, 2_000)
+      : "";
+  const effectiveMessage = rawSelectedText
+    ? `[Highlighted excerpt from the page]:\n${rawSelectedText
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`)
+        .join("\n")}\n\nUser question: ${message}`
+    : message;
   const previousInteractionId =
     typeof body.previousInteractionId === "string" &&
     body.previousInteractionId.trim()
@@ -145,7 +156,7 @@ export async function POST(request: Request) {
 
   const statelessParams: StreamingInteractionParams = {
     model: GEMINI_CHAT_MODEL,
-    input: buildStatelessInput(history, message),
+    input: buildStatelessInput(history, effectiveMessage),
     system_instruction: systemInstruction,
     stream: true,
     store: keyInfo.source === "server",
@@ -155,7 +166,7 @@ export async function POST(request: Request) {
     previousInteractionId && keyInfo.source === "server"
       ? {
           model: GEMINI_CHAT_MODEL,
-          input: message,
+          input: effectiveMessage,
           previous_interaction_id: previousInteractionId,
           system_instruction: systemInstruction,
           stream: true,
