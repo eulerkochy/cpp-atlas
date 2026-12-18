@@ -2,6 +2,7 @@
 
 import { Suspense, type ReactNode } from "react";
 import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { GlobalCppCastStage } from "@/components/CppCastStage";
 
 function isCourseRailRoute(pathname: string): boolean {
   if (!pathname.startsWith("/build/")) return false;
@@ -33,6 +34,9 @@ export function SiteChrome({
       </Suspense>
       <main id="main" className="flex-1">
         {children}
+        <Suspense fallback={null}>
+          <GlobalCppCastStage />
+        </Suspense>
       </main>
       <Suspense fallback={footer}>
         <ChromeSlot>{footer}</ChromeSlot>

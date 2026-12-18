@@ -577,7 +577,7 @@ function GlobalSocraticDock({
         aria-label={open ? "Minimize Socratic Tutor" : "Open Socratic Tutor"}
         aria-expanded={open}
         className={cn(
-          "group fixed z-40 cursor-pointer items-center justify-center rounded-full border backdrop-blur-md transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+          "socratic-dock-shift group fixed z-40 cursor-pointer items-center justify-center rounded-full border backdrop-blur-md transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
           anchorPosClass,
           open
             ? "hidden size-12 border-sun-deep/55 bg-paper-raised/95 text-ink shadow-[var(--shadow-float)] hover:border-sun-deep hover:bg-sun-wash sm:inline-flex"
@@ -631,7 +631,7 @@ function GlobalSocraticDock({
           aria-modal="false"
           aria-label="Socratic Tutor"
           className={cn(
-            "fixed inset-x-3 top-16 bottom-3 z-50 flex flex-col overflow-hidden rounded-[var(--radius-window)] border border-line-strong bg-paper shadow-[var(--shadow-window)] origin-bottom-right animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200 transition-[width,height] sm:inset-auto",
+            "socratic-dock-shift fixed inset-x-3 top-16 bottom-3 z-50 flex flex-col overflow-hidden rounded-[var(--radius-window)] border border-line-strong bg-paper shadow-[var(--shadow-window)] origin-bottom-right animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200 transition-[width,height] sm:inset-auto",
             hasCourseRail
               ? "sm:right-6 sm:bottom-[8.25rem]"
               : "sm:right-6 sm:bottom-[5.5rem]",

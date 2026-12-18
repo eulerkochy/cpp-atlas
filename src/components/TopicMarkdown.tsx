@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
+import { CastCameo } from "@/components/CastCameo";
 import { CppCodeBlock } from "@/components/CppCodeBlock";
 import { InlineQuiz } from "@/components/InlineQuiz";
 import { NoteDiagram } from "@/components/notes/NoteDiagram";
+import { pickCastMemberForSlot, type CastMember } from "@/data/cpp-cast";
+import { resolveCppSymbolToHref } from "@/lib/reference-preview";
 import { hashSnippet } from "@/lib/snippet-hash";
 import {
   createHeadingSlugger,
@@ -405,7 +408,16 @@ function findInlineClose(
   return -1;
 }
 
-function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
+interface InlineRenderOptions {
+  cpprefContextPaths?: string[];
+  insideLink?: boolean;
+}
+
+function renderInline(
+  text: string,
+  keyPrefix = "in",
+  options?: InlineRenderOptions
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   let buf = "";
   let i = 0;
@@ -452,11 +464,30 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
           ) {
             codeContent = codeContent.slice(1, -1);
           }
-          nodes.push(
-            <code key={`${keyPrefix}-${k++}`} className="not-italic">
-              {codeContent}
-            </code>
-          );
+          const refMatch = !options?.insideLink
+            ? resolveCppSymbolToHref(codeContent, options?.cpprefContextPaths)
+            : null;
+          if (refMatch) {
+            nodes.push(
+              <code
+                key={`${keyPrefix}-${k++}`}
+                className="not-italic ref-symbol-trigger"
+                data-ref-preview={refMatch.href}
+                data-ref-symbol={refMatch.symbol}
+                tabIndex={0}
+                role="button"
+                aria-label={`Preview C++ reference for ${codeContent}`}
+              >
+                {codeContent}
+              </code>
+            );
+          } else {
+            nodes.push(
+              <code key={`${keyPrefix}-${k++}`} className="not-italic">
+                {codeContent}
+              </code>
+            );
+          }
           i = end + ticks;
           continue;
         }
@@ -481,10 +512,14 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
           const url = rawUrl.split(/\s+"/)[0];
           flushText();
           const isInternal = url.startsWith("/") || url.startsWith("#");
+          const linkOpts: InlineRenderOptions = {
+            ...options,
+            insideLink: true,
+          };
           if (isInternal) {
             nodes.push(
               <Link key={`${keyPrefix}-${k++}`} href={url}>
-                {renderInline(label, `${keyPrefix}-l${k}`)}
+                {renderInline(label, `${keyPrefix}-l${k}`, linkOpts)}
               </Link>
             );
           } else {
@@ -495,7 +530,7 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {renderInline(label, `${keyPrefix}-a${k}`)}
+                {renderInline(label, `${keyPrefix}-a${k}`, linkOpts)}
               </a>
             );
           }
@@ -517,7 +552,7 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
         const inner = text.slice(i + 2, closeIdx);
         nodes.push(
           <strong key={`${keyPrefix}-${k++}`}>
-            {renderInline(inner, `${keyPrefix}-b${k}`)}
+            {renderInline(inner, `${keyPrefix}-b${k}`, options)}
           </strong>
         );
         i = closeIdx + 2;
@@ -532,7 +567,7 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
         flushText();
         nodes.push(
           <del key={`${keyPrefix}-${k++}`}>
-            {renderInline(text.slice(i + 2, closeIdx), `${keyPrefix}-s${k}`)}
+            {renderInline(text.slice(i + 2, closeIdx), `${keyPrefix}-s${k}`, options)}
           </del>
         );
         i = closeIdx + 2;
@@ -556,7 +591,7 @@ function renderInline(text: string, keyPrefix = "in"): ReactNode[] {
           const inner = text.slice(i + 1, matchedEnd);
           nodes.push(
             <em key={`${keyPrefix}-${k++}`}>
-              {renderInline(inner, `${keyPrefix}-i${k}`)}
+              {renderInline(inner, `${keyPrefix}-i${k}`, options)}
             </em>
           );
           i = matchedEnd + 1;
@@ -577,7 +612,8 @@ function renderListNode(
   ordered: boolean,
   items: ListItem[],
   key: string,
-  nested = false
+  nested = false,
+  options?: InlineRenderOptions
 ): ReactNode {
   const Tag = ordered ? "ol" : "ul";
   return (
@@ -590,13 +626,14 @@ function renderListNode(
     >
       {items.map((item, idx) => (
         <li key={`${key}-${idx}`} className="leading-relaxed">
-          {renderInline(item.text, `${key}-${idx}`)}
+          {renderInline(item.text, `${key}-${idx}`, options)}
           {item.children
             ? renderListNode(
                 item.children.ordered,
                 item.children.items,
                 `${key}-${idx}-sub`,
-                true
+                true,
+                options
               )
             : null}
         </li>
@@ -647,7 +684,52 @@ function detectCallout(lines: string[]): {
   return { kind: null, label: "", bodyText: lines.join("\n") };
 }
 
-function renderBlockquote(lines: string[], key: string): ReactNode {
+function renderCalloutBody(
+  innerParagraphs: string[],
+  label: string,
+  key: string,
+  prefix: string,
+  options?: InlineRenderOptions,
+  italicLabel = false
+): ReactNode {
+  return innerParagraphs.length > 0 ? (
+    innerParagraphs.map((para, idx) => (
+      <p key={idx} className={idx === 0 ? "!mt-0" : undefined}>
+        {idx === 0 ? (
+          <strong
+            className={
+              italicLabel
+                ? "mr-2 font-sans text-xs font-semibold uppercase tracking-wider not-italic text-ink"
+                : "mr-1.5 font-semibold text-ink"
+            }
+          >
+            {label}
+          </strong>
+        ) : null}
+        {renderInline(para, `${key}-${prefix}-${idx}`, options)}
+      </p>
+    ))
+  ) : (
+    <p className="!mt-0">
+      <strong
+        className={
+          italicLabel
+            ? "font-sans text-xs font-semibold uppercase tracking-wider not-italic text-ink"
+            : "font-semibold text-ink"
+        }
+      >
+        {label}
+      </strong>
+    </p>
+  );
+}
+
+function renderBlockquote(
+  lines: string[],
+  key: string,
+  options?: InlineRenderOptions,
+  cameo?: CastMember
+): ReactNode {
   const { kind, label, bodyText } = detectCallout(lines);
   const innerParagraphs = bodyText
     .split(/\n{2,}/)
@@ -658,24 +740,21 @@ function renderBlockquote(lines: string[], key: string): ReactNode {
     return (
       <aside
         key={key}
-        className="my-6 max-w-[var(--measure)] rounded-2xl bg-sun-wash px-5 py-4 text-[0.98rem] leading-relaxed text-ink-body space-y-2.5"
+        className="my-6 max-w-[var(--measure)] rounded-2xl bg-sun-wash px-5 py-4 text-[0.98rem] leading-relaxed text-ink-body"
       >
-        {innerParagraphs.length > 0 ? (
-          innerParagraphs.map((para, idx) => (
-            <p key={idx}>
-              {idx === 0 ? (
-                <strong className="mr-1.5 font-semibold text-ink">
-                  {label}
-                </strong>
-              ) : null}
-              {renderInline(para, `${key}-mm-${idx}`)}
-            </p>
-          ))
-        ) : (
-          <p>
-            <strong className="font-semibold text-ink">{label}</strong>
-          </p>
-        )}
+        <div className="flex items-start gap-3.5">
+          {cameo ? (
+            <CastCameo member={cameo} size="md" mood="aha" className="mt-0.5" />
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {cameo ? (
+              <div className="font-mono text-[11px] font-medium text-ink-soft">
+                {cameo.name} · {cameo.role}
+              </div>
+            ) : null}
+            {renderCalloutBody(innerParagraphs, label, key, "mm", options)}
+          </div>
+        </div>
       </aside>
     );
   }
@@ -684,24 +763,21 @@ function renderBlockquote(lines: string[], key: string): ReactNode {
     return (
       <aside
         key={key}
-        className="my-6 max-w-[var(--measure)] rounded-r-2xl border-l-[5px] border-ink bg-paper-sunk/65 px-5 py-4 text-[0.98rem] leading-relaxed text-ink-body space-y-2.5"
+        className="my-6 max-w-[var(--measure)] rounded-r-2xl border-l-[5px] border-ink bg-paper-sunk/65 px-5 py-4 text-[0.98rem] leading-relaxed text-ink-body"
       >
-        {innerParagraphs.length > 0 ? (
-          innerParagraphs.map((para, idx) => (
-            <p key={idx}>
-              {idx === 0 ? (
-                <strong className="mr-1.5 font-semibold text-ink">
-                  {label}
-                </strong>
-              ) : null}
-              {renderInline(para, `${key}-pf-${idx}`)}
-            </p>
-          ))
-        ) : (
-          <p>
-            <strong className="font-semibold text-ink">{label}</strong>
-          </p>
-        )}
+        <div className="flex items-start gap-3.5">
+          {cameo ? (
+            <CastCameo member={cameo} size="md" mood="warn" className="mt-0.5" />
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {cameo ? (
+              <div className="font-mono text-[11px] font-medium text-ink-soft">
+                {cameo.name} · {cameo.role}
+              </div>
+            ) : null}
+            {renderCalloutBody(innerParagraphs, label, key, "pf", options)}
+          </div>
+        </div>
       </aside>
     );
   }
@@ -710,26 +786,21 @@ function renderBlockquote(lines: string[], key: string): ReactNode {
     return (
       <aside
         key={key}
-        className="my-6 max-w-[var(--measure)] rounded-2xl border border-line bg-paper-sunk px-5 py-4 font-display italic text-[1.03rem] leading-relaxed text-ink-body space-y-2.5"
+        className="my-6 max-w-[var(--measure)] rounded-2xl border border-line bg-paper-sunk px-5 py-4 font-display italic text-[1.03rem] leading-relaxed text-ink-body"
       >
-        {innerParagraphs.length > 0 ? (
-          innerParagraphs.map((para, idx) => (
-            <p key={idx}>
-              {idx === 0 ? (
-                <strong className="mr-2 font-sans text-xs font-semibold uppercase tracking-wider not-italic text-ink">
-                  {label}
-                </strong>
-              ) : null}
-              {renderInline(para, `${key}-std-${idx}`)}
-            </p>
-          ))
-        ) : (
-          <p>
-            <strong className="font-sans text-xs font-semibold uppercase tracking-wider not-italic text-ink">
-              {label}
-            </strong>
-          </p>
-        )}
+        <div className="flex items-start gap-3.5">
+          {cameo ? (
+            <CastCameo member={cameo} size="md" mood="explain" className="mt-0.5" />
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {cameo ? (
+              <div className="font-mono text-[11px] font-medium not-italic text-ink-soft">
+                {cameo.name} · {cameo.role}
+              </div>
+            ) : null}
+            {renderCalloutBody(innerParagraphs, label, key, "std", options, true)}
+          </div>
+        </div>
       </aside>
     );
   }
@@ -740,7 +811,7 @@ function renderBlockquote(lines: string[], key: string): ReactNode {
       className="my-6 max-w-[var(--measure)] border-l-2 border-line-strong pl-4 text-ink-soft space-y-2"
     >
       {innerParagraphs.map((para, idx) => (
-        <p key={idx}>{renderInline(para, `${key}-bq-${idx}`)}</p>
+        <p key={idx}>{renderInline(para, `${key}-bq-${idx}`, options)}</p>
       ))}
     </blockquote>
   );
@@ -753,21 +824,35 @@ export function TopicMarkdown({
   questions,
   topicSlug = "",
   topicTitle = "",
+  trackId,
   snippetOutputs,
   outputCompilers,
+  cpprefContextPaths,
 }: {
   content: string;
   /** The topic's questions; `::quiz <id>` lines render the matching one inline. */
   questions?: TopicQuizQuestion[];
   topicSlug?: string;
   topicTitle?: string;
+  trackId?: string;
   /** Recorded program output by hashSnippet(code); those code blocks get "Predict the output". */
   snippetOutputs?: Record<string, string>;
   outputCompilers?: string;
+  /** Related cppreference paths on this topic so inline code symbols resolve to hover previews. */
+  cpprefContextPaths?: string[];
 }) {
   const blocks = parseBlocks(content);
   const questionById = new Map((questions ?? []).map((q) => [q.id, q]));
   const nextSlug = createHeadingSlugger();
+  const inlineOpts: InlineRenderOptions = { cpprefContextPaths };
+  let cameoSlot = 0;
+  const nextCameo = () =>
+    pickCastMemberForSlot({
+      seed: topicSlug || topicTitle || "cpp-atlas",
+      trackId,
+      topicSlug: topicSlug || undefined,
+      slotIndex: cameoSlot++,
+    });
 
   return (
     <article className="prose-atlas min-w-0">
@@ -780,6 +865,25 @@ export function TopicMarkdown({
             const id = block.level <= 3 ? nextSlug(plain) : undefined;
             const HeadingTag =
               block.level === 2 ? "h2" : block.level === 3 ? "h3" : "h4";
+            if (block.level === 2 && /^what to remember$/i.test(plain.trim())) {
+              const recapMember = nextCameo();
+              return (
+                <div
+                  key={key}
+                  className="mt-10 mb-4 flex max-w-[var(--measure)] items-center gap-3.5"
+                >
+                  <CastCameo member={recapMember} size="sm" mood="cheer" />
+                  <div className="min-w-0">
+                    <HeadingTag id={id} className="!m-0 scroll-mt-28">
+                      {renderInline(block.text, key)}
+                    </HeadingTag>
+                    <p className="!mt-0.5 font-mono text-[11px] text-ink-soft">
+                      {recapMember.name} · Quick recap
+                    </p>
+                  </div>
+                </div>
+              );
+            }
             return (
               <HeadingTag
                 key={key}
@@ -817,8 +921,11 @@ export function TopicMarkdown({
             );
           }
 
-          case "blockquote":
-            return renderBlockquote(block.lines, key);
+          case "blockquote": {
+            const { kind } = detectCallout(block.lines);
+            const cameo = kind ? nextCameo() : undefined;
+            return renderBlockquote(block.lines, key, inlineOpts, cameo);
+          }
 
           case "table":
             return (
@@ -835,7 +942,7 @@ export function TopicMarkdown({
                           style={{ textAlign: block.alignments[hi] ?? "left" }}
                           className="px-4 py-2.5 font-semibold text-ink"
                         >
-                          {renderInline(header, `${key}-h-${hi}`)}
+                          {renderInline(header, `${key}-h-${hi}`, inlineOpts)}
                         </th>
                       ))}
                     </tr>
@@ -849,7 +956,7 @@ export function TopicMarkdown({
                             style={{ textAlign: block.alignments[ci] ?? "left" }}
                             className="px-4 py-2.5 align-top text-ink-body"
                           >
-                            {renderInline(row[ci] ?? "", `${key}-r-${ri}-c-${ci}`)}
+                            {renderInline(row[ci] ?? "", `${key}-r-${ri}-c-${ci}`, inlineOpts)}
                           </td>
                         ))}
                       </tr>
@@ -860,7 +967,7 @@ export function TopicMarkdown({
             );
 
           case "list":
-            return renderListNode(block.ordered, block.items, key);
+            return renderListNode(block.ordered, block.items, key, false, inlineOpts);
 
           case "quiz": {
             const question = questionById.get(block.id);
@@ -869,7 +976,7 @@ export function TopicMarkdown({
               <InlineQuiz
                 key={key}
                 question={question}
-                prompt={renderInline(question.prompt, `${key}-prompt`)}
+                prompt={renderInline(question.prompt, `${key}-prompt`, inlineOpts)}
                 topicSlug={topicSlug}
                 topicTitle={topicTitle}
               />
@@ -890,7 +997,7 @@ export function TopicMarkdown({
           case "paragraph":
             return (
               <p key={key} className="max-w-[var(--measure)]">
-                {renderInline(block.text, key)}
+                {renderInline(block.text, key, inlineOpts)}
               </p>
             );
 

@@ -23,6 +23,7 @@ export interface AiPageContext {
 export interface ExternalPromptOptions {
   maxMarkdownChars?: number;
   copiedFullToClipboard?: boolean;
+  selectedText?: string;
 }
 
 export const GEMINI_WEB_URL = "https://gemini.google.com/app";
@@ -195,13 +196,27 @@ export function buildExternalPrompt(
 
   appendEmbeddedMarkdown(lines, markdown, options);
 
-  lines.push(
-    "",
-    "Please:",
-    "1. Explain the core mental model and exact language/library rules clearly.",
-    "2. Highlight subtle edge cases, undefined behavior traps, and standard revision changes (C++11 through C++26).",
-    "3. Wait for my follow-up questions."
-  );
+  const selected = options?.selectedText?.trim().slice(0, 2000);
+  if (selected) {
+    lines.push(
+      "",
+      "Focused excerpt I highlighted on the page:",
+      ...selected.split(/\r?\n/).map((line) => `> ${line}`),
+      "",
+      "Please:",
+      "1. Explain or compare the exact concepts/symbols in my highlighted excerpt in the context of this page.",
+      "2. Highlight subtle edge cases, undefined behavior traps, and standard revision changes (C++11 through C++26) relevant to that excerpt.",
+      "3. Wait for my follow-up questions."
+    );
+  } else {
+    lines.push(
+      "",
+      "Please:",
+      "1. Explain the core mental model and exact language/library rules clearly.",
+      "2. Highlight subtle edge cases, undefined behavior traps, and standard revision changes (C++11 through C++26).",
+      "3. Wait for my follow-up questions."
+    );
+  }
 
   return lines.join("\n");
 }

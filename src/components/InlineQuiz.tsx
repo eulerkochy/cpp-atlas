@@ -1,13 +1,14 @@
 "use client";
 
+import { CastCameo } from "@/components/CastCameo";
 import { InlineCodeText } from "@/components/InlineCodeText";
-import { ReviewQueueNote } from "@/components/ReviewQueueNote";
+import { QuizExplanationCard } from "@/components/QuizExplanationCard";
 import { useState, type ReactNode } from "react";
-import { Check, Flag, RotateCcw, X } from "lucide-react";
+import { Check, Flag, X } from "lucide-react";
 import { useProgress } from "@/components/ProgressProvider";
-import { CompilerVerdicts } from "@/components/CompilerVerdicts";
 import { QuizCodeBox } from "@/components/TopicQuizRunner";
 import { Button } from "@/components/ui/button";
+import { pickCastMemberForSlot } from "@/data/cpp-cast";
 import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import { spotTheBugLine, type TopicQuizQuestion } from "@/types/topics";
@@ -43,6 +44,11 @@ export function InlineQuiz({
   const saved = hydrated ? answeredQuizzes[question.id] : undefined;
   const checked = Boolean(saved);
   const shown = checked ? (saved?.selectedIndex ?? null) : selected;
+  const host = pickCastMemberForSlot({
+    seed: question.id,
+    trackId: question.trackId,
+    topicSlug,
+  });
 
   const check = () => {
     if (selected === null || checked) return;
@@ -65,16 +71,26 @@ export function InlineQuiz({
         saved && !saved.correct && "border-line border-l-wrong"
       )}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ink-soft">
-          Knowledge check
-        </span>
-        {saved?.correct ? (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-[color:var(--right)]">
-            <Check className="size-3.5" aria-hidden />
-            Done
-          </span>
-        ) : null}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <CastCameo
+          member={host}
+          size="sm"
+          mood={saved ? (saved.correct ? "cheer" : "warn") : "idle"}
+        />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink-soft">
+              {host.name} · Knowledge check
+            </span>
+            {saved?.correct ? (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-[color:var(--right)]">
+                <Check className="size-3.5" aria-hidden />
+                Done
+              </span>
+            ) : null}
+          </div>
+          <p className="text-[11px] text-ink-faint">{host.role}</p>
+        </div>
         <a
           href={reportErrorHref(
             `${topicTitle} quiz question ${question.id}`,
@@ -183,44 +199,31 @@ export function InlineQuiz({
 
       <div aria-live="polite">
         {saved ? (
-          <div
-            className={cn(
-              "space-y-2 rounded-xl px-4 py-3.5 text-[0.92rem] leading-relaxed",
-              saved.correct ? "bg-right-wash/65" : "bg-wrong-wash/65"
-            )}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p
-                className={cn(
-                  "font-semibold",
-                  saved.correct ? "text-[color:var(--right)]" : "text-wrong"
-                )}
-              >
-                {saved.correct
-                  ? "Correct."
-                  : `Not quite. The answer is ${LETTERS[question.answer]}.`}
-              </p>
-              {!saved.correct ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={retry}
-                  className="cursor-pointer"
-                >
-                  <RotateCcw className="size-3.5" aria-hidden />
-                  Try again
-                </Button>
-              ) : null}
-            </div>
-            <p className="text-ink-body">
-              <InlineCodeText text={question.explanation} />
-            </p>
-            {question.compilers ? (
-              <CompilerVerdicts facts={question.compilers} />
-            ) : null}
-            {!saved.correct ? <ReviewQueueNote /> : null}
-          </div>
+          <QuizExplanationCard
+            correct={saved.correct}
+            correctLetter={LETTERS[question.answer] ?? "?"}
+            correctOptionText={question.options[question.answer] ?? ""}
+            selectedLetter={
+              saved.selectedIndex !== undefined
+                ? LETTERS[saved.selectedIndex]
+                : undefined
+            }
+            selectedOptionText={
+              saved.selectedIndex !== undefined
+                ? question.options[saved.selectedIndex]
+                : undefined
+            }
+            prompt={question.prompt}
+            code={question.code}
+            explanation={question.explanation}
+            refs={question.refs}
+            compilers={question.compilers}
+            showReviewQueueNote={!saved.correct}
+            onRetry={!saved.correct ? retry : undefined}
+            topicSlug={topicSlug}
+            topicTitle={topicTitle}
+            castMember={host}
+          />
         ) : null}
       </div>
     </section>

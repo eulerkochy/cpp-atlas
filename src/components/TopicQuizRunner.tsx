@@ -1,7 +1,7 @@
 "use client";
 
 import { InlineCodeText } from "@/components/InlineCodeText";
-import { ReviewQueueNote } from "@/components/ReviewQueueNote";
+import { QuizExplanationCard } from "@/components/QuizExplanationCard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -15,15 +15,16 @@ import {
   Share2,
   X,
 } from "lucide-react";
+import { CastCameo } from "@/components/CastCameo";
 import { CopyCodeButton } from "@/components/CopyCodeButton";
 import { useProgress } from "@/components/ProgressProvider";
 import { Button } from "@/components/ui/button";
 import { Window } from "@/components/Window";
+import { pickCastMemberForSlot } from "@/data/cpp-cast";
 import { highlightCppCode } from "@/lib/cpp-highlight";
 import { openInGodbolt } from "@/lib/godbolt";
 import { reportErrorHref } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
-import { CompilerVerdicts } from "@/components/CompilerVerdicts";
 import {
   spotTheBugLine,
   standardRefToUrl,
@@ -666,45 +667,67 @@ export function TopicQuizRunner({
           </div>
         ) : current ? (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-ink-faint">
-                Question {index + 1} of {deck.length}
-              </span>
-              <span
-                className={cn(
-                  "inline-flex h-6 items-center rounded-[var(--radius-chip)] px-2 text-xs font-medium",
-                  current.kind === "warmup" && "bg-paper-sunk text-ink-soft",
-                  current.kind === "tricky" && "bg-sun-wash text-ink",
-                  current.kind === "standardese" && "bg-ink text-paper"
-                )}
-              >
-                {KIND_LABEL[current.kind]}
-              </span>
-              {current.refs.map((ref) => (
-                <a
-                  key={ref}
-                  href={standardRefToUrl(ref)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-[var(--radius-chip)] border border-line bg-paper px-2 py-0.5 font-mono text-xs text-ink-soft hover:border-ink/40 hover:text-ink"
-                >
-                  <span>{ref}</span>
-                  <ExternalLink className="size-2.5" aria-hidden />
-                </a>
-              ))}
-              <a
-                href={reportErrorHref(
-                  `${title} quiz question ${current.id}`,
-                  `/topics/${slug}`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ml-auto inline-flex items-center gap-1 text-xs text-ink-faint underline-offset-3 hover:text-ink hover:underline"
-              >
-                <Flag className="size-3" aria-hidden />
-                <span>Report an error</span>
-              </a>
-            </div>
+            {(() => {
+              const host = pickCastMemberForSlot({
+                seed: current.id,
+                trackId: current.trackId,
+                topicSlug: slug,
+              });
+              return (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <CastCameo
+                    member={host}
+                    size="sm"
+                    mood={
+                      currentCheck
+                        ? currentCheck.correct
+                          ? "cheer"
+                          : "warn"
+                        : "idle"
+                    }
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-medium text-ink-soft">
+                      {host.name} asks · Question {index + 1} of {deck.length}
+                    </span>
+                    <span
+                      className={cn(
+                        "inline-flex h-6 items-center rounded-[var(--radius-chip)] px-2 text-xs font-medium",
+                        current.kind === "warmup" && "bg-paper-sunk text-ink-soft",
+                        current.kind === "tricky" && "bg-sun-wash text-ink",
+                        current.kind === "standardese" && "bg-ink text-paper"
+                      )}
+                    >
+                      {KIND_LABEL[current.kind]}
+                    </span>
+                    {current.refs.map((ref) => (
+                      <a
+                        key={ref}
+                        href={standardRefToUrl(ref)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-[var(--radius-chip)] border border-line bg-paper px-2 py-0.5 font-mono text-xs text-ink-soft hover:border-ink/40 hover:text-ink"
+                      >
+                        <span>{ref}</span>
+                        <ExternalLink className="size-2.5" aria-hidden />
+                      </a>
+                    ))}
+                  </div>
+                  <a
+                    href={reportErrorHref(
+                      `${title} quiz question ${current.id}`,
+                      `/topics/${slug}`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-auto inline-flex items-center gap-1 text-xs text-ink-faint underline-offset-3 hover:text-ink hover:underline"
+                  >
+                    <Flag className="size-3" aria-hidden />
+                    <span>Report an error</span>
+                  </a>
+                </div>
+              );
+            })()}
 
             <h3 className="font-display text-[1.45rem] leading-[1.3] font-[450] tracking-[-0.015em] text-ink text-balance">
               <InlineCodeText text={current.prompt} />
@@ -834,41 +857,26 @@ export function TopicQuizRunner({
 
             <div aria-live="polite">
               {currentCheck ? (
-                <div
-                  className={cn(
-                    "space-y-2.5 rounded-2xl px-4 py-4 text-[0.95rem] leading-relaxed",
-                    currentCheck.correct
-                      ? "bg-right-wash/65"
-                      : "bg-wrong-wash/65"
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p
-                      className={cn(
-                        "font-semibold",
-                        currentCheck.correct
-                          ? "text-[color:var(--right)]"
-                          : "text-wrong"
-                      )}
-                    >
-                      {currentCheck.correct
-                        ? "Correct."
-                        : `Not quite. The answer is ${LETTERS[current.answer]}.`}
-                    </p>
-                    {current.refs.length > 0 ? (
-                      <span className="font-mono text-xs text-ink-soft">
-                        {current.refs.join(", ")}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="text-ink-body">
-                    <InlineCodeText text={current.explanation} />
-                  </p>
-                  {current.compilers ? (
-                    <CompilerVerdicts facts={current.compilers} />
-                  ) : null}
-                  {!currentCheck.correct ? <ReviewQueueNote /> : null}
-                </div>
+                <QuizExplanationCard
+                  correct={currentCheck.correct}
+                  correctLetter={LETTERS[current.answer] ?? "?"}
+                  correctOptionText={current.options[current.answer] ?? ""}
+                  selectedLetter={LETTERS[currentCheck.selected]}
+                  selectedOptionText={current.options[currentCheck.selected]}
+                  prompt={current.prompt}
+                  code={current.code}
+                  explanation={current.explanation}
+                  refs={current.refs}
+                  compilers={current.compilers}
+                  showReviewQueueNote={!currentCheck.correct}
+                  topicSlug={slug}
+                  topicTitle={title}
+                  castMember={pickCastMemberForSlot({
+                    seed: current.id,
+                    trackId: current.trackId,
+                    topicSlug: slug,
+                  })}
+                />
               ) : null}
             </div>
           </>

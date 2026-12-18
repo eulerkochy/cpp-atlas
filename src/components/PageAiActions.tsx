@@ -18,6 +18,7 @@ import {
   NotebookLmIcon,
 } from "@/components/AiBrandIcons";
 import { useGeminiTutor } from "@/components/GeminiTutorDrawer";
+import { useStudyWorkbench } from "@/components/StudyWorkbenchContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -110,8 +111,17 @@ function useExternalAiLaunchers(context: AiPageContext) {
   return { pendingTarget, copiedTarget, warm, launch };
 }
 
+function readSelectionOrCached(cached: string): string {
+  if (typeof window !== "undefined") {
+    const live = window.getSelection()?.toString().trim() ?? "";
+    if (live.length >= 2) return live.slice(0, 2000);
+  }
+  return cached.trim();
+}
+
 export function PageAiHeaderBar({ context }: { context: AiPageContext }) {
   const { openTutor } = useGeminiTutor();
+  const { activeSelection } = useStudyWorkbench();
   const { connected } = useGoogleNotebook();
   const { state: copyState, copyMarkdown } = useMarkdownClipboard(
     context.markdownEndpoint
@@ -119,6 +129,7 @@ export function PageAiHeaderBar({ context }: { context: AiPageContext }) {
   const { pendingTarget, copiedTarget, warm, launch } =
     useExternalAiLaunchers(context);
   const studioHref = buildStudioHref(context);
+  const selectedText = readSelectionOrCached(activeSelection);
 
   // One quiet menu instead of a row of brand buttons; the trigger label
   // reports the outcome of the last action, since the menu closes on click.
@@ -134,32 +145,61 @@ export function PageAiHeaderBar({ context }: { context: AiPageContext }) {
   const itemClass =
     "cursor-pointer rounded-xl px-2.5 py-2 text-xs text-ink focus:bg-ink/5 focus:text-ink";
 
+  const launchWithSelection = (target: "chatgpt" | "claude") => {
+    const sel = readSelectionOrCached(activeSelection);
+    if (sel) {
+      void openExternalAiPage(target, context, sel);
+      return;
+    }
+    void launch(target);
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        onMouseDown={(e) => e.preventDefault()}
         onMouseEnter={warm}
         onFocus={warm}
         className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-3 text-xs font-medium text-ink-soft transition-colors outline-none hover:border-ink/40 hover:text-ink"
       >
         <Sparkles className="size-3.5" aria-hidden />
-        <span>{status ?? "Ask AI"}</span>
+        <span>
+          {status ?? (selectedText ? "Ask AI (selection)" : "Ask AI")}
+        </span>
         <ChevronDown className="size-3" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         sideOffset={6}
-        className="w-56 rounded-2xl border border-line bg-paper-raised p-1.5 text-ink-body shadow-[var(--shadow-float)] ring-0"
+        className="w-60 rounded-2xl border border-line bg-paper-raised p-1.5 text-ink-body shadow-[var(--shadow-float)] ring-0"
       >
-        <DropdownMenuItem onClick={() => openTutor(context)} className={itemClass}>
+        <DropdownMenuItem
+          onClick={() =>
+            openTutor(context, undefined, {
+              selectedText: readSelectionOrCached(activeSelection) || undefined,
+            })
+          }
+          className={itemClass}
+        >
           <GeminiIcon className="size-3.5" />
-          <span>Ask Gemini on this page</span>
+          <span>
+            {selectedText
+              ? "Ask Gemini about selection"
+              : "Ask Gemini on this page"}
+          </span>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void launch("chatgpt")} className={itemClass}>
+        <DropdownMenuItem
+          onClick={() => launchWithSelection("chatgpt")}
+          className={itemClass}
+        >
           <ChatGptIcon className="size-3.5" />
           <span>Open in ChatGPT</span>
           <ExternalLink className="ml-auto size-3 text-ink-faint" aria-hidden />
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void launch("claude")} className={itemClass}>
+        <DropdownMenuItem
+          onClick={() => launchWithSelection("claude")}
+          className={itemClass}
+        >
           <ClaudeIcon className="size-3.5" />
           <span>Open in Claude</span>
           <ExternalLink className="ml-auto size-3 text-ink-faint" aria-hidden />
@@ -190,12 +230,14 @@ export function PageAiHeaderBar({ context }: { context: AiPageContext }) {
 
 export function PageAiRailWidget({ context }: { context: AiPageContext }) {
   const { openTutor } = useGeminiTutor();
+  const { activeSelection } = useStudyWorkbench();
   const { connected, user, openPushDialog } = useGoogleNotebook();
   const { state: copyState, copyMarkdown } = useMarkdownClipboard(
     context.markdownEndpoint
   );
   const { pendingTarget, copiedTarget, warm, launch } =
     useExternalAiLaunchers(context);
+  const selectedText = readSelectionOrCached(activeSelection);
 
   const studioAudioHref = buildStudioHref(context, "audio");
   const publicNotebookUrl = resolveBestPublicNotebookUrl(context.trackId);
@@ -219,19 +261,36 @@ export function PageAiRailWidget({ context }: { context: AiPageContext }) {
 
       <button
         type="button"
-        onClick={() => openTutor(context)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() =>
+          openTutor(context, undefined, {
+            selectedText: readSelectionOrCached(activeSelection) || undefined,
+          })
+        }
         className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full border border-ink/15 bg-sun-wash px-3.5 text-xs font-medium text-ink transition-colors hover:brightness-95 cursor-pointer"
       >
         <GeminiIcon className="size-3.5" />
-        <span>Ask Gemini on this page</span>
+        <span>
+          {selectedText
+            ? "Ask Gemini about selection"
+            : "Ask Gemini on this page"}
+        </span>
       </button>
 
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onMouseEnter={warm}
           onFocus={warm}
-          onClick={() => void launch("chatgpt")}
+          onClick={() => {
+            const sel = readSelectionOrCached(activeSelection);
+            if (sel) {
+              void openExternalAiPage("chatgpt", context, sel);
+            } else {
+              void launch("chatgpt");
+            }
+          }}
           className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-ink/40 cursor-pointer"
         >
           <ChatGptIcon className="size-3" />
@@ -247,9 +306,17 @@ export function PageAiRailWidget({ context }: { context: AiPageContext }) {
 
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onMouseEnter={warm}
           onFocus={warm}
-          onClick={() => void launch("claude")}
+          onClick={() => {
+            const sel = readSelectionOrCached(activeSelection);
+            if (sel) {
+              void openExternalAiPage("claude", context, sel);
+            } else {
+              void launch("claude");
+            }
+          }}
           className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full border border-line-strong bg-paper-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-ink/40 cursor-pointer"
         >
           <ClaudeIcon className="size-3" />

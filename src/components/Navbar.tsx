@@ -16,6 +16,7 @@ import {
   Library,
   Map,
   Menu,
+  PanelRight,
   Search,
 } from "lucide-react";
 import { NotebookLmIcon } from "@/components/AiBrandIcons";
@@ -53,6 +54,7 @@ import {
 import { AUTHOR } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { openGlobalSearch } from "./CommandPalette";
+import { toggleStudyWorkbench } from "@/components/StudyWorkbenchContext";
 
 interface NavLinkConfig {
   href: string;
@@ -355,6 +357,33 @@ function NavSearchButton() {
   );
 }
 
+function NavWorkbenchButton() {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={toggleStudyWorkbench}
+            aria-label="Toggle study reference sidebar"
+            aria-keyshortcuts="Meta+B Control+B"
+            className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper-raised/75 px-2.5 text-xs text-ink-soft transition-colors hover:border-line-strong hover:bg-paper-raised hover:text-ink"
+          />
+        }
+      >
+        <PanelRight className="size-3.5" aria-hidden />
+        <span className="hidden xl:inline">Sidebar</span>
+        <Kbd className="pointer-coarse:hidden h-4.5 rounded border border-line bg-paper px-1.5 font-mono text-[10px] font-medium text-ink-faint">
+          ⌘B
+        </Kbd>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={8}>
+        Toggle study sidebar (⌘B)
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function NavGitHubLink() {
   return (
     <Tooltip>
@@ -572,6 +601,7 @@ export function Navbar() {
         <div className="flex items-center justify-self-end gap-1">
           <div className="hidden items-center gap-1 md:flex">
             <NavSearchButton />
+            <NavWorkbenchButton />
             <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
             <NavGitHubLink />
             <Tooltip>
@@ -585,6 +615,14 @@ export function Navbar() {
           </div>
 
           <div className="flex items-center gap-0.5 md:hidden">
+            <button
+              type="button"
+              onClick={toggleStudyWorkbench}
+              aria-label="Toggle study sidebar"
+              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
+            >
+              <PanelRight className="size-4" aria-hidden />
+            </button>
             <button
               type="button"
               onClick={openGlobalSearch}

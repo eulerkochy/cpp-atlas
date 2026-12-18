@@ -30,6 +30,9 @@ import {
   TopicStudyActions,
   TopicViewSwitcher,
 } from "@/components/TopicViewActions";
+import { WorkbenchPageBridge } from "@/components/StudyWorkbenchContext";
+import type { PageTakeaway } from "@/components/StudyWorkbenchContext";
+import { CppCastStage } from "@/components/CppCastStage";
 import { JsonLd } from "@/components/JsonLd";
 import { TrackProgressCount } from "@/components/TrackProgressCount";
 import type { AiPageContext } from "@/lib/ai-links";
@@ -314,6 +317,52 @@ export async function generateMetadata({
   };
 }
 
+function extractTopicTakeaways(body: string): PageTakeaway[] {
+  const takeaways: PageTakeaway[] = [];
+  const lines = body.replace(/\r\n?/g, "\n").split("\n");
+  let inRemember = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (/^##\s+What to remember/i.test(trimmed)) {
+      inRemember = true;
+      continue;
+    }
+    if (inRemember) {
+      if (/^##\s+/.test(trimmed)) {
+        inRemember = false;
+        continue;
+      }
+      const bullet = trimmed.match(/^[-*+]\s+(.+)$/);
+      if (bullet) {
+        takeaways.push({
+          kind: "remember",
+          text: bullet[1].replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1"),
+        });
+      }
+      continue;
+    }
+
+    const mm = trimmed.match(/^>\s*\*\*Mental model\.?\*\*:?\s*(.+)$/i);
+    if (mm) {
+      takeaways.push({
+        kind: "mental-model",
+        text: mm[1].replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1"),
+      });
+      continue;
+    }
+    const pf = trimmed.match(/^>\s*\*\*Pitfall\.?\*\*:?\s*(.+)$/i);
+    if (pf) {
+      takeaways.push({
+        kind: "pitfall",
+        text: pf[1].replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1"),
+      });
+    }
+  }
+
+  return takeaways.slice(0, 10);
+}
+
 function TopicSkeleton() {
   return (
     <div className="mx-auto max-w-7xl px-4 pt-28 pb-12 sm:px-6 sm:pt-36 space-y-6 animate-pulse">
@@ -380,8 +429,21 @@ async function TopicLoader({
       .map((q) => ({ id: q.id, prompt: q.prompt, inline: false })),
   ];
 
+  const keyTakeaways = extractTopicTakeaways(topic.body);
+  const workbenchContext = {
+    aiContext,
+    clauses: topic.standard,
+    cppreference: topic.cppreference.map((ref) => ({
+      title: ref.title,
+      path: ref.path,
+      href: ref.href,
+      local: ref.local,
+    })),
+    keyTakeaways,
+  };
+
   const readPanel = (
-    <div className="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_16rem] xl:gap-12">
+    <div className="atlas-reading-grid mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)_16rem] xl:gap-12">
       <aside className="hidden lg:block">
         {topic.headings.length > 0 ? (
           <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto overscroll-contain px-1 pt-1.5 pb-6">
@@ -402,17 +464,31 @@ async function TopicLoader({
           />
         ) : null}
 
+        <Suspense fallback={null}>
+          <CppCastStage
+            variant="inline"
+            topicSlug={topic.slug}
+            trackId={topic.trackId}
+            title={topic.title}
+            summary={topic.summary}
+            clauses={topic.standard}
+            takeaways={keyTakeaways}
+          />
+        </Suspense>
+
         <TopicMarkdown
           content={topic.body}
           questions={topic.questions}
           topicSlug={topic.slug}
           topicTitle={topic.title}
+          trackId={topic.trackId}
           snippetOutputs={snippetOutputs}
           outputCompilers={
             compilerNames
               ? `${compilerNames.gcc} and ${compilerNames.clang}`
               : undefined
           }
+          cpprefContextPaths={topic.cppreference.map((r) => r.path)}
         />
 
         <TopicViewSwitcher
@@ -468,7 +544,7 @@ async function TopicLoader({
         ) : null}
       </div>
 
-      <aside className="space-y-8 text-sm lg:col-start-2 xl:col-start-3 xl:row-start-1">
+      <aside className="atlas-secondary-rail space-y-8 text-sm lg:col-start-2 xl:col-start-3 xl:row-start-1">
         <div className="space-y-8 xl:sticky xl:top-28 xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1.5 xl:pt-1.5 xl:pb-6">
           {inset ? <TopicAtlasInset {...inset} /> : null}
 
@@ -670,6 +746,7 @@ async function TopicLoader({
 
   return (
     <>
+      <WorkbenchPageBridge context={workbenchContext} />
       <JsonLd data={jsonLd} />
       <SunlitHeader maxWidth="7xl" compact className="mb-6 sm:mb-8">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">

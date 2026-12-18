@@ -83,6 +83,11 @@ const nextConfig: NextConfig = {
       "./data/reference-c/pages/**/*",
       "./data/reference-c/md/**/*",
     ],
+    "/api/reference/preview": [
+      "./data/reference/pages/**/*",
+      "./data/reference-c/pages/**/*",
+      ...REFERENCE_INDEXES,
+    ],
     "/api/ai/chat": AI_TRACE_FILES,
     "/api/ai/studio": AI_TRACE_FILES,
     "/api/ai/audio-overview": AI_TRACE_FILES,

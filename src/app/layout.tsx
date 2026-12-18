@@ -7,6 +7,7 @@ import { Footer } from "@/components/Footer";
 import { GeminiTutorProvider } from "@/components/GeminiTutorDrawer";
 import { SocraticTutorProvider } from "@/components/GlobalSocraticTutor";
 import { GoogleNotebookProvider } from "@/components/GoogleNotebookProvider";
+import { StudyWorkbenchProvider } from "@/components/StudyWorkbench";
 import { Navbar } from "@/components/Navbar";
 import { ProgressProvider } from "@/components/ProgressProvider";
 import { SiteChrome } from "@/components/SiteChrome";
@@ -128,23 +129,25 @@ export default function RootLayout({
         <TooltipProvider delay={0}>
           <ProgressProvider>
             <GoogleNotebookProvider>
-              <GeminiTutorProvider>
-                <SocraticTutorProvider>
-                  <SiteChrome
-                    header={
-                      <>
-                        <Navbar />
-                        <CommandPalette
-                          referencePages={getSiteStats().referencePages}
-                        />
-                      </>
-                    }
-                    footer={<Footer />}
-                  >
-                    {children}
-                  </SiteChrome>
-                </SocraticTutorProvider>
-              </GeminiTutorProvider>
+              <StudyWorkbenchProvider>
+                <GeminiTutorProvider>
+                  <SocraticTutorProvider>
+                    <SiteChrome
+                      header={
+                        <>
+                          <Navbar />
+                          <CommandPalette
+                            referencePages={getSiteStats().referencePages}
+                          />
+                        </>
+                      }
+                      footer={<Footer />}
+                    >
+                      {children}
+                    </SiteChrome>
+                  </SocraticTutorProvider>
+                </GeminiTutorProvider>
+              </StudyWorkbenchProvider>
             </GoogleNotebookProvider>
           </ProgressProvider>
         </TooltipProvider>

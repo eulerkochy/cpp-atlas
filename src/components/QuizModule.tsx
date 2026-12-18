@@ -8,15 +8,17 @@ import {
   Check,
   ExternalLink,
   Flag,
-  RotateCcw,
   Share2,
   X,
 } from "lucide-react";
+import { CastCameo } from "@/components/CastCameo";
 import { CopyCodeButton } from "@/components/CopyCodeButton";
 import { InlineCodeText } from "@/components/InlineCodeText";
 import { useProgress } from "@/components/ProgressProvider";
+import { QuizExplanationCard } from "@/components/QuizExplanationCard";
 import { Button } from "@/components/ui/button";
 import { Window } from "@/components/Window";
+import { pickCastMemberForSlot } from "@/data/cpp-cast";
 import { highlightCppCode } from "@/lib/cpp-highlight";
 import { openInGodbolt } from "@/lib/godbolt";
 import { reportErrorHref } from "@/lib/report-error";
@@ -147,6 +149,7 @@ export function QuizModule({
           shareFeedback?.id === q.id && shareFeedback.status === "copied";
         const isCopyError =
           shareFeedback?.id === q.id && shareFeedback.status === "error";
+        const host = pickCastMemberForSlot({ seed: q.id });
 
         return (
           <Window
@@ -213,9 +216,14 @@ export function QuizModule({
             }
             bodyClassName="px-5 py-6 sm:px-8 sm:py-7 space-y-5"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-ink-faint">
-                Question {idx + 1}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <CastCameo
+                member={host}
+                size="sm"
+                mood={record ? (record.correct ? "cheer" : "warn") : "idle"}
+              />
+              <span className="font-mono text-xs text-ink-soft">
+                {host.name} · Q{idx + 1}
               </span>
               <span
                 className={cn(
@@ -338,49 +346,28 @@ export function QuizModule({
 
             <div aria-live="polite">
               {record ? (
-                <div
-                  className={cn(
-                    "space-y-2.5 rounded-2xl px-4 py-4 text-[0.95rem] leading-relaxed",
-                    record.correct ? "bg-right-wash/60" : "bg-wrong-wash/60"
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p
-                      className={cn(
-                        "font-semibold",
-                        record.correct
-                          ? "text-[color:var(--right)]"
-                          : "text-wrong"
-                      )}
-                    >
-                      {record.correct
-                        ? "Correct."
-                        : `Not quite. The answer is ${LETTERS[q.correctIndex]}.`}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StandardClauseLink clause={q.standardClause} />
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => clearQuizAnswer(q.id)}
-                        className="cursor-pointer text-ink-soft hover:text-ink"
-                      >
-                        <RotateCcw className="size-3" aria-hidden />
-                        <span>Try again</span>
-                      </Button>
-                    </div>
-                  </div>
-                  <p className="text-ink-body">
-                    <InlineCodeText text={q.explanation} />
-                  </p>
-                  {q.cppconNote ? (
-                    <p className="rounded-xl bg-sun-wash/75 px-3 py-2 text-xs leading-relaxed text-ink">
-                      <strong className="font-semibold">CppCon talk note: </strong>
-                      <InlineCodeText text={q.cppconNote} />
-                    </p>
-                  ) : null}
-                </div>
+                <QuizExplanationCard
+                  correct={record.correct}
+                  correctLetter={LETTERS[q.correctIndex] ?? "?"}
+                  correctOptionText={q.options[q.correctIndex] ?? ""}
+                  selectedLetter={
+                    record.selectedIndex !== undefined
+                      ? LETTERS[record.selectedIndex]
+                      : undefined
+                  }
+                  selectedOptionText={
+                    record.selectedIndex !== undefined
+                      ? q.options[record.selectedIndex]
+                      : undefined
+                  }
+                  prompt={q.prompt}
+                  code={q.code}
+                  explanation={q.explanation}
+                  refs={q.standardClause ? [q.standardClause] : []}
+                  cppconNote={q.cppconNote}
+                  castMember={host}
+                  onRetry={!record.correct ? () => clearQuizAnswer(q.id) : undefined}
+                />
               ) : null}
             </div>
           </Window>
