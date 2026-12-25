@@ -85,6 +85,12 @@ function coreAndTopics(): MetadataRoute.Sitemap {
       priority: 0.85,
     },
     {
+      url: `${BASE_URL}/interview`,
+      lastModified: CONTENT_MODIFIED,
+      changeFrequency: "weekly",
+      priority: 0.92,
+    },
+    {
       url: `${BASE_URL}/notebook`,
       lastModified: CONTENT_MODIFIED,
       changeFrequency: "weekly",

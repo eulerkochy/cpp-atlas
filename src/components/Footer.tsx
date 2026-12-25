@@ -112,6 +112,11 @@ export function Footer() {
             </Link>
           </li>
           <li>
+            <Link className="hover:text-ink" href="/interview">
+              Grokking C++ interview
+            </Link>
+          </li>
+          <li>
             <Link className="hover:text-ink" href="/quiz">
               Mixed quiz
             </Link>

@@ -58,8 +58,8 @@ function splitExplanationSentences(text: string): string[] {
       ) {
         continue;
       }
-      // Split only if next sentence begins with uppercase, backtick, bracket, or quote
-      if (/[A-Z`["']/.test(after)) {
+      // Split only if next sentence begins with uppercase, backtick, bracket, quote, or emphasis
+      if (/[A-Z`["'*]/.test(after)) {
         const piece = cleaned.slice(start, i + 1).trim();
         if (piece) sentences.push(piece);
         start = i + 2;

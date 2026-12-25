@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { COMPANION_OVERLAYS } from "@/data/companions";
+import { HFT_INTERVIEW_PATTERNS } from "@/data/hft-interview";
 import { getDomainsForLang, getIndexStats } from "@/lib/cppref-index";
 import { getBuildCatalog } from "@/lib/build-challenges";
 import { getAllNotes } from "@/lib/notes";
@@ -41,6 +42,14 @@ export function GET() {
     ...COMPANION_OVERLAYS.map(
       (c) =>
         `- [${c.title}](${BASE_URL}${referenceHref("cpp", c.primaryPath)}) — [Markdown](${BASE_URL}/api/notebook${referenceHref("cpp", c.primaryPath).slice(2)}): ${c.mentalModelOneLiner}`
+    ),
+    "",
+    "## Grokking the C++ Interview — HFT Patterns (/interview)",
+    "",
+    `- Course Overview: ${BASE_URL}/interview`,
+    ...HFT_INTERVIEW_PATTERNS.map(
+      (p) =>
+        `- [Pattern ${p.number}: ${p.title}](${BASE_URL}/interview?pattern=${p.id}): ${p.subtitle}`
     ),
     "",
     "## Build-It-Yourself Systems Challenges (/build)",
@@ -85,6 +94,7 @@ export function GET() {
     `- Root C Reference: ${BASE_URL}/w/c`,
     `- Full Directory: ${BASE_URL}/explore`,
     `- Standardese Quiz: ${BASE_URL}/quiz`,
+    `- Grokking the C++ Interview (HFT Patterns): ${BASE_URL}/interview`,
     `- Markdown & NotebookLM Studio: ${BASE_URL}/notebook`,
     `- Sitemap index (topics plus all ${stats.pages.toLocaleString("en-US")} reference pages): ${BASE_URL}/sitemap.xml`,
     "",

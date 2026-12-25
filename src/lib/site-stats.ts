@@ -1,4 +1,5 @@
 import { ALL_QUIZZES } from "@/data/companions";
+import { HFT_INTERVIEW_QUIZZES } from "@/data/hft-interview";
 import { getIndexStats } from "@/lib/cppref-index";
 import { getAllTopics, getTracks } from "@/lib/topics";
 import { MEMORY_MAP_KINDS } from "@/types/cpp";
@@ -22,7 +23,9 @@ export function getSiteStats(): SiteStats {
     topics: topics.length,
     tracks: getTracks().filter((t) => t.topics.length > 0).length,
     traps:
-      ALL_QUIZZES.length + topics.reduce((sum, t) => sum + t.questions.length, 0),
+      ALL_QUIZZES.length +
+      HFT_INTERVIEW_QUIZZES.length +
+      topics.reduce((sum, t) => sum + t.questions.length, 0),
     simulators: MEMORY_MAP_KINDS.length,
     simulatorTopics: topics.filter((t) => Boolean(t.simulator)).length,
     referencePages: getIndexStats("all").pages,

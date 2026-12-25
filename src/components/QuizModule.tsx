@@ -366,6 +366,9 @@ export function QuizModule({
                   refs={q.standardClause ? [q.standardClause] : []}
                   cppconNote={q.cppconNote}
                   castMember={host}
+                  topicSlug={q.topicSlug}
+                  topicTitle={q.topicTitle}
+                  questionId={q.id}
                   onRetry={!record.correct ? () => clearQuizAnswer(q.id) : undefined}
                 />
               ) : null}

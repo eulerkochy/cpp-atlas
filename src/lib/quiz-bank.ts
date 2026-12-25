@@ -1,4 +1,5 @@
 import { ALL_QUIZZES } from "@/data/companions";
+import { HFT_INTERVIEW_QUIZZES } from "@/data/hft-interview";
 import { getAllTopics, getTracks } from "@/lib/topics";
 import type { MemoryMapKind, QuizQuestion } from "@/types/cpp";
 
@@ -10,12 +11,18 @@ export interface QuizTrackFilter {
 }
 
 export function getQuizTrackFilters(): QuizTrackFilter[] {
-  return getTracks()
-    .filter((t) => t.topics.some((topic) => topic.questionCount > 0))
-    .map((t) => ({
-      id: `track:${t.id}`,
-      title: t.title,
-    }));
+  return [
+    ...getTracks()
+      .filter((t) => t.topics.some((topic) => topic.questionCount > 0))
+      .map((t) => ({
+        id: `track:${t.id}`,
+        title: t.title,
+      })),
+    {
+      id: "track:hft-interview",
+      title: "HFT Interview Patterns",
+    },
+  ];
 }
 
 export function getAllQuizQuestions(): QuizQuestion[] {
@@ -58,6 +65,12 @@ export function getAllQuizQuestions(): QuizQuestion[] {
   }
 
   for (const q of ALL_QUIZZES) {
+    if (seen.has(q.id)) continue;
+    seen.add(q.id);
+    combined.push(q);
+  }
+
+  for (const q of HFT_INTERVIEW_QUIZZES) {
     if (seen.has(q.id)) continue;
     seen.add(q.id);
     combined.push(q);
