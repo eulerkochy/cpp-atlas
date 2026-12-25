@@ -111,6 +111,7 @@ export interface QuizQuestion {
   companionId: MemoryMapKind;
   canonicalPath: string;
   topicTitle: string;
+  topicSlug?: string;
   trapLevel: TrapLevel;
   standardClause: string;
   prompt: string;

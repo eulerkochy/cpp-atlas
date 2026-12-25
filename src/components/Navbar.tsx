@@ -8,6 +8,7 @@ import {
   BookmarkCheck,
   CalendarClock,
   Clock,
+  Cpu,
   FileText,
   Hammer,
   HelpCircle,
@@ -93,6 +94,14 @@ const PRACTICE_ITEMS: NavMenuItemConfig[] = [
     description: "Adaptive Q&A across 115 topics",
     icon: SocraticNavIcon,
     badge: "Live Q&A",
+    badgeTone: "sun",
+  },
+  {
+    href: "/interview",
+    label: "Grokking C++",
+    description: "16 HFT patterns: memory order, move, SIMD & low-latency traps",
+    icon: Cpu,
+    badge: "HFT",
     badgeTone: "sun",
   },
   {

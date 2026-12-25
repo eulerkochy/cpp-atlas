@@ -6,6 +6,7 @@ import {
   type StudyQuizMeta,
 } from "@/components/StudyDeskClient";
 import { ALL_QUIZZES } from "@/data/companions";
+import { HFT_INTERVIEW_QUIZZES } from "@/data/hft-interview";
 import { getAtlasPayload } from "@/lib/atlas-data";
 import { buildOgImageUrl, SITE } from "@/lib/site";
 import { getSiteStats } from "@/lib/site-stats";
@@ -71,7 +72,7 @@ export default function StudyPage() {
     }
   }
 
-  for (const q of ALL_QUIZZES) {
+  for (const q of [...ALL_QUIZZES, ...HFT_INTERVIEW_QUIZZES]) {
     if (seenIds.has(q.id)) continue;
     seenIds.add(q.id);
     quizMeta.push({

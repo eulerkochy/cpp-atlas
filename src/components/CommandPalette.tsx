@@ -24,6 +24,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
+import type { HftInterviewPattern } from "@/data/hft-interview";
 import type {
   TopicSearchResult,
   UnifiedSearchResultItem,
@@ -155,6 +156,26 @@ export function CommandPalette({ referencePages }: { referencePages: number }) {
   const [results, setResults] = useState<UnifiedSearchResultItem[]>([]);
   const [topics, setTopics] = useState<TopicSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hftMatcher, setHftMatcher] = useState<
+    ((q: string) => HftInterviewPattern[]) | null
+  >(null);
+
+  useEffect(() => {
+    if (!open || hftMatcher) return;
+    let cancelled = false;
+    import("@/data/hft-interview")
+      .then((mod) => {
+        if (!cancelled) {
+          setHftMatcher(() => mod.searchHftPatterns);
+        }
+      })
+      .catch(() => {
+        // Ignore transient chunk load error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, hftMatcher]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -237,6 +258,8 @@ export function CommandPalette({ referencePages }: { referencePages: number }) {
   const refResults = results.filter(
     (item) => item.kind !== "topic" && item.kind !== "standard"
   );
+  const hftMatches =
+    query.trim() && hftMatcher ? hftMatcher(query).slice(0, 4) : [];
 
   return (
     <CommandDialog
@@ -284,6 +307,14 @@ export function CommandPalette({ referencePages }: { referencePages: number }) {
               </CommandGroup>
               <CommandSeparator />
               <CommandGroup heading="Workspaces">
+                <CommandItem
+                  value="grokking-cpp-interview hft low-latency"
+                  onSelect={() => navigateTo("/interview")}
+                  className="py-2 cursor-pointer"
+                >
+                  <Cpu className="size-4 text-ink-soft" />
+                  <span>Open Grokking the C++ Interview (HFT patterns)</span>
+                </CommandItem>
                 <CommandItem
                   value="world-atlas concept-maps"
                   onSelect={() => navigateTo("/maps")}
@@ -348,6 +379,36 @@ export function CommandPalette({ referencePages }: { referencePages: number }) {
                   <FileText className="size-4 text-ink-soft" />
                   <span>Open NotebookLM &amp; Gemini Studio</span>
                 </CommandItem>
+              </CommandGroup>
+              <CommandSeparator />
+            </>
+          )}
+
+          {query.trim() !== "" && hftMatches.length > 0 && (
+            <>
+              <CommandGroup heading={`HFT interview patterns (${hftMatches.length})`}>
+                {hftMatches.map((pattern) => (
+                  <CommandItem
+                    key={`hft-${pattern.id}`}
+                    value={`hft interview ${pattern.title} ${pattern.shortTitle} ${pattern.id}`}
+                    onSelect={() =>
+                      navigateTo(`/interview?pattern=${encodeURIComponent(pattern.id)}`)
+                    }
+                    className="flex items-center justify-between gap-2 py-2.5 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-ink truncate">
+                        Pattern {pattern.number}: {pattern.title}
+                      </div>
+                      <div className="font-mono text-[11px] text-ink-faint truncate">
+                        /interview?pattern={pattern.id}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-[var(--radius-chip)] bg-sun px-2 py-0.5 text-[10px] font-semibold text-[color:var(--on-sun)]">
+                      HFT
+                    </span>
+                  </CommandItem>
+                ))}
               </CommandGroup>
               <CommandSeparator />
             </>
